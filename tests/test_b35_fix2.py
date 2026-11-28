@@ -132,9 +132,8 @@ def _ensure_enrollment_closed(eng, challenge_id, user_ids):
     with Session(eng, expire_on_commit=False) as s:
         for uid in user_ids:
             s.execute(
-                text("UPDATE challenge_participants SET state = 'enrollment_closed' "
-                     "WHERE challenge_id = :c AND user_id = :u"),
-                {"c": challenge_id, "u": uid},
+                text("UPDATE challenges SET state = 'enrollment_closed' WHERE id = :c"),
+                {"c": challenge_id},
             )
         s.commit()
 
