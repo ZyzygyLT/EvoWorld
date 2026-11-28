@@ -206,7 +206,7 @@ Rama aislada: `work/solo-world-reliability-2026-11-28`.
 - La creación de un mundo persiste su checkpoint inicial `pre_tick` dentro de la misma transacción que inserta `WorldRow`; se añadieron pruebas de recuperación inmediata y rollback ante fallo del checkpoint.
 - `ensure_schema()` recibió migraciones aditivas explícitas para columnas de `WorldRow` que `Base.metadata.create_all()` no agrega a tablas existentes. Se preserva la visibilidad pública de filas preexistentes y la privacidad por defecto de filas nuevas; los estados anteriores se clasifican como `legacy`.
 - Se añadió CI de GitHub Actions para ejecutar la suite completa en pushes y pull requests.
-- La primera ejecución de CI dio 885 passed y 40 failed; la segunda, 920 passed y 5 failed; la tercera, 922 passed y 4 failed. Tras corregir los fallos, la ejecución completa `46197719882` terminó con **926 passed, 14 skipped, 1 xpassed, 0 failed** (105.49 s). El `xpassed` se está identificando con `-rxX`; se actualizaron las acciones de CI a Node 24 para eliminar la advertencia de deprecación.
+- Las primeras ejecuciones de CI expusieron y permitieron corregir regresiones de migración, fixtures obsoletos, entidades ORM expiradas y canonicalización de cursores. La ejecución completa final `46198584937` terminó con **927 passed, 14 skipped, 0 failed, 0 xfailed/xpassed** (145.05 s). Queda una única `StarletteDeprecationWarning` por el uso de `httpx` con `TestClient`; no afecta el resultado de las pruebas. CI usa `actions/checkout@v5`, `actions/setup-python@v6` y `pytest -rxX`.
 
 ### Objetivo individual y limitaciones pendientes
 
