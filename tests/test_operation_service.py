@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 
+from worldsim.server.db import WorldRow
 from worldsim.server.operation_service import (
     InvalidTransition,
     IdempotencyConflict,
@@ -225,7 +226,7 @@ def _prepare_executing(f7c, engine, key="k1"):
 def test_t2_confirms_checkpoint_events_and_status_atomically(f7c, engine):
     wid, op, baseline = _prepare_executing(f7c, engine)
     with f7c.Session() as session:
-        world = session.get(__import__("worldsim.server.db", fromlist=["WorldRow"]).WorldRow, wid)
+        world = session.get(WorldRow, wid)
         world.last_tick_at_us = 10_000_000
         world.tick_interval_us = 250_000
         session.commit()
