@@ -142,6 +142,33 @@ def test_create_world_persists_initial_recovery_checkpoint(
     assert result.engine.month == 3
 
 
+def test_create_world_checkpoint_failure_rolls_back_world_row(
+    tmp_path, monkeypatch
+):
+    """World row and initial checkpoint commit or roll back together."""
+    c = _fresh_app(monkeypatch, tmp_path)
+    headers = _owner(c)
+
+    def fail_checkpoint(*args, **kwargs):
+        raise RuntimeError("injected initial checkpoint failure")
+
+    monkeypatch.setattr(
+        appmod.CheckpointRepository, "save_checkpoint", fail_checkpoint
+    )
+    from fastapi.testclient import TestClient
+
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    response = client.post(
+        "/api/worlds",
+        json={"seed": 315, "width": 40, "height": 32, "months": 0},
+        headers=headers,
+    )
+    assert response.status_code == 500
+
+    with appmod.db.SessionLocal() as session:
+        assert session.query(appmod.WorldRow).count() == 0
+        assert session.query(appmod.WorldCheckpoint).count() == 0
+
 def test_server_ws_snapshot_handshake(tmp_path, monkeypatch):
     """Connecting yields an immediate tick snapshot of the shared engine.
 
