@@ -30,6 +30,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -58,6 +59,7 @@ from worldsim.server.db import (
     WorldEvent,
     WorldCheckpoint,
     WorldHighlight,
+    ChallengeParticipantRow,
 )
 from worldsim.server.errors import (
     forget_not_recoverable,
@@ -516,6 +518,281 @@ def _parse_highlight_cursor(token: str, fingerprint: str) -> tuple[bool, int]:
     except Exception:
         raise invalid from None
 
+
+def _ranking_cursor_fingerprint(ranking: str, limit: int) -> str:
+    canonical = json.dumps(
+        {"ranking": ranking, "limit": limit},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _ranking_cursor_secret() -> str:
+    return (
+        os.environ.get("WORLDSIM_RANKING_CURSOR_SECRET")
+        or SNAPSHOT_SECRET
+    )
+
+
+def _issue_ranking_cursor(
+    ranking: str,
+    metric_value: int | float,
+    world_id: int,
+    fingerprint: str,
+) -> str:
+    if ranking == "land":
+        metric = float(metric_value).hex()
+    else:
+        metric = int(metric_value)
+
+    payload = {
+        "v": 1,
+        "ranking": ranking,
+        "metric": metric,
+        "id": world_id,
+        "fp": fingerprint,
+    }
+    body = _b64u(
+        json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
+    signature = hmac.new(
+        _ranking_cursor_secret().encode("utf-8"),
+        body.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    return f"r1.{body}.{_b64u(signature)}"
+
+
+def _parse_ranking_cursor(
+    token: str,
+    ranking: str,
+    fingerprint: str,
+) -> tuple[int | float, int]:
+    invalid = HTTPException(400, "invalid or incompatible cursor")
+
+    try:
+        if not isinstance(token, str) or len(token) > 2048:
+            raise invalid
+
+        parts = token.split(".")
+        if len(parts) != 3 or parts[0] != "r1":
+            raise invalid
+
+        _, body, signature = parts
+
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", body):
+            raise invalid
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", signature):
+            raise invalid
+
+        expected = hmac.new(
+            _ranking_cursor_secret().encode("utf-8"),
+            body.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+
+        if not hmac.compare_digest(_unb64u(signature), expected):
+            raise invalid
+
+        payload = json.loads(_unb64u(body))
+
+        if (
+            not isinstance(payload, dict)
+            or type(payload.get("v")) is not int
+            or payload["v"] != 1
+            or payload.get("ranking") != ranking
+            or payload.get("fp") != fingerprint
+        ):
+            raise invalid
+
+        world_id = payload.get("id")
+        if (
+            type(world_id) is not int
+            or world_id < 1
+            or world_id > 2**63 - 1
+        ):
+            raise invalid
+
+        metric = payload.get("metric")
+
+        if ranking == "land":
+            if not isinstance(metric, str):
+                raise invalid
+            metric_value = float.fromhex(metric)
+            if not math.isfinite(metric_value) or not 0 <= metric_value <= 100:
+                raise invalid
+        else:
+            if type(metric) is not int or metric < 0:
+                raise invalid
+            metric_value = metric
+
+        return metric_value, world_id
+
+    except HTTPException:
+        raise
+    except Exception:
+        raise invalid from None
+
+
+def _list_world_ranking(
+    ranking: str,
+    metric_column,
+    metric_name: str,
+    limit: int,
+    cursor: str | None,
+    metric_kind: str,
+) -> dict:
+    if limit < 1 or limit > 100:
+        raise HTTPException(400, "limit must be between 1 and 100")
+
+    fingerprint = _ranking_cursor_fingerprint(ranking, limit)
+
+    last_metric = None
+    last_id = None
+
+    if cursor is not None:
+        last_metric, last_id = _parse_ranking_cursor(
+            cursor,
+            ranking,
+            fingerprint,
+        )
+
+    query = select(
+        WorldRow.id,
+        WorldRow.name,
+        metric_column.label(metric_name),
+    ).where(
+        WorldRow.visibility == "public",
+        WorldRow.deleted_at.is_(None),
+        ~exists(
+            select(1).where(
+                ChallengeParticipantRow.world_id == WorldRow.id
+            )
+        ),
+    )
+
+    if ranking == "progress":
+        query = query.where(
+            WorldRow.months_simulated.is_not(None),
+            WorldRow.months_simulated >= 0,
+        )
+    elif ranking == "map-size":
+        query = query.where(
+            WorldRow.width.is_not(None),
+            WorldRow.height.is_not(None),
+        )
+    elif ranking == "land":
+        query = query.where(
+            WorldRow.land_pct.is_not(None),
+            WorldRow.land_pct >= 0,
+            WorldRow.land_pct <= 100,
+        )
+
+    if last_metric is not None:
+        query = query.where(
+            or_(
+                metric_column < last_metric,
+                and_(
+                    metric_column == last_metric,
+                    WorldRow.id > last_id,
+                ),
+            )
+        )
+
+    query = query.order_by(
+        metric_column.desc(),
+        WorldRow.id.asc(),
+    )
+
+    with db.SessionLocal() as db_:
+        rows = db_.execute(query.limit(limit + 1)).all()
+
+    has_next = len(rows) > limit
+    results_rows = rows[:limit]
+
+    results = []
+    for row in results_rows:
+        metric_value = getattr(row, metric_name)
+
+        if metric_kind == "float":
+            metric_value = float(metric_value)
+            if not math.isfinite(metric_value):
+                raise HTTPException(500, "invalid persisted ranking metric")
+        else:
+            metric_value = int(metric_value)
+
+        results.append({
+            "world_id": row.id,
+            "name": row.name,
+            metric_name: metric_value,
+        })
+
+    next_cursor = None
+    if has_next and results_rows:
+        last_row = results_rows[-1]
+        next_cursor = _issue_ranking_cursor(
+            ranking,
+            getattr(last_row, metric_name),
+            last_row.id,
+            fingerprint,
+        )
+
+    return {
+        "ranking": ranking,
+        "results": results,
+        "next_cursor": next_cursor,
+    }
+
+
+@app.get("/api/rankings/progress")
+def ranking_progress(
+    limit: int = 20,
+    cursor: str | None = None,
+) -> dict:
+    return _list_world_ranking(
+        "progress",
+        WorldRow.months_simulated,
+        "months_simulated",
+        limit,
+        cursor,
+        "int",
+    )
+
+
+@app.get("/api/rankings/map-size")
+def ranking_map_size(
+    limit: int = 20,
+    cursor: str | None = None,
+) -> dict:
+    map_area = WorldRow.width * WorldRow.height
+    return _list_world_ranking(
+        "map-size",
+        map_area,
+        "map_area",
+        limit,
+        cursor,
+        "int",
+    )
+
+
+@app.get("/api/rankings/land")
+def ranking_land(
+    limit: int = 20,
+    cursor: str | None = None,
+) -> dict:
+    return _list_world_ranking(
+        "land",
+        WorldRow.land_pct,
+        "land_pct",
+        limit,
+        cursor,
+        "float",
+    )
 
 @app.get("/api/worlds")
 def list_worlds(
