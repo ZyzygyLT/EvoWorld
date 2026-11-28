@@ -6,11 +6,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
 from sqlalchemy import (CheckConstraint, Column, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, event, inspect, text)
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -676,10 +680,15 @@ def ensure_schema(target_engine=None) -> None:
             columns["visibility"] = {"name": "visibility"}
         else:
             # Repair nullable legacy variants without ever failing open.
-            conn.execute(text(
+            repaired = conn.execute(text(
                 "UPDATE worlds SET visibility = 'private' "
                 "WHERE visibility IS NULL"
             ))
+            if repaired.rowcount:
+                logger.error(
+                    "worlds.visibility: repaired %s NULL value(s) to private (fail-closed)",
+                    repaired.rowcount,
+                )
 
         if "deleted_at" not in columns:
             timestamp_type = (
