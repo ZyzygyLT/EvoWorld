@@ -100,8 +100,8 @@ def _insert_participant_direct(eng, challenge_id: int, user_id: int, world_id: i
         s.execute(
             text(
                 "INSERT INTO challenge_participants "
-                "(challenge_id, user_id, world_id, public_alias, result_json, result_status, result_verified, state) "
-                "VALUES (:c, :u, :w, :p, :r, :st, :sv, :stt)"
+                "(challenge_id, user_id, world_id, public_alias, result_json, result_status, result_verified, state, joined_at) "
+                "VALUES (:c, :u, :w, :p, :r, :st, :sv, :stt, :joined)"
             ),
             {
                 "c": challenge_id,
