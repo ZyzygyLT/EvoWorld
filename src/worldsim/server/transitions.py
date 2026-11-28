@@ -385,6 +385,10 @@ class TransitionCoordinator:
             runner.eng.paused = value  # espejo, nunca autoridad (DEC14)
             if last_tick_at_us is not None:
                 runner.last_tick_at_us = int(last_tick_at_us)
+            runner.catching_up = False
+            runner.catch_up_pending_months = 0
+            if status == "running":
+                runner.last_tick_error = None
         self._applied_generation[world_id] = generation
         return True
 
