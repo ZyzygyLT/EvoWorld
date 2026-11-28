@@ -692,6 +692,55 @@ class WorldRunner:
             self.paused = True
             return False
 
+    @staticmethod
+    def _persist_tick_interval(
+        session_factory, world_id: int, interval_us: int, anchor_us: int,
+        runner_paused: bool,
+    ) -> None:
+        """Persist a speed change and its phase anchor in one transaction."""
+        from worldsim.server.db import WorldRow
+
+        with session_factory() as session:
+            row = session.get(WorldRow, world_id)
+            if row is None or row.deleted_at is not None:
+                raise WorldNotFoundError(world_id)
+            if runner_paused and row.status != "paused":
+                raise RuntimeError(
+                    "cannot change speed while a running world is paused "
+                    "after a durable tick failure"
+                )
+            row.tick_interval_us = interval_us
+            row.last_tick_at_us = anchor_us
+            session.commit()
+
+    async def set_speed(self, speed: int, *, session_factory=None) -> None:
+        """Set the owner's durable simulation rate (1..120 months / 500 ms)."""
+        if type(speed) is not int or not 1 <= speed <= 120:
+            raise ValueError("speed must be an integer between 1 and 120")
+        async with self._tick_lock:
+            if self.operation_service is not None and not self.paused:
+                await self._advance_due_ticks()
+            new_interval_us = max(1, PUSH_INTERVAL_US // speed)
+            now_us = time.time_ns() // 1000
+            if self.operation_service is not None:
+                if session_factory is None:
+                    raise ValueError("session_factory is required for durable speed")
+                if self.paused:
+                    new_anchor_us = now_us
+                else:
+                    elapsed_us = max(0, now_us - self.last_tick_at_us)
+                    remainder_us = elapsed_us % self.tick_interval_us
+                    phase = remainder_us / self.tick_interval_us
+                    new_anchor_us = now_us - int(phase * new_interval_us)
+                await asyncio.to_thread(
+                    self._persist_tick_interval,
+                    session_factory, self.world_id, new_interval_us,
+                    new_anchor_us, self.paused,
+                )
+                self.last_tick_at_us = new_anchor_us
+                self.tick_interval_us = new_interval_us
+            self.speed = speed
+
     async def _advance_due_ticks(self) -> bool:
         """Drain elapsed real-time months through the sole durable tick path.
 
