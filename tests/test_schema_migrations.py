@@ -156,7 +156,8 @@ def test_migration_is_idempotent(migrated):
     dbmod.ensure_schema(migrated)
     with migrated.connect() as conn:
         after = conn.execute(text(
-            "SELECT id, name, next_operation_sequence, deleted_at FROM worlds ORDER BY id"
+            "SELECT id, name, next_operation_sequence, deleted_at, "
+            "last_tick_at_us, tick_interval_us FROM worlds ORDER BY id"
         )).fetchall()
         ddl_after = {
             table: conn.execute(text(
