@@ -2622,8 +2622,8 @@ async def ws_world(ws: WebSocket, world_id: int) -> None:
     """Shared-clock stream: every spectator of a world sees the same month.
 
     Client messages (optional, JSON):
-        {"speed": n}      — months per push (1..120); last writer wins
-        {"pause": bool}   — anyone can pause/resume the shared clock
+        {"speed": n}      — owner-only durable rate (1..120 months / 500 ms)
+        {"pause": bool}   — owner-only pause/resume of the durable world clock
         {"selected": id}  — private: stats streamed back just for this socket
 
     DEC09: the handler NEVER advances the simulation.  The only tick route
@@ -2732,7 +2732,9 @@ async def ws_world(ws: WebSocket, world_id: int) -> None:
                             "speed change refused for world %s: %s",
                             world_id, exc,
                         )
-            if "pause" in msg:
+            if "pause" in msg and runner is not None:
+                # Only the authenticated owner may pause/resume the world.
+                # Public spectators receive a bounded read-only projection.
                 # Etapa 4 / DEC14: la transición pasa por el coordinador
                 # (lock por mundo + escritura persistida + espejo del
                 # engine), de modo que fila, runner y engine quedan
