@@ -198,6 +198,14 @@ def test_ranking_cursor_rejects_tampering_and_incompatible_limit(ranking_api):
     )
     assert invalid_response.status_code == 400
 
+    version, body, signature = cursor.split(".")
+    tampered_body = body[:-1] + ("A" if body[-1] != "A" else "B")
+    invalid_body_response = client.get(
+        "/api/rankings/progress",
+        params={"limit": 1, "cursor": f"{version}.{tampered_body}.{signature}"},
+    )
+    assert invalid_body_response.status_code == 400
+
     incompatible_response = client.get(
         "/api/rankings/progress",
         params={"limit": 2, "cursor": cursor},
