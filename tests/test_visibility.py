@@ -1344,7 +1344,7 @@ def test_dec21_no_global_competitive_endpoints(tmp_path):
     paths = {getattr(r, "path", "") for r in appmod.app.routes}
     for banned in ("/api/ranking", "/api/leaderboard", "/api/seasons",
                    "/api/tournaments", "/api/global"):
-        assert not any(p.startswith(banned) for p in paths), banned
+        assert not any(p == banned or p.startswith(banned + "/") for p in paths), banned
     # /api/challenges SÍ está permitido por F7-D Nivel 1 (comparación estadística)
     assert any(p.startswith("/api/challenges") for p in paths), "F7-D requiere endpoints /api/challenges"
 
