@@ -732,14 +732,43 @@ class WorldRunner:
                     remainder_us = elapsed_us % self.tick_interval_us
                     phase = remainder_us / self.tick_interval_us
                     new_anchor_us = now_us - int(phase * new_interval_us)
-                await asyncio.to_thread(
+                # A cancelled WebSocket task must not abandon a DB write
+                # that may already commit. Retain and shield the worker until
+                # its real outcome is known, then reconcile local clock state.
+                write = asyncio.create_task(asyncio.to_thread(
                     self._persist_tick_interval,
                     session_factory, self.world_id, new_interval_us,
                     new_anchor_us, self.paused,
-                )
+                ))
+                cancel_exc = None
+                while not write.done():
+                    try:
+                        await asyncio.shield(write)
+                    except asyncio.CancelledError as exc:
+                        if write.cancelled():
+                            break
+                        if cancel_exc is None:
+                            cancel_exc = exc
+                    except BaseException:
+                        break
+                if write.cancelled():
+                    raise asyncio.CancelledError(
+                        "durable speed write task was cancelled"
+                    )
+                write_exc = write.exception()
+                if write_exc is not None:
+                    if cancel_exc is not None:
+                        logger.error(
+                            "world %s: speed write failed while caller was "
+                            "cancelled: %r", self.world_id, write_exc,
+                        )
+                        raise cancel_exc
+                    raise write_exc
                 self.last_tick_at_us = new_anchor_us
                 self.tick_interval_us = new_interval_us
             self.speed = speed
+            if self.operation_service is not None and cancel_exc is not None:
+                raise cancel_exc
 
     async def _advance_due_ticks(self) -> bool:
         """Drain elapsed real-time months through the sole durable tick path.
