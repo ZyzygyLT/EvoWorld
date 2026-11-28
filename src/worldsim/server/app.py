@@ -1184,6 +1184,37 @@ def _public_detail(row: WorldRow, user) -> dict:
     return out
 
 
+@app.get("/api/worlds/{world_id}/clock")
+def get_world_clock(
+    world_id: int,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    """Owner-only operational view of the durable simulation clock."""
+    row = _load_visible_row(world_id, authorization)
+    if not _is_owner(row, _auth_user(authorization)):
+        # Clock internals are private even when the world itself is public.
+        raise HTTPException(404, f"world {world_id} not found")
+
+    now_us = time.time_ns() // 1000
+    interval_us = int(row.tick_interval_us or 500000)
+    pending = 0
+    if row.status == "running" and interval_us > 0:
+        pending = max(
+            0, (now_us - int(row.last_tick_at_us or now_us)) // interval_us
+        )
+    runner = registry.get_existing(world_id)
+    return {
+        "world_id": world_id,
+        "status": row.status,
+        "last_tick_at_us": int(row.last_tick_at_us or 0),
+        "tick_interval_us": interval_us,
+        "pending_months": int(pending),
+        "catching_up": bool(runner and runner.catching_up),
+        "runner_paused": runner.paused if runner is not None else None,
+        "last_tick_error": runner.last_tick_error if runner is not None else None,
+    }
+
+
 @app.get("/api/worlds/{world_id}")
 def get_world(
     world_id: int,
