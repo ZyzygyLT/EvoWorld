@@ -72,20 +72,13 @@ def _public_world(client: TestClient, headers: dict, *, checkpoint: bool = True)
         json={"visibility": "public"},
     )
     assert response.status_code == 200, response.text
-    if checkpoint:
-        payload = b'{"month":0,"fixture":"highlight"}'
+    if not checkpoint:
+        # World creation now commits its own valid pre_tick checkpoint.
+        # Ineligible-world coverage explicitly invalidates that recovery point.
         with dbmod.SessionLocal() as session:
-            session.add(WorldCheckpoint(
-                world_id=world_id,
-                sequence=1,
-                month=0,
-                checkpoint_type="baseline",
-                payload=payload,
-                checksum=hashlib.sha256(payload).hexdigest(),
-                created_at="2026-11-24T00:00:00Z",
-                is_valid=1,
-                checkpoint_version=2,
-            ))
+            session.query(WorldCheckpoint).filter_by(
+                world_id=world_id
+            ).update({"is_valid": 0})
             session.commit()
     return world_id
 
