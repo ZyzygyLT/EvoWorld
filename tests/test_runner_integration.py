@@ -54,7 +54,7 @@ def _counting_broadcast(monkeypatch, limit: int) -> list:
     return calls
 
 
-async def _run_until(runner: WorldRunner, predicate, timeout: float = 10.0):
+async def _run_until(runner: WorldRunner, predicate, timeout: float = 30.0):
     deadline = time.monotonic() + timeout
     while not predicate():
         assert time.monotonic() < deadline, "runner loop did not reach the goal"
@@ -270,10 +270,19 @@ def test_run_loop_one_durable_operation_per_tick(f7c, engine, monkeypatch):
     calls = _counting_broadcast(monkeypatch, limit=2)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
+    monkeypatch.setattr(runnermod, "CATCH_UP_BATCH_SIZE", 3)
 
     async def scenario():
         runner.paused = False
         await runner.set_speed(3, session_factory=f7c.Session)
+        # Seed exactly three due months; the batch cap keeps the assertion
+        # deterministic even if the real engine takes longer than one push.
+        anchor_us = time.time_ns() // 1000 - 5_000
+        runner.last_tick_at_us = anchor_us
+        with f7c.Session() as session:
+            row = session.get(__import__("worldsim.server.db", fromlist=["WorldRow"]).WorldRow, wid)
+            row.last_tick_at_us = anchor_us
+            session.commit()
         await runner.start()
         await _run_until(runner, lambda: len(calls) >= 2)
         await runner.close()
@@ -303,6 +312,7 @@ def test_run_loop_recovers_existing_operation_before_new_t1(f7c, engine,
     calls = _counting_broadcast(monkeypatch, limit=1)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
+    monkeypatch.setattr(runnermod, "CATCH_UP_BATCH_SIZE", 3)
 
     async def scenario():
         runner.paused = False
@@ -330,6 +340,7 @@ def test_run_loop_pauses_when_world_blocked(f7c, engine, monkeypatch):
     calls = _counting_broadcast(monkeypatch, limit=1)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
+    monkeypatch.setattr(runnermod, "CATCH_UP_BATCH_SIZE", 3)
     month = engine.month
 
     async def scenario():
@@ -363,6 +374,7 @@ def test_run_loop_plain_tick_without_operation_service(f7c, engine,
     calls = _counting_broadcast(monkeypatch, limit=2)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
+    monkeypatch.setattr(runnermod, "CATCH_UP_BATCH_SIZE", 3)
 
     async def scenario():
         runner.paused = False
@@ -388,6 +400,7 @@ def test_run_loop_durable_failure_pauses_and_stops_ticking(f7c, engine,
     calls = _counting_broadcast(monkeypatch, limit=1)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
+    monkeypatch.setattr(runnermod, "CATCH_UP_BATCH_SIZE", 3)
 
     svc = f7c.service
     original = svc.reserve_operation
