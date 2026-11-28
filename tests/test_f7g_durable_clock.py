@@ -60,7 +60,7 @@ def test_catch_up_yields_between_bounded_batches(monkeypatch):
 
     monkeypatch.setattr(runner, "_tick_durable", durable_tick)
 
-    advanced = await runner._advance_due_ticks()
+    advanced = asyncio.run(runner._advance_due_ticks())
 
     assert advanced is True
     assert engine.month == 250
@@ -91,7 +91,7 @@ def test_catch_up_stops_on_first_durable_failure_without_skipping_time(monkeypat
 
     monkeypatch.setattr(runner, "_tick_durable", durable_tick)
 
-    advanced = await runner._advance_due_ticks()
+    advanced = asyncio.run(runner._advance_due_ticks())
 
     assert advanced is True
     assert calls == 2
@@ -111,7 +111,7 @@ def test_paused_world_never_accumulates_catch_up_debt(monkeypatch):
     )
     runner.paused = True
 
-    advanced = await runner._advance_due_ticks()
+    advanced = asyncio.run(runner._advance_due_ticks())
 
     assert advanced is False
     assert engine.month == 0
