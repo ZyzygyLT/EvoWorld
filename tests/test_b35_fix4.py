@@ -112,6 +112,7 @@ def _insert_participant_direct(eng, challenge_id: int, user_id: int, world_id: i
                 "st": "persisted",
                 "sv": 0,
                 "stt": "inscrito",
+                "joined": _now_str(),
             },
         )
         s.commit()
