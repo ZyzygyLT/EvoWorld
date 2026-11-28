@@ -144,8 +144,13 @@ class WorldRepository:
             )
         ).all()
 
-    def update_status(self, world_id: int, status: str) -> bool:
-        """Set the operational status of a world. Returns False if missing.
+    def update_status(
+        self, world_id: int, status: str, *,
+        last_tick_at_us: int | None = None,
+    ) -> bool:
+        """Set the operational status and optionally re-anchor its clock.
+
+        Returns False if the active world row is missing.
 
         All database operations (query, update, commit/flush) run inside a
         protected block.  On exception:
@@ -165,6 +170,8 @@ class WorldRepository:
             if row is None:
                 return False
             row.status = status
+            if last_tick_at_us is not None:
+                row.last_tick_at_us = int(last_tick_at_us)
             self._commit_or_flush(s)
             return True
         except Exception:
