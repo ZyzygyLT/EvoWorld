@@ -442,6 +442,8 @@ class RecoveryCoordinator:
                 row.sea_level if row.sea_level is not None else 0.2,
                 engine=result.engine,  # DEC12: exact instance, never rebuilt
                 operation_service=operation_service,
+                last_tick_at_us=row.last_tick_at_us,
+                tick_interval_us=row.tick_interval_us or 500000,
             )
             # In-memory pause mirrors the persisted status (source of truth).
             # This is NOT pause persistence (DEC14/Etapa 4): no row is written.
