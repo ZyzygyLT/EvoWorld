@@ -269,9 +269,11 @@ def test_run_loop_one_durable_operation_per_tick(f7c, engine, monkeypatch):
     _quiet(monkeypatch)
     calls = _counting_broadcast(monkeypatch, limit=2)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
+    monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
 
     async def scenario():
         runner.paused = False
+        await runner.set_speed(3, session_factory=f7c.Session)
         await runner.start()
         await _run_until(runner, lambda: len(calls) >= 2)
         await runner.close()
@@ -303,6 +305,7 @@ def test_run_loop_recovers_existing_operation_before_new_t1(f7c, engine,
 
     async def scenario():
         runner.paused = False
+        await runner.set_speed(1, session_factory=f7c.Session)
         await runner.start()
         await _run_until(runner, lambda: len(calls) >= 1)
         await runner.close()
@@ -329,6 +332,7 @@ def test_run_loop_pauses_when_world_blocked(f7c, engine, monkeypatch):
 
     async def scenario():
         runner.paused = False
+        await runner.set_speed(1, session_factory=f7c.Session)
         await runner.start()
         await _run_until(runner, lambda: len(calls) >= 1)
         # Give the loop a chance to wrongly tick again before closing.
@@ -359,6 +363,7 @@ def test_run_loop_plain_tick_without_operation_service(f7c, engine,
 
     async def scenario():
         runner.paused = False
+        await runner.set_speed(1, session_factory=f7c.Session)
         await runner.start()
         await _run_until(runner, lambda: len(calls) >= 2)
         await runner.close()
