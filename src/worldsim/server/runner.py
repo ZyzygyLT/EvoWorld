@@ -40,7 +40,7 @@ from worldsim.worldgen.pipeline import generate_world
 
 PUSH_INTERVAL = 0.5  # seconds between broadcasts
 PUSH_INTERVAL_US = int(PUSH_INTERVAL * 1_000_000)
-CATCH_UP_BATCH_SIZE = 120
+CATCH_UP_BATCH_SIZE = 12
 CATCH_UP_YIELD_SECONDS = 0.01
 CATCH_UP_BROADCAST_MONTHS = 1_200
 
@@ -742,8 +742,6 @@ class WorldRunner:
         if self._closed:
             raise RuntimeError("cannot change speed after runner close has begun")
         async with self._tick_lock:
-            if self.operation_service is not None and not self.paused:
-                await self._advance_due_ticks()
             new_interval_us = max(1, PUSH_INTERVAL_US // speed)
             now_us = time.time_ns() // 1000
             if self.operation_service is not None:
@@ -751,11 +749,20 @@ class WorldRunner:
                     raise ValueError("session_factory is required for durable speed")
                 if self.paused:
                     new_anchor_us = now_us
+                    pending_months = 0
                 else:
+                    # Preserve all already-due months and the fractional
+                    # progress toward the next month when the owner changes
+                    # rate; the new rate must never erase elapsed world time.
                     elapsed_us = max(0, now_us - self.last_tick_at_us)
-                    remainder_us = elapsed_us % self.tick_interval_us
+                    pending_months, remainder_us = divmod(
+                        elapsed_us, self.tick_interval_us
+                    )
                     phase = remainder_us / self.tick_interval_us
-                    new_anchor_us = now_us - int(phase * new_interval_us)
+                    new_anchor_us = now_us - (
+                        pending_months * new_interval_us
+                        + int(phase * new_interval_us)
+                    )
                 # A cancelled WebSocket task must not abandon a DB write
                 # that may already commit. Retain and shield the worker until
                 # its real outcome is known, then reconcile local clock state.
@@ -790,57 +797,89 @@ class WorldRunner:
                     raise write_exc
                 self.last_tick_at_us = new_anchor_us
                 self.tick_interval_us = new_interval_us
+                self.catch_up_pending_months = int(pending_months)
+                self.catching_up = pending_months > 0 and not self.paused
             self.speed = speed
             if self.operation_service is not None and cancel_exc is not None:
                 raise cancel_exc
 
-    async def _advance_due_ticks(self) -> bool:
-        """Drain elapsed real-time months through the sole durable tick path.
+    def _advance_due_batch(self) -> tuple[bool, int]:
+        """Process one bounded durable batch and report remaining month debt."""
+        if self.paused:
+            self.catching_up = False
+            self.catch_up_pending_months = 0
+            return False, 0
 
-        Every confirmed month advances the persisted clock in T2. Historical
-        months are processed in bounded batches; no per-month WebSocket
-        broadcast is emitted and the event loop yields between batches.
+        now_us = time.time_ns() // 1000
+        due = max(
+            0,
+            (now_us - self.last_tick_at_us) // self.tick_interval_us,
+        )
+        self.catch_up_pending_months = int(due)
+        if due <= 0:
+            self.catching_up = False
+            return False, 0
+
+        self.catching_up = True
+        completed = 0
+        for _ in range(min(int(due), CATCH_UP_BATCH_SIZE)):
+            if self.paused:
+                break
+            if not self._tick_durable():
+                self.catching_up = False
+                now_us = time.time_ns() // 1000
+                pending = max(
+                    0,
+                    (now_us - self.last_tick_at_us) // self.tick_interval_us,
+                )
+                self.catch_up_pending_months = int(pending)
+                return completed > 0, int(pending)
+            self.last_tick_at_us += self.tick_interval_us
+            self.last_tick_error = None
+            completed += 1
+
+        now_us = time.time_ns() // 1000
+        pending = max(
+            0,
+            (now_us - self.last_tick_at_us) // self.tick_interval_us,
+        )
+        self.catch_up_pending_months = int(pending)
+        self.catching_up = pending > 0 and not self.paused
+        return completed > 0, int(pending)
+
+    async def _advance_due_ticks(self) -> bool:
+        """Drain all elapsed months, releasing the tick lock between batches.
+
+        Production's run loop uses one batch per iteration so pause/speed
+        controls remain responsive. This helper is also useful to tests and
+        administrative catch-up callers that need to await a fully drained
+        clock.
         """
         advanced = False
-        processed_since_yield = 0
         while not self.paused:
-            now_us = time.time_ns() // 1000
-            due = max(
-                0,
-                (now_us - self.last_tick_at_us) // self.tick_interval_us,
-            )
-            if due <= 0:
+            async with self._tick_lock:
+                batch_advanced, pending = self._advance_due_batch()
+            advanced = advanced or batch_advanced
+            if self.paused or pending <= 0:
                 break
-
-            batch = min(int(due), CATCH_UP_BATCH_SIZE)
-            completed = 0
-            while completed < batch and not self.paused:
-                if not self._tick_durable():
-                    return advanced
-                self.last_tick_at_us += self.tick_interval_us
-                completed += 1
-                processed_since_yield += 1
-                advanced = True
-
-            if completed == 0:
-                break
-            if processed_since_yield >= CATCH_UP_BATCH_SIZE:
-                processed_since_yield = 0
-                await asyncio.sleep(CATCH_UP_YIELD_SECONDS)
-
+            await asyncio.sleep(CATCH_UP_YIELD_SECONDS)
         return advanced
 
     async def _run(self) -> None:
         while True:
-            await asyncio.sleep(PUSH_INTERVAL)
+            await asyncio.sleep(
+                CATCH_UP_YIELD_SECONDS if self.catching_up else PUSH_INTERVAL
+            )
             if self.paused:
                 continue
             try:
                 if self.operation_service is not None:
-                    # F7-C + F7-G: durable elapsed-time clock. T1/T2 remains
-                    # the only route; missed months are not visually replayed.
+                    # F7-C + F7-G: one bounded durable batch per loop. The
+                    # lock is released between batches so pause/speed controls
+                    # can interrupt a long recovery without losing committed
+                    # months. Missed months are never visually replayed.
                     async with self._tick_lock:
-                        advanced = await self._advance_due_ticks()
+                        advanced, _pending = self._advance_due_batch()
                     if not advanced:
                         # A first-month durable failure pauses the runner;
                         # still publish the current snapshot so connected
