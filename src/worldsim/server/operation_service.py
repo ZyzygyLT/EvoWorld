@@ -603,6 +603,26 @@ class OperationService:
             op.confirmed_at = now
             op.checkpoint_id = cp_id
 
+            # F7-G: the simulation clock advances atomically with the
+            # checkpoint, event delta and operation confirmation. A replay
+            # after a crash therefore advances this anchor exactly once.
+            world_row = session.get(WorldRow, world_id)
+            if world_row is None:
+                raise OperationNotFound(
+                    f"world {world_id} disappeared during T2"
+                )
+            anchor_us = int(world_row.last_tick_at_us or 0)
+            if anchor_us <= 0:
+                anchor_us = time.time_ns() // 1000
+            interval_us = int(world_row.tick_interval_us or 500000)
+            if interval_us < 1 or interval_us > 500000:
+                raise ValueError(
+                    f"world {world_id} has invalid tick_interval_us "
+                    f"{interval_us}"
+                )
+            world_row.last_tick_at_us = anchor_us + interval_us
+            world_row.months_simulated = month
+
             session.commit()
             return T2Result(
                 checkpoint_id=cp_id,
