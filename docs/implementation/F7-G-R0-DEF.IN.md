@@ -128,14 +128,10 @@ Cada ciclo termina con CI verde, diff revisado y estado documentado antes de com
 
 ## 10. Riesgos que deben resolverse antes de implementar
 
-- Migración y validación de mundos históricos `paused`/`legacy`.
+- Migración y validación de mundos históricos `paused`/`legacy`, incluida la retirada/adaptación de controles locales.
 - Política de efectos mensuales durante catch-up (profecías, puntuación de liga y cierre de temporada).
 - Límites operativos de cadencia y capacidad, que deben fijarse con pruebas de carga.
-- Observabilidad y operación del backlog.
-- Migración y validación de mundos históricos `paused`/`legacy`.
-- Retirada/adaptación de los controles locales de pausa y `speed`.
 - Coste de ejecutar cada mes mediante T1/T2 y reparto de CPU/I/O sin saltarse operaciones.
-- Orden y frecuencia de profecías, puntuación de liga y cierre de temporada durante catch-up.
 - Observabilidad: backlog por mundo, antigüedad del tick pendiente, tiempo de catch-up y errores bloqueantes.
 
 **El diseño técnico de G.1 está documentado, pero aún no está aceptado ni implementado.** La implementación debe seguir el documento técnico, completar su inventario de nombres/esquema y demostrar sus pruebas de contrato. Las decisiones históricas y de catch-up restantes se cierran en sus ciclos G.4/G.5/G.6, sin bloquear el diseño del reloj.
