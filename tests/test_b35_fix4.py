@@ -120,7 +120,7 @@ def _insert_participant_direct(eng, challenge_id: int, user_id: int, world_id: i
 
 def _close_enrollment_direct(eng, challenge_id: int):
     with Session(eng, expire_on_commit=False) as s:
-        s.execute(text("UPDATE challenge_participants SET state = 'enrollment_closed' WHERE challenge_id = :c"), {"c": challenge_id})
+        s.execute(text("UPDATE challenges SET state = 'enrollment_closed' WHERE id = :c"), {"c": challenge_id})
         s.commit()
 
 
