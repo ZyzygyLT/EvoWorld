@@ -144,7 +144,8 @@ def test_migration_is_idempotent(migrated):
 
     with migrated.connect() as conn:
         before = conn.execute(text(
-            "SELECT id, name, next_operation_sequence, deleted_at FROM worlds ORDER BY id"
+            "SELECT id, name, next_operation_sequence, deleted_at, "
+            "last_tick_at_us, tick_interval_us FROM worlds ORDER BY id"
         )).fetchall()
         ddl_before = {
             table: conn.execute(text(
@@ -177,6 +178,14 @@ def test_migration_preserves_worlds_and_checkpoint_schema(migrated):
         assert conn.execute(
             text("SELECT deleted_at FROM worlds WHERE id=1")
         ).scalar_one() is None
+        clock_anchor, tick_interval = conn.execute(
+            text(
+                "SELECT last_tick_at_us, tick_interval_us "
+                "FROM worlds WHERE id=1"
+            )
+        ).one()
+        assert clock_anchor > 0
+        assert tick_interval == 500000
         assert "ix_worlds_seed" in {
             row[1] for row in conn.execute(text("PRAGMA index_list(worlds)"))
         }
