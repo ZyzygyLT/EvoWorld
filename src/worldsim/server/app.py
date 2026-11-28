@@ -2710,15 +2710,22 @@ async def ws_world(ws: WebSocket, world_id: int) -> None:
                 except (TypeError, ValueError):
                     await ws.close(code=ws_close_code(400))
                     return
-                # Owner drives its own runner; a third party may only reach
-                # a runner that ALREADY exists (get_existing never creates
-                # one — no lazy runner for spectators).
-                target = (
-                    runner if runner is not None
-                    else registry.get_existing(world_id)
-                )
-                if target is not None:
-                    target.speed = speed_val
+                # Only the authenticated owner controls the durable
+                # world clock. Public spectators never mutate an existing
+                # runner or its persisted simulation rate.
+                if runner is not None:
+                    try:
+                        await runner.set_speed(
+                            speed_val, session_factory=db.SessionLocal
+                        )
+                    except WorldNotFoundError:
+                        await ws.close(code=ws_close_code(404))
+                        return
+                    except RuntimeError as exc:
+                        logger.warning(
+                            "speed change refused for world %s: %s",
+                            world_id, exc,
+                        )
             if "pause" in msg:
                 # Etapa 4 / DEC14: la transición pasa por el coordinador
                 # (lock por mundo + escritura persistida + espejo del
