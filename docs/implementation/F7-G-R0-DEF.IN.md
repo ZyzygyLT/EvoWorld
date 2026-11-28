@@ -19,7 +19,7 @@ La prioridad del producto es el juego individual. No se amplía aquí el alcance
 5. Los mundos no deben bloquearse entre sí: el atraso de un mundo no debe impedir que otros mundos procesen sus propios ticks.
 6. Un mundo recién creado no debe recibir una fracción de un tick global que ya comenzó. Su frontera exacta de incorporación debe quedar durable y probarse.
 7. **Cadencia inicial confirmada: 60 segundos reales por tick global, equivalentes a un mes simulado por mundo elegible.** Esta decisión fue acordada el 2026-11-24. No se deriva de `PUSH_INTERVAL`, `speed` ni del número de clientes.
-8. **La cadencia será configurable por administración.** 60 segundos es el valor inicial persistido, no una constante de código. Todo cambio administrativo debe autenticarse/autorizase, persistirse y auditarse; debe tener una frontera efectiva inequívoca y no recalcular, borrar ni duplicar ticks ya vencidos o pendientes.
+8. **La cadencia será configurable por administración.** 60 segundos es el valor inicial persistido, no una constante de código. Todo cambio administrativo debe estar autenticado y autorizado, persistirse y auditarse; debe tener una frontera efectiva inequívoca y no recalcular, borrar ni duplicar ticks ya vencidos o pendientes.
 
 ## 3. Estado actual verificado
 
