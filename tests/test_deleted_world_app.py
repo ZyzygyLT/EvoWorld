@@ -8,17 +8,11 @@ Scope / isolation notes:
   ``Base.metadata.create_all``; ``TestClient`` WITHOUT a context manager
   => no lifespan => no ``run_startup`` / ``ensure_schema`` (whose arity
   defect is preexisting and out of scope).
-- ``WorldRow(status=..., visibility=...)`` is never constructed (preexisting
-  TypeError): world rows are inserted directly with mapped columns only.
-- Preexisting blockers, NOT fixed here (declared, never hidden):
-  * ``WorldRow.visibility`` is not mapped => ``GET /api/worlds`` cannot
-    even build its select (AttributeError).  A1's primary evidence is the
-    AST test (structural, labelled as such); the behavioral test exists
-    but runs as a NON-STRICT xfail documenting the blockage.
-  * GET of an ACTIVE world reaches ``row.visibility`` inside
-    ``_require_visible`` (AttributeError).  Active accessibility is proven
-    at helper level (``_load_row``) and end-to-end on the owner
-    ``PUT /visibility`` path, which never reads ``visibility``.
+- Rows are inserted directly to isolate logical-deletion behavior from
+  world generation. The schema migration and visibility behavior are
+  exercised separately by ``tests/test_visibility.py``.
+- ``GET /api/worlds`` now has mapped ``visibility`` and is exercised by
+  the behavioral A1 test below; this is no longer an expected failure.
 """
 
 from __future__ import annotations
@@ -225,13 +219,10 @@ def _has_deleted_guard(fn: ast.AST) -> bool:
 
 
 def test_a1_list_worlds_filters_deleted_in_sql_ast():
-    """A1 primary evidence — STRUCTURAL (AST), not SQL execution.
+    """Structural evidence that the SQL query excludes logically deleted worlds.
 
-    The endpoint cannot run today: building its select touches
-    ``WorldRow.visibility``, which is not mapped (preexisting defect,
-    same root as the visibility-suite baseline).  This test proves the
-    predicate is part of ``list_worlds``' query construction AND that the
-    privacy / owner / pagination predicates were preserved.
+    The behavioral A1 test below also executes the endpoint and verifies the
+    returned world IDs; this AST assertion protects the query-level guard.
     """
     tree = ast.parse(APP_SOURCE)
     fn = _fn(tree, "list_worlds")
@@ -250,15 +241,8 @@ def test_a1_list_worlds_filters_deleted_in_sql_ast():
     assert "deleted_at" in segment
 
 
-@pytest.mark.xfail(
-    reason="preexisting: WorldRow.visibility not mapped -> AttributeError al "
-    "construir el select; el endpoint no es ejecutable hoy (no cuenta como "
-    "validación ejecutada)",
-    strict=False,
-)
 def test_a1_list_worlds_excludes_deleted_behavioral(env):
-    """Behavioral requirement 4 — currently blocked by the preexisting
-    defect (runs as non-strict xfail; see module docstring)."""
+    """Behavioral requirement 4 — deleted worlds are absent from the gallery."""
     headers = _register_owner(env.client)
     uid = _user_id(env.client, headers)
     active_id = _insert_world(owner_user_id=uid, deleted=False)
