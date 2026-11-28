@@ -940,7 +940,7 @@ def test_b_02_runner_paused_con_tarea_viva_cero_ticks_y_reanudacion(
     with db_session() as session:
         for world_id in (paused_id, running_id):
             row = session.get(WorldRow, world_id)
-            row.last_tick_at_us = clock_now_us - 500_000
+            row.last_tick_at_us = clock_now_us - 1_500_000
             row.tick_interval_us = 500_000
         session.commit()
     # _broadcast_tick importa app (FastAPI, DEC07 ausente): solo ese acople.
@@ -999,9 +999,12 @@ def test_b_02_runner_paused_con_tarea_viva_cero_ticks_y_reanudacion(
         assert paused_runner.eng.month == 0
         assert paused_runner._task is not None and not paused_runner._task.done()
 
-        # (6) reanudar con el mecanismo disponible (el flag que el handler
-        # WS de app.py alterna): los ticks continúan normalmente.
-        paused_runner.paused = False
+        # (6) reanudar por la transición real del handler WS: el estado
+        # durable y el runner cambian juntos y el reloj vuelve a anclarse.
+        from worldsim.server.transitions import resume_world
+        await resume_world(
+            paused_id, session_factory=db_session, registry=registry
+        )
         await wait_for(lambda: paused_runner.eng.month >= 1)
 
         # (7) el runner running sigue funcionando como antes
