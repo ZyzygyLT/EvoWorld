@@ -27,6 +27,7 @@ import worldsim.server.db as dbmod
 from worldsim.server.challenge_service import ChallengeService, ChallengeError
 from worldsim.server.db import Base, WorldRow, ChallengeRow, ChallengeParticipantRow
 from worldsim.server.challenge_service import WorldNotFoundForParticipant
+from worldsim.server.repository import ChallengeParticipantRepository, ChallengeRepository
 
 
 def _build_fresh_db(path) -> None:
@@ -175,7 +176,7 @@ def test_b35_fix2_caso_A_inscripcion_sentinel_preparacion(tmp_path):
 
     assert result.challenge.state == "preparing"
     with Session(eng, expire_on_commit=False) as s:
-        repo = dbmod.ChallengeParticipantRepository(s)
+        repo = ChallengeParticipantRepository(s)
         p = repo.get_participant(challenge_id, 1)
         # world_id debe haber cambiado de 0 a un ID positivo
         assert p.world_id > 0, f"world_id debía reemplazarse de 0 a positivo, got {p.world_id}"
@@ -231,7 +232,7 @@ def test_b35_fix2_caso_B_mundo_activo_idempotente(tmp_path):
 
     assert result.challenge.state == "preparing"
     with Session(eng, expire_on_commit=False) as s:
-        repo = dbmod.ChallengeParticipantRepository(s)
+        repo = ChallengeParticipantRepository(s)
         p = repo.get_participant(challenge_id, 1)
         # world_id debe persistir en 1 (idempotente)
         assert p.world_id == 1
@@ -268,11 +269,11 @@ def test_b35_fix2_caso_E_start_challenge_world_id_0_rechazado(tmp_path):
 
     # Verificar que el desafío no pasó a running (persistencia desde sesión nueva)
     with Session(eng, expire_on_commit=False) as s:
-        repo = dbmod.ChallengeParticipantRepository(s)
+        repo = ChallengeParticipantRepository(s)
         p = repo.get_participant(challenge_id, 1)
         # state debe seguir siendo preparing, no running
         # El challenge state también debe no ser running
-        ch = dbmod.ChallengeRepository(s).get_challenge(challenge_id)
+        ch = ChallengeRepository(s).get_challenge(challenge_id)
         assert ch.state != "running", "Desafío no debía pasar a running"
 
 
@@ -358,5 +359,5 @@ def test_b35_fix2_caso_F_start_challenge_world_id_0_no_running_2(tmp_path):
 
     # Verificar persistencia: el challenge state no debió cambiar a running
     with Session(eng, expire_on_commit=False) as s:
-        ch = dbmod.ChallengeRepository(s).get_challenge(challenge_id)
+        ch = ChallengeRepository(s).get_challenge(challenge_id)
         assert ch.state != "running", "Desafío no debió persistirse en running state"
