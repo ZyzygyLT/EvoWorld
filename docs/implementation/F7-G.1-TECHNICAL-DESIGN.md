@@ -62,8 +62,9 @@ Una sola fila, identificador fijo `id = 1`.
 |---|---|---|
 | `id` | INTEGER PK | CHECK id = 1 |
 | `epoch_at_us` | BIGINT | Época UTC inmutable |
-| `interval_seconds` | INTEGER | Cadencia vigente; positiva |
-| `next_tick_at_us` | BIGINT | Próxima frontera aún no emitida |
+| `interval_seconds` | INTEGER | Cadencia configurada para las fronteras posteriores a la próxima; positiva |
+| `next_tick_at_us` | BIGINT | Próxima frontera aún no emitida; se conserva aunque cambie la cadencia |
+| `next_tick_interval_seconds` | INTEGER | Intervalo que originó `next_tick_at_us`; permite conservar/auditar la próxima frontera ya programada |
 | `last_issued_sequence` | BIGINT | Último número global emitido; inicia en 0 |
 | `lease_owner` | UUID/string | Identidad aleatoria de la instancia líder |
 | `lease_until_us` | BIGINT nullable | Expiración según hora de DB |
@@ -109,9 +110,10 @@ Algoritmo transaccional:
 2. Leer hora UTC de la base de datos.
 3. Mientras `next_tick_at_us <= db_now_us` y quede presupuesto para este lote:
    - asignar `sequence = last_issued_sequence + 1`;
-   - insertar una fila inmutable en `simulation_clock_ticks` con la frontera exacta y el intervalo que la produjo;
+   - insertar una fila inmutable en `simulation_clock_ticks` con `next_tick_at_us` y `next_tick_interval_seconds`;
    - incrementar `last_issued_sequence`;
-   - avanzar `next_tick_at_us += interval_seconds * 1_000_000`.
+   - avanzar `next_tick_at_us += interval_seconds * 1_000_000`;
+   - asignar `next_tick_interval_seconds = interval_seconds` para la nueva frontera.
 4. Confirmar inserciones y actualización del singleton juntas.
 5. Si siguen existiendo fronteras vencidas, repetir en otra transacción. El límite por lote solo limita tiempo de bloqueo/CPU; no descarta el resto del backlog.
 
@@ -126,13 +128,13 @@ La solicitud administrativa se serializa con el emisor del reloj mediante la mis
 1. Validar administrador, valor entero positivo y motivo no vacío.
 2. Leer hora DB y verificar que todas las fronteras vencidas bajo la cadencia anterior ya fueron materializadas (`next_tick_at_us > db_now_us`). Si aún hay fronteras vencidas sin emitir, no aplicar el cambio; devolver un conflicto reintentable y dejar intacta la configuración. El emisor debe terminar de materializarlas primero.
 3. Conservar la próxima frontera ya programada: el siguiente tick global mantiene su instante original y su secuencia esperada.
-4. Registrar `effective_after_sequence = last_issued_sequence + 1`; ese próximo tick conserva la frontera del calendario anterior.
-5. El nuevo intervalo se aplica **después** de esa frontera: al emitir el tick conservado, la siguiente frontera será `scheduled_at_us + new_interval_seconds`.
+4. Registrar `effective_after_sequence = last_issued_sequence + 1`; ese próximo tick conserva la frontera y `next_tick_interval_seconds` del calendario anterior.
+5. Actualizar `interval_seconds` al nuevo valor, sin modificar `next_tick_at_us` ni `next_tick_interval_seconds`. Al emitir el tick conservado, la siguiente frontera será `scheduled_at_us + new_interval_seconds`, y desde entonces `next_tick_interval_seconds` pasa al nuevo valor.
 6. Actualizar el intervalo vigente y guardar el registro de auditoría en la misma transacción.
 
 Consecuencias:
 - Un cambio no altera ningún tick emitido ni una frontera ya vencida.
-- Un tick ya programado no se adelanta ni retrasa retroactivamente.
+- Un tick ya programado no se adelanta ni retrasa retroactivamente ni se etiqueta con un intervalo distinto al que lo originó.
 - No se pierde tiempo acumulado: el cambio entra en vigor después de la próxima frontera ya programada.
 - El backlog de ticks ya emitidos se procesa íntegramente aunque se cambie la cadencia futura.
 - Dos cambios concurrentes quedan serializados y cada uno registra el intervalo anterior real.
@@ -185,7 +187,7 @@ Si el token global ya no es vigente, el resultado calculado por el proceso obsol
 ## 10. Pruebas obligatorias de G.1
 
 ### Esquema y migración
-1. Base nueva crea una única fila de reloj con intervalo inicial 60, secuencia 0 y primera frontera a +60 segundos.
+1. Base nueva crea una única fila de reloj con ambos intervalos en 60, secuencia 0 y primera frontera a +60 segundos.
 2. Repetir `ensure_schema()` conserva exactamente época, intervalo, próxima frontera, secuencia, historial y fencing.
 3. Dos inicializaciones concurrentes no crean dos filas ni reinician la existente.
 4. Migración sobre SQLite y PostgreSQL preserva todas las tablas/filas preexistentes; no modifica `worlds`, checkpoints ni contratos F7-C.
@@ -208,7 +210,7 @@ Si el token global ya no es vigente, el resultado calculado por el proceso obsol
 17. Prueba de carrera: lease expira durante cálculo y el T2 obsoleto no confirma.
 
 ### Cadencia administrativa
-18. Cambio conserva la próxima frontera ya programada y aplica el nuevo intervalo después.
+18. Cambio conserva la próxima frontera y su intervalo de origen; el nuevo intervalo rige desde la frontera siguiente.
 19. Cambio con fronteras vencidas todavía no materializadas se rechaza sin mutaciones.
 20. Cambios concurrentes se serializan; historial conserva actor, valores y frontera efectiva.
 21. Usuario no administrador recibe 403; anónimo recibe 401; motivo/intervalo inválidos reciben 400.
