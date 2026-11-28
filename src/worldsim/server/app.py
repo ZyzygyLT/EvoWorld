@@ -40,7 +40,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -944,6 +944,7 @@ def list_worlds(
 @app.post("/api/worlds")
 def create_world(
     req: CreateWorldRequest,
+    background_tasks: BackgroundTasks,
     authorization: str | None = Header(default=None),
 ) -> dict:
     """Generate a world, optionally pre-simulate `months`, persist, return id+state.
@@ -1040,6 +1041,9 @@ def create_world(
         runner.eng = eng
         runner.paused = False
         runner.eng.paused = False
+        # F7-G: start the autonomous clock after the response is ready; the
+        # runner must not depend on the owner opening a WebSocket.
+        background_tasks.add_task(runner.start)
         return {"id": row.id, "state": state}
 
 
