@@ -18,7 +18,8 @@ La prioridad del producto es el juego individual. No se amplía aquí el alcance
 4. Los ticks pendientes se acumulan y se procesan en orden. No se descartan, fusionan ni sustituyen por un salto directo de calendario.
 5. Los mundos no deben bloquearse entre sí: el atraso de un mundo no debe impedir que otros mundos procesen sus propios ticks.
 6. Un mundo recién creado no debe recibir una fracción de un tick global que ya comenzó. Su frontera exacta de incorporación debe quedar durable y probarse.
-7. **La cadencia global exacta no está confirmada.** No se debe asumir 60 segundos, 0,5 segundos ni derivarla del número de clientes. Debe fijarse como una decisión de producto antes de implementar el reloj.
+7. **Cadencia inicial confirmada: 60 segundos reales por tick global, equivalentes a un mes simulado por mundo elegible.** Esta decisión fue acordada el 2026-11-24. No se deriva de `PUSH_INTERVAL`, `speed` ni del número de clientes.
+8. **La cadencia será configurable por administración.** 60 segundos es el valor inicial persistido, no una constante de código. Todo cambio administrativo debe autenticarse/autorizase, persistirse y auditarse; debe tener una frontera efectiva inequívoca y no recalcular, borrar ni duplicar ticks ya vencidos o pendientes.
 
 ## 3. Estado actual verificado
 
@@ -66,13 +67,13 @@ Cada elemento representa una operación lógica independiente y un avance de exa
 
 Los ticks atrasados deben procesarse sin reproducir una difusión WebSocket por cada mes histórico. Al terminar un lote, el servidor puede emitir el estado actual y un aviso resumido de sincronización. El WebSocket continúa siendo una proyección/stream; nunca es el reloj ni una ruta de avance.
 
-## 5. Pausa y velocidad — decisiones pendientes
+## 5. Pausa, velocidad y administración
 
-- La evolución no debe depender de que el jugador esté conectado.
-- El contrato actual permite pausa explícita persistida mediante `WorldRow.status` y `pause_world`/`resume_world`. No se elimina ni se redefine esa capacidad sin una decisión explícita de producto y un contrato de migración.
-- Los mundos históricos `status='paused'`, `running` y `legacy` requieren una política de incorporación explícita; no se deben reanudar silenciosamente.
-- `speed` actual es por runner y puede ejecutar varios meses por iteración. No puede confundirse con la cadencia global. Hay que decidir si desaparece, si modifica la cadencia global para todos o si se convierte en velocidad visual; no asumir una opción.
-- El mensaje WebSocket `speed` y sus clientes deben mantenerse compatibles hasta que se decida y pruebe la transición.
+- **Los mundos no son pausables como regla de producto.** La evolución es continua aunque el propietario se desconecte; no existe pausa individual por mundo ni pausa provocada por ausencia de jugadores.
+- El estado histórico `status='paused'` no debe convertirse en una pausa permanente del reloj global. F7-G.5 debe definir y probar la migración para reanudar mundos pausados recuperables en la frontera de activación, sin inventar meses anteriores a esa frontera. Los estados `legacy` requieren validación de recuperabilidad antes de incorporarse.
+- `WorldRunner.speed` no puede multiplicar meses ni alterar la cadencia global. La cantidad de trabajo por lote solo controla cuánto procesamiento se realiza antes de ceder CPU; no cambia el tiempo simulado.
+- Solo una configuración administrativa global puede cambiar la cadencia. El valor vigente y su historial deben persistirse. Los cambios deben activarse en una frontera global durable: ticks ya vencidos o pendientes conservan su identidad y orden, y el nuevo intervalo rige desde la frontera efectiva registrada. No se permite que un cambio retroactivo descarte, fusione o duplique ticks.
+- Los controles/mensajes existentes de pausa y `speed` deben retirarse o adaptarse de forma explícita, con compatibilidad de API/UI y pruebas; no deben seguir ofreciendo una semántica contradictoria.
 
 ## 6. Recuperación y equidad
 
@@ -88,7 +89,7 @@ Los ticks atrasados deben procesarse sin reproducir una difusión WebSocket por 
 ## 7. Invariantes de aceptación
 
 - Un mismo número de tick global corresponde a la misma frontera temporal para todos los mundos que ya estaban inscritos.
-- Cada mundo inscrito recibe exactamente un avance mensual por cada tick global desde su frontera de incorporación, excepto las pausas explícitas que se definan en el contrato.
+- Cada mundo inscrito recibe exactamente un avance mensual por cada tick global desde su frontera de incorporación; ningún mundo puede pausar su participación.
 - Ningún tick pendiente se descarta, duplica, fusiona o reordena.
 - Los calendarios internos de los mundos permanecen independientes.
 - Crear un mundo entre dos fronteras globales no le aplica un tick parcial.
@@ -119,18 +120,18 @@ Cualquier modificación de contratos previos debe justificarse con evidencia, ac
 - **F7-G.2 — Cursor por mundo e incorporación:** alta en frontera definida, cursor durable y atomicidad con T2.
 - **F7-G.3 — Scheduler justo:** un coordinador global, reparto entre mundos, procesamiento secuencial por mundo y límites de trabajo sin pérdida de backlog.
 - **F7-G.4 — Recuperación/catch-up:** reinicio con ticks pendientes, reintentos T1/T2 y supresión de broadcasts históricos.
-- **F7-G.5 — Compatibilidad de pausa/velocidad:** migración de mundos históricos y controles, solo después de resolver las decisiones pendientes.
+- **F7-G.5 — Migración de estados y controles:** incorporación segura de mundos históricos recuperables, reanudación de `paused`, validación de `legacy` y retirada/adaptación de pausa y `speed` locales.
 - **F7-G.6 — Verificación integral:** pruebas de fallos, concurrencia, carga, regresión global, documentación operativa y aceptación.
 
 Cada ciclo termina con CI verde, diff revisado y estado documentado antes de comenzar el siguiente. No se declara una fase aceptada por el mero hecho de que exista código.
 
 ## 10. Riesgos que deben resolverse antes de implementar
 
-- Cadencia global exacta y origen temporal.
+- Origen temporal y política ante saltos del reloj del sistema.
 - Fuente de tiempo y comportamiento ante saltos del reloj del sistema.
 - Exclusión mutua y fencing del coordinador si hay más de una instancia.
-- Semántica de pausas explícitas e incorporación de mundos históricos.
-- Semántica de `speed` y compatibilidad con clientes.
+- Migración y validación de mundos históricos `paused`/`legacy`.
+- Retirada/adaptación de los controles locales de pausa y `speed`.
 - Coste de ejecutar cada mes mediante T1/T2 y reparto de CPU/I/O sin saltarse operaciones.
 - Orden y frecuencia de profecías, puntuación de liga y cierre de temporada durante catch-up.
 - Observabilidad: backlog por mundo, antigüedad del tick pendiente, tiempo de catch-up y errores bloqueantes.
