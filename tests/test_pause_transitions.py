@@ -128,6 +128,12 @@ def _status(db, wid: int = W_A) -> str | None:
     return None if row is None else row.status
 
 
+def _clock_anchor(db, wid: int = W_A) -> int:
+    with db() as s:
+        row = s.get(WorldRow, wid)
+    return int(row.last_tick_at_us)
+
+
 def _deleted_at(db, wid: int = W_A):
     with db() as s:
         row = s.get(WorldRow, wid)
@@ -254,6 +260,8 @@ def test_01_pausa_normal(db, registry, runner, coord):
 
     asyncio.run(scenario())
     _assert_coherent(db, runner, "paused")
+    assert _clock_anchor(db) == runner.last_tick_at_us
+    assert _clock_anchor(db) > 0
     assert not coord._lock_for(W_A).locked()
 
 
@@ -271,6 +279,8 @@ def test_02_reanudacion_normal(db, registry, runner, coord):
 
     asyncio.run(scenario())
     _assert_coherent(db, runner, "running")
+    assert _clock_anchor(db) == runner.last_tick_at_us
+    assert _clock_anchor(db) > 0
     assert not coord._lock_for(W_A).locked()
 
 
