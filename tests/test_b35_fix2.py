@@ -120,7 +120,8 @@ def _insert_participant(eng, challenge_id, user_id, world_id=0, state="inscrito"
                 "r": "{}",
                 "st": "persisted",
                 "sv": 0,
-                "stt": state,\n                "joined": _now(),
+                "stt": state,
+                "joined": _now(),
             },
         )
         s.commit()
