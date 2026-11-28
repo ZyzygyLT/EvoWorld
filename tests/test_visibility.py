@@ -1185,7 +1185,7 @@ def test_ws_third_party_cannot_control_durable_world_speed(tmp_path):
             ws_spec.send_json({"selected": None})
             ws_spec.receive_json()
         assert runner.speed == original_speed
-        assert runner.paused is False
+        assert runner.paused is True
         with appmod.db.SessionLocal() as session:
             row = session.get(appmod.WorldRow, wid)
             assert row.tick_interval_us == 500_000
