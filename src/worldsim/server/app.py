@@ -1038,6 +1038,8 @@ def create_world(
             tick_interval_us=row.tick_interval_us or 500000,
         )
         runner.eng = eng
+        runner.paused = False
+        runner.eng.paused = False
         return {"id": row.id, "state": state}
 
 
