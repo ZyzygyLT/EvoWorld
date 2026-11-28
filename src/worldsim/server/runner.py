@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 from enum import Enum
@@ -38,6 +39,10 @@ from worldsim.worldgen import WorldConfig
 from worldsim.worldgen.pipeline import generate_world
 
 PUSH_INTERVAL = 0.5  # seconds between broadcasts
+PUSH_INTERVAL_US = int(PUSH_INTERVAL * 1_000_000)
+CATCH_UP_BATCH_SIZE = 120
+CATCH_UP_YIELD_SECONDS = 0.01
+CATCH_UP_BROADCAST_MONTHS = 1_200
 
 #: Max time ``close()`` waits for EACH task group (main, auxiliary) to really
 #: terminate after ``cancel()`` — never blocks forever (Etapa 2 §3.7).  A
@@ -110,7 +115,9 @@ class WorldRunner:
                  enabled_races: list[str] | None = None,
                  sea_level: float = 0.2, *,
                  engine: SimEngine | None = None,
-                 operation_service=None) -> None:
+                 operation_service=None,
+                 last_tick_at_us: int | None = None,
+                 tick_interval_us: int = PUSH_INTERVAL_US) -> None:
         self.world_id = world_id
         self.enabled_races = enabled_races
         self.sea_level = sea_level
@@ -134,7 +141,16 @@ class WorldRunner:
         if engine is None:
             engine = self._build_engine(seed, width, height)
         self.eng = engine
-        self.speed = 1
+        if not isinstance(tick_interval_us, int) or not 1 <= tick_interval_us <= PUSH_INTERVAL_US:
+            raise ValueError("tick_interval_us must be an integer between 1 and PUSH_INTERVAL_US")
+        self.tick_interval_us = tick_interval_us
+        self.last_tick_at_us = (
+            int(last_tick_at_us)
+            if last_tick_at_us is not None and int(last_tick_at_us) > 0
+            else time.time_ns() // 1000
+        )
+        self.speed = max(1, min(120, round(PUSH_INTERVAL_US / self.tick_interval_us)))
+        self._tick_lock = asyncio.Lock()
         self.paused = True
         self.subscribers: dict[int, dict] = {}  # id(ws) -> {ws, selected}
         self._last_score_month = 0  # league scoring cursor
@@ -676,6 +692,42 @@ class WorldRunner:
             self.paused = True
             return False
 
+    async def _advance_due_ticks(self) -> bool:
+        """Drain elapsed real-time months through the sole durable tick path.
+
+        Every confirmed month advances the persisted clock in T2. Historical
+        months are processed in bounded batches; no per-month WebSocket
+        broadcast is emitted and the event loop yields between batches.
+        """
+        advanced = False
+        processed_since_yield = 0
+        while not self.paused:
+            now_us = time.time_ns() // 1000
+            due = max(
+                0,
+                (now_us - self.last_tick_at_us) // self.tick_interval_us,
+            )
+            if due <= 0:
+                break
+
+            batch = min(int(due), CATCH_UP_BATCH_SIZE)
+            completed = 0
+            while completed < batch and not self.paused:
+                if not self._tick_durable():
+                    return advanced
+                self.last_tick_at_us += self.tick_interval_us
+                completed += 1
+                processed_since_yield += 1
+                advanced = True
+
+            if completed == 0:
+                break
+            if processed_since_yield >= CATCH_UP_BATCH_SIZE:
+                processed_since_yield = 0
+                await asyncio.sleep(CATCH_UP_YIELD_SECONDS)
+
+        return advanced
+
     async def _run(self) -> None:
         while True:
             await asyncio.sleep(PUSH_INTERVAL)
@@ -683,16 +735,21 @@ class WorldRunner:
                 continue
             try:
                 if self.operation_service is not None:
-                    # F7-C (§16.16): ONE durable operation per tick.
+                    # F7-C + F7-G: durable elapsed-time clock. T1/T2 remains
+                    # the only route; missed months are not visually replayed.
+                    async with self._tick_lock:
+                        advanced = await self._advance_due_ticks()
+                    if not advanced:
+                        continue
+                else:
+                    # Test/legacy runners without durable services retain
+                    # their historical in-memory cadence.
                     for _ in range(self.speed):
                         if self.paused:
                             break
-                        if not self._tick_durable():
-                            break
-                else:
-                    # No durable protocol installed: plain ticking (Etapa 5).
-                    for _ in range(self.speed):
                         self.eng.tick()
+                    if self.paused:
+                        continue
 
                 resolved = resolve_pending(self.world_id, self.eng)
                 if resolved:
