@@ -704,10 +704,11 @@ class WorldRunner:
             row = session.get(WorldRow, world_id)
             if row is None or row.deleted_at is not None:
                 raise WorldNotFoundError(world_id)
-            if runner_paused and row.status != "paused":
+            expected_status = "paused" if runner_paused else "running"
+            if row.status != expected_status:
                 raise RuntimeError(
-                    "cannot change speed while a running world is paused "
-                    "after a durable tick failure"
+                    f"world status changed during speed update: expected "
+                    f"{expected_status!r}, found {row.status!r}"
                 )
             row.tick_interval_us = interval_us
             row.last_tick_at_us = anchor_us
@@ -717,6 +718,8 @@ class WorldRunner:
         """Set the owner's durable simulation rate (1..120 months / 500 ms)."""
         if type(speed) is not int or not 1 <= speed <= 120:
             raise ValueError("speed must be an integer between 1 and 120")
+        if self._closed:
+            raise RuntimeError("cannot change speed after runner close has begun")
         async with self._tick_lock:
             if self.operation_service is not None and not self.paused:
                 await self._advance_due_ticks()
