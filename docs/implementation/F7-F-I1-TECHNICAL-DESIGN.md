@@ -1,6 +1,6 @@
 # F7-F-I1 — Diseño técnico: Clasificaciones globales de mundos
 
-**Estado:** Diseño técnico consolidado — pendiente de auditoría y aceptación formal.  
+**Estado:** Diseño técnico aceptado formalmente (2026-11-27).  
 **Documento base:** `F7-F-R0-DEF.IN.md` (aceptado el 2026-11-27).  
 **Alcance:** Diseño de implementación; no acredita código implementado ni pruebas ejecutadas.
 
@@ -341,10 +341,8 @@ I1 podrá aceptarse cuando:
 
 ## 16. Estado y autorización
 
-Este documento consolida el diseño técnico de F7-F-I1.
+Este documento consolida el diseño técnico de F7-F-I1, cuya auditoría y aceptación formal se registraron el 2026-11-27.
 
-Su redacción no demuestra que la implementación exista, que las pruebas hayan sido ejecutadas ni que la etapa esté aceptada.
+La aceptación de I1 autorizó la implementación I2; no equivale a aceptar el código de I2 ni a declarar sus pruebas en verde. La implementación y su verificación se registran por separado en `IMPLEMENTATION_STATUS.md`.
 
-La implementación debe comenzar únicamente después de la auditoría y aceptación formal de I1.
-
-No se modifican R0, `IMPLEMENTATION_STATUS.md`, código, modelos, migraciones, base de datos ni pruebas como parte de este documento.
+R0 permanece vigente y no se modifica.
