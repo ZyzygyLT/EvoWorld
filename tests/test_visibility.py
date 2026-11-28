@@ -953,10 +953,9 @@ def test_delete_matrix_and_dec10_interaction(tmp_path):
     assert _publish(c, wid2, owner, "public").status_code == 200
     assert c.delete(f"/api/worlds/{wid2}", headers=other).status_code == 403
     assert c.delete(f"/api/worlds/{wid2}").status_code == 401
-    # owner still deletes it → 200
+    # owner deletes it → 200; repeated deletion remains idempotent (F7-E.2)
     assert c.delete(f"/api/worlds/{wid2}", headers=owner).status_code == 200
-    # nonexistent → 404
-    assert c.delete(f"/api/worlds/{wid2}", headers=owner).status_code == 404
+    assert c.delete(f"/api/worlds/{wid2}", headers=owner).status_code == 200
 
 
 # ===========================================================================
