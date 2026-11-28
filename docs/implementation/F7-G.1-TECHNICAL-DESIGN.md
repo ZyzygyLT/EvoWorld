@@ -1,0 +1,242 @@
+# F7-G.1 — Diseño técnico del reloj global durable
+
+**Estado:** diseño técnico propuesto; no implementado ni aceptado formalmente.  
+**Fecha:** 2026-11-28  
+**Rama:** `work/solo-world-reliability-2026-11-28`  
+**Contrato:** `F7-G-R0-DEF.IN.md`  
+**Auditoría:** `reports/F7-G.0-AUDIT-2026-11-28.md`
+
+## 1. Objetivo y límites
+
+Definir una única autoridad temporal durable que emita ticks globales, conserve cada frontera temporal durante reinicios y permita ajustar administrativamente la cadencia sin borrar, fusionar, duplicar ni reordenar ticks.
+
+Este documento diseña F7-G.1. No implementa el scheduler por mundo, la incorporación/cursor por mundo, el catch-up ni los endpoints administrativos. Esos trabajos pertenecen a G.2–G.6.
+
+Decisiones de producto vinculantes:
+- 60 segundos reales por tick global como valor inicial.
+- Cada tick representa exactamente un mes simulado para cada mundo que ya esté incorporado.
+- Un reloj global común; calendarios internos independientes.
+- Los mundos no se pausan y evolucionan sin conexión del propietario.
+- El atraso se conserva íntegro; nunca se descartan ni fusionan meses.
+- La cadencia puede cambiarla un administrador y el cambio debe quedar durable y auditable.
+
+## 2. Hallazgos del código que condicionan el diseño
+
+1. La base soporta SQLite por defecto y PostgreSQL mediante `WORLDSIM_DB`. `ensure_schema()` ejecuta migraciones explícitas y serializa su DDL con `BEGIN IMMEDIATE` en SQLite y advisory transaction lock en PostgreSQL.
+2. `WorldRunner._run()` todavía posee un bucle local, con `PUSH_INTERVAL = 0.5`, `speed` y lógica de pausa. No puede seguir siendo la autoridad del tiempo simulado.
+3. F7-C reserva operaciones mediante T1 y confirma checkpoint + eventos + operación en T2. `OperationParams` aún no contiene identidad de tick global.
+4. El fencing `recovery_generation` de F7-C protege la recuperación de una operación de mundo; no sustituye el fencing de liderazgo del reloj global.
+5. `RecoveryCoordinator` posee el ciclo de startup/shutdown y debe integrar el nuevo coordinador sin romper DEC01/DEC05/DEC17/DEC18.
+6. El registro de runners es local al proceso. No puede arbitrar liderazgo entre procesos.
+
+## 3. Fuente temporal y representación
+
+### 3.1 Fuente de verdad: reloj de la base de datos
+
+La hora de la aplicación/host no decide vencimientos ni expiración de leases. El coordinador consulta la hora UTC de la misma base de datos que guarda el reloj.
+
+- PostgreSQL: usar `clock_timestamp()` (no `CURRENT_TIMESTAMP` para validar expiración dentro de transacciones largas).
+- SQLite: usar la función de hora UTC de SQLite, con precisión subsegundo suficiente para leases y pruebas.
+- Convertir la lectura a epoch UTC en microsegundos y persistir las fronteras como enteros `BIGINT`.
+
+No usar hora local, zona horaria del usuario, DST ni relojes monotónicos de proceso como estado durable. POSIX/UTC no modela segundos intercalares; DST no altera el intervalo.
+
+El reloj de base de datos tampoco es físicamente monotónico. La protección es lógica:
+- Si la hora retrocede, `next_tick_at_us` no retrocede y no se emiten ticks duplicados; la siguiente frontera puede demorarse hasta que la hora vuelva a alcanzarla.
+- Si la hora salta hacia delante, todas las fronteras vencidas siguen debiendo emitirse, en orden, como backlog.
+- Nunca recalcular la época desde la hora de arranque de un proceso.
+
+### 3.2 Precisión
+
+`interval_seconds` es un entero positivo. Las fronteras se calculan en microsegundos enteros. La primera frontera se fija una sola vez al inicializar el reloj: `epoch_at_us + 60_000_000`. No se emite un tick inmediato al crear la fila inicial.
+
+## 4. Modelo durable propuesto
+
+Se requieren tres tablas aditivas. Los nombres son propuestos; deben contrastarse con el inventario completo de nombres y convenciones antes de implementar.
+
+### 4.1 `simulation_clock` — singleton
+
+Una sola fila, identificador fijo `id = 1`.
+
+| Campo | Tipo lógico | Regla |
+|---|---|---|
+| `id` | INTEGER PK | CHECK id = 1 |
+| `epoch_at_us` | BIGINT | Época UTC inmutable |
+| `interval_seconds` | INTEGER | Cadencia vigente; positiva |
+| `next_tick_at_us` | BIGINT | Próxima frontera aún no emitida |
+| `last_issued_sequence` | BIGINT | Último número global emitido; inicia en 0 |
+| `lease_owner` | UUID/string | Identidad aleatoria de la instancia líder |
+| `lease_until_us` | BIGINT nullable | Expiración según hora de DB |
+| `fencing_token` | BIGINT | Monótono; nunca se reinicia ni decrementa |
+| `updated_at_us` | BIGINT | Última mutación durable |
+
+La fila singleton se crea idempotentemente durante la migración/inicialización explícita. Dos arranques concurrentes no pueden crear dos épocas ni reiniciar secuencia/cadencia. Si la fila existe, la migración no la reescribe ni reinicia sus valores.
+
+### 4.2 `simulation_clock_ticks` — registro inmutable de fronteras
+
+| Campo | Tipo lógico | Regla |
+|---|---|---|
+| `sequence` | BIGINT PK | Secuencia global, inicia en 1 y es contigua |
+| `scheduled_at_us` | BIGINT UNIQUE | Frontera UTC exacta |
+| `issued_at_us` | BIGINT | Hora DB en la que se materializó |
+| `schedule_interval_seconds` | INTEGER | Intervalo que produjo esa frontera |
+
+Las filas son inmutables: no se editan ni eliminan. No contienen estado de procesamiento por mundo; ese cursor pertenece a G.2. Un tick emitido no significa que todos los mundos ya lo hayan procesado.
+
+La secuencia global es la identidad lógica del tick. No usar timestamps formateados ni el mes interno de un mundo como identidad.
+
+### 4.3 `simulation_clock_changes` — historial administrativo
+
+| Campo | Tipo lógico | Regla |
+|---|---|---|
+| `id` | PK | Identidad del cambio |
+| `admin_user_id` | FK users | Administrador autenticado |
+| `requested_at_us` | BIGINT | Hora DB de solicitud |
+| `old_interval_seconds` | INTEGER | Valor anterior |
+| `new_interval_seconds` | INTEGER | Valor solicitado |
+| `effective_after_sequence` | BIGINT | Tick que conserva la frontera anterior |
+| `effective_at_us` | BIGINT | Frontera desde la que rige el nuevo intervalo |
+| `reason` | TEXT | Motivo obligatorio |
+
+Historial append-only: no se modifica ni elimina. La operación de cambio, la actualización del singleton y la inserción del historial deben confirmarse en una única transacción.
+
+## 5. Emisión de ticks vencidos
+
+El coordinador materializa ticks; no ejecuta motores dentro de la transacción del reloj.
+
+Algoritmo transaccional:
+1. Abrir transacción de escritura serializada y validar el fencing token/lease vigente.
+2. Leer hora UTC de la base de datos.
+3. Mientras `next_tick_at_us <= db_now_us` y quede presupuesto para este lote:
+   - asignar `sequence = last_issued_sequence + 1`;
+   - insertar una fila inmutable en `simulation_clock_ticks` con la frontera exacta y el intervalo que la produjo;
+   - incrementar `last_issued_sequence`;
+   - avanzar `next_tick_at_us += interval_seconds * 1_000_000`.
+4. Confirmar inserciones y actualización del singleton juntas.
+5. Si siguen existiendo fronteras vencidas, repetir en otra transacción. El límite por lote solo limita tiempo de bloqueo/CPU; no descarta el resto del backlog.
+
+No usar `now + interval` en cada iteración: eso desplazaría la fase del reloj después de cada demora y perdería las fronteras originales. Cada nueva frontera se deriva de la frontera programada anterior.
+
+Un fallo/rollback no consume secuencia: o se insertan todas las filas del lote y se actualiza el singleton, o no se publica ninguna.
+
+## 6. Semántica exacta del cambio de cadencia
+
+La solicitud administrativa se serializa con el emisor del reloj mediante la misma fila singleton y transacción de escritura.
+
+1. Validar administrador, valor entero positivo y motivo no vacío.
+2. Leer hora DB y verificar que todas las fronteras vencidas bajo la cadencia anterior ya fueron materializadas (`next_tick_at_us > db_now_us`). Si aún hay fronteras vencidas sin emitir, no aplicar el cambio; devolver un conflicto reintentable y dejar intacta la configuración. El emisor debe terminar de materializarlas primero.
+3. Conservar la próxima frontera ya programada: el siguiente tick global mantiene su instante original y su secuencia esperada.
+4. Registrar `effective_after_sequence = last_issued_sequence + 1`; ese próximo tick conserva la frontera del calendario anterior.
+5. El nuevo intervalo se aplica **después** de esa frontera: al emitir el tick conservado, la siguiente frontera será `scheduled_at_us + new_interval_seconds`.
+6. Actualizar el intervalo vigente y guardar el registro de auditoría en la misma transacción.
+
+Consecuencias:
+- Un cambio no altera ningún tick emitido ni una frontera ya vencida.
+- Un tick ya programado no se adelanta ni retrasa retroactivamente.
+- No se pierde tiempo acumulado: el cambio entra en vigor después de la próxima frontera ya programada.
+- El backlog de ticks ya emitidos se procesa íntegramente aunque se cambie la cadencia futura.
+- Dos cambios concurrentes quedan serializados y cada uno registra el intervalo anterior real.
+- No se aceptan escrituras directas a la tabla para saltarse autenticación, auditoría o la frontera efectiva.
+
+Los límites operativos mínimo/máximo del intervalo deben fijarse con pruebas de capacidad de G.6; no se inventa aquí un rango arbitrario sin medición. La base sí exige entero positivo y el endpoint futuro debe rechazar booleanos, floats, strings ambiguos, cero y negativos.
+
+## 7. Lease y fencing del coordinador
+
+El reloj tiene un único líder lógico, aunque existan varios procesos de aplicación.
+
+### 7.1 Adquisición
+
+- Cada proceso genera un `lease_owner` aleatorio distinto por ejecución.
+- La adquisición es una actualización condicional y atómica: solo se obtiene si no hay lease vigente o expiró según la hora DB.
+- Una adquisición por un nuevo dueño incrementa `fencing_token` en la misma transacción.
+- Renovar el lease del mismo dueño conserva el token.
+- El lease tiene duración y margen de renovación configurados; el valor se determina mediante pruebas de latencia/pausas, no mediante el intervalo de simulación.
+- La liberación solo es válida si coinciden owner y token actuales.
+
+SQLite usa `BEGIN IMMEDIATE` como F7-C; PostgreSQL usa actualización condicional de fila/row lock transaccional. No confiar en `asyncio.Lock`, variables globales ni afinidad de proceso.
+
+### 7.2 Regla de fencing
+
+Toda mutación del reloj requiere `lease_owner`, `fencing_token` coincidente y lease no expirado según hora DB, comprobados dentro de la transacción que muta.
+
+El token nunca se recicla. Si un proceso antiguo despierta después de perder el lease, no puede emitir ticks ni confirmar trabajo como líder.
+
+**Integración obligatoria posterior:** G.2 debe propagar la identidad del tick global y el token de fencing a T1/T2. T2 debe comprobar en su propia transacción tanto el `recovery_generation` F7-C como el fencing global vigente. Son dos protecciones distintas y ambas se conservan. No basta con comprobar el lease al iniciar el trabajo: podría expirar mientras el motor calcula.
+
+Si el token global ya no es vigente, el resultado calculado por el proceso obsoleto no se confirma; el motor se reconstruye desde el último checkpoint y el nuevo líder recupera/reintenta la misma operación durable.
+
+## 8. Compatibilidad de motores de base de datos
+
+- SQLite es válido para una instancia o varios procesos coordinados sobre el mismo archivo en un filesystem local compatible con sus locks. No se considera una base compartida multi-host sobre NFS u otro filesystem no garantizado.
+- PostgreSQL permite instancias de aplicación en varios hosts y usa la misma base como autoridad de reloj y exclusión.
+- Los dos dialectos deben implementar las mismas invariantes mediante adaptadores específicos de hora y adquisición de lease.
+- No introducir un tercer dialecto implícitamente: el código actual solo hace migración aditiva explícita para SQLite/PostgreSQL; otros dialectos no pueden declararse soportados por este diseño sin migraciones y pruebas propias.
+
+## 9. Integración con startup y shutdown
+
+- `ensure_schema()` continúa siendo explícito antes de cualquier recuperación (DEC02).
+- El reloj se inicializa/valida antes de activar el scheduler.
+- `RecoveryCoordinator` conserva la autoridad de startup/shutdown (DEC01/DEC17). El líder no inicia trabajo antes de completar recuperación y validar su lease.
+- El scheduler se detiene primero durante shutdown: no admite nuevos ticks ni trabajo; libera el lease solo después de drenar sus operaciones en curso o deja que expire si el cierre no puede demostrar liberación segura.
+- No cambiar la semántica de cierre terminal de `WorldRunner` (DEC18).
+- Crear un mundo no debe iniciar otro reloj ni modificar la época global; su frontera de incorporación se define en G.2.
+- La creación de mundo y el WebSocket no son fuentes de ticks.
+
+## 10. Pruebas obligatorias de G.1
+
+### Esquema y migración
+1. Base nueva crea una única fila de reloj con intervalo inicial 60, secuencia 0 y primera frontera a +60 segundos.
+2. Repetir `ensure_schema()` conserva exactamente época, intervalo, próxima frontera, secuencia, historial y fencing.
+3. Dos inicializaciones concurrentes no crean dos filas ni reinician la existente.
+4. Migración sobre SQLite y PostgreSQL preserva todas las tablas/filas preexistentes; no modifica `worlds`, checkpoints ni contratos F7-C.
+
+### Tiempo y emisión
+5. Antes de la primera frontera no se emite tick.
+6. En la frontera exacta se emite uno.
+7. Varios intervalos vencidos generan secuencias contiguas y timestamps programados exactos.
+8. Un lote limitado deja el resto pendiente y el siguiente lote continúa sin huecos.
+9. Rollback no consume secuencia ni deja ticks parciales.
+10. Reinicio conserva fase y materializa el backlog íntegro.
+11. Salto hacia delante genera todos los ticks vencidos; retroceso no duplica ni rebobina.
+12. Dos emisores concurrentes no emiten dos veces la misma frontera.
+
+### Lease y fencing
+13. Solo un proceso adquiere un lease vigente.
+14. Lease expirado puede ser adquirido por otro proceso e incrementa fencing.
+15. Renovación válida conserva token; renovación/release de token obsoleto falla.
+16. Proceso antiguo no puede emitir después de perder lease.
+17. Prueba de carrera: lease expira durante cálculo y el T2 obsoleto no confirma.
+
+### Cadencia administrativa
+18. Cambio conserva la próxima frontera ya programada y aplica el nuevo intervalo después.
+19. Cambio con fronteras vencidas todavía no materializadas se rechaza sin mutaciones.
+20. Cambios concurrentes se serializan; historial conserva actor, valores y frontera efectiva.
+21. Usuario no administrador recibe 403; anónimo recibe 401; motivo/intervalo inválidos reciben 400.
+22. No se pueden editar/eliminar registros históricos mediante la API.
+
+Las pruebas de concurrencia deben ejecutarse con sesiones/conexiones independientes. La matriz de integración debe cubrir SQLite y PostgreSQL; no simular exclusión entre procesos con un único `asyncio.Lock`.
+
+## 11. Criterios de aceptación de G.1
+
+G.1 no se acepta hasta demostrar:
+- singleton y migración aditiva, idempotente y segura;
+- secuencia global contigua y fronteras UTC inmutables;
+- materialización completa y recuperable del backlog;
+- cadencia inicial 60 segundos y cambio administrativo con frontera efectiva inequívoca;
+- lease durable con fencing real entre procesos;
+- mutaciones rechazadas para líderes obsoletos;
+- suite de pruebas de la sección 10 verde en los dialectos soportados;
+- documentación de despliegue y de límites de SQLite/PostgreSQL;
+- revisión de que no se debilitó DEC01/DEC02/DEC05/DEC09/DEC12/DEC14/DEC17/DEC18 ni F7-C.
+
+## 12. Fuera de alcance explícito
+
+- Cursor de tick por mundo y frontera de incorporación (G.2).
+- Scheduler justo y ejecución de ticks por mundo (G.3).
+- Catch-up del motor y efectos mensuales (G.4).
+- Migración de mundos históricos `paused`/`legacy` y retirada de controles (G.5).
+- Endpoint/UI administrativa final, salvo la semántica y pruebas de autorización que deberá cumplir.
+- Cambios al formato de checkpoints, RNG o motor de simulación.
+- Cambios a rankings, desafíos, historias o privacidad.
+
+**Conclusión:** el reloj global es una secuencia durable de fronteras UTC, no un temporizador en memoria. El intervalo inicial es 60 segundos; la fase y la secuencia sobreviven reinicios; los cambios administrativos se aplican en una frontera futura definida; y un lease con fencing impide que dos procesos actúen como autoridad simultáneamente.
