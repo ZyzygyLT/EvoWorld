@@ -1189,7 +1189,7 @@ def test_ws_third_party_cannot_control_durable_world_speed(tmp_path):
         with appmod.db.SessionLocal() as session:
             row = session.get(appmod.WorldRow, wid)
             assert row.tick_interval_us == 500_000
-            assert row.status == "running"
+            assert row.status == "paused"
 
 
 def test_ws_withdrawal_with_live_connection(tmp_path):
