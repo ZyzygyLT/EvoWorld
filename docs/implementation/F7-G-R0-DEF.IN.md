@@ -105,6 +105,7 @@ Los ticks atrasados deben procesarse sin reproducir una difusión WebSocket por 
 - DEC01: RecoveryCoordinator conserva su responsabilidad de startup/shutdown; su integración se amplía solo con pruebas.
 - DEC05/DEC17/DEC18: shutdown ordenado y ciclo de vida terminal de runners se preservan.
 - DEC09: WebSocket no avanza el motor.
+- DEC14: la decisión de producto del 2026-11-24 (mundos no pausables) reemplaza la pausa individual como comportamiento futuro. La maquinaria/transición histórica no se elimina de forma abrupta: F7-G.5 debe migrar estados `paused`, retirar los controles incompatibles y actualizar el contrato DEC14 con pruebas de regresión.
 - DEC12: se conserva la identidad de la instancia canónica del motor.
 - DEC13/DEC19: no se altera el formato ni el contrato de snapshots por conveniencia del catch-up.
 - F7-C: T1/T2, eventos, idempotencia, determinismo y fencing no se eluden ni se sustituyen por escrituras directas.
