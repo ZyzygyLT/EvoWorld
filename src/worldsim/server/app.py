@@ -49,6 +49,7 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 
 from worldsim.data.loaders import load_governments, load_races
 from worldsim.export.state import engine_to_dict
+from worldsim.export.checkpoint import CHECKPOINT_VERSION, checkpoint_to_dict
 from worldsim.server import db
 from worldsim.server import highlight_service
 from worldsim.server.db import (
@@ -66,7 +67,12 @@ from worldsim.server.errors import (
     not_recoverable_reason,
     ws_close_code,
 )
-from worldsim.server.repository import EventRepository, ChallengeRepository, ChallengeParticipantRepository
+from worldsim.server.repository import (
+    EventRepository,
+    ChallengeRepository,
+    ChallengeParticipantRepository,
+    CheckpointRepository,
+)
 from worldsim.server.challenge_service import (
     ChallengeError,
     ChallengeNotFound,
@@ -989,6 +995,26 @@ def create_world(
             sea_level=req.sea_level,
         )
         db_.add(row)
+        # The initial recovery point is part of world creation's transaction.
+        # A crash after the world row commits but before the first durable tick
+        # must never leave a persisted world with no checkpoint.
+        db_.flush()
+        checkpoint_state = checkpoint_to_dict(
+            eng, checkpoint_version=CHECKPOINT_VERSION
+        )
+        checkpoint_payload = json.dumps(
+            checkpoint_state, ensure_ascii=False
+        ).encode("utf-8")
+        checkpoint_repo = CheckpointRepository(db_)
+        checkpoint_repo.save_checkpoint(
+            world_id=row.id,
+            sequence=checkpoint_repo.next_sequence(row.id),
+            month=int(eng.month),
+            checkpoint_type="pre_tick",
+            payload=checkpoint_payload,
+            checksum=hashlib.sha256(checkpoint_payload).hexdigest(),
+            checkpoint_version=CHECKPOINT_VERSION,
+        )
         db_.commit()
         db_.refresh(row)
         # seed the runner so POST's engine == canonical runner engine
