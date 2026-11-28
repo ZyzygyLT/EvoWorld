@@ -402,6 +402,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     # ------------------------------------------------------------------
