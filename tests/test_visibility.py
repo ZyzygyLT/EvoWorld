@@ -1180,14 +1180,16 @@ def test_ws_third_party_cannot_control_durable_world_speed(tmp_path):
         original_speed = runner.speed
         with c.websocket_connect(f"/api/ws/{wid}") as ws_spec:
             ws_spec.receive_json()
-            ws_spec.send_json({"speed": 9})
+            ws_spec.send_json({"speed": 9, "pause": True})
             # trigger loop iterations with a second message
             ws_spec.send_json({"selected": None})
             ws_spec.receive_json()
         assert runner.speed == original_speed
+        assert runner.paused is False
         with appmod.db.SessionLocal() as session:
             row = session.get(appmod.WorldRow, wid)
             assert row.tick_interval_us == 500_000
+            assert row.status == "running"
 
 
 def test_ws_withdrawal_with_live_connection(tmp_path):
