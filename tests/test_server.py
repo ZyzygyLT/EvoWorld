@@ -126,7 +126,7 @@ def test_create_world_persists_initial_recovery_checkpoint(
     runner = runnermod.registry.get_existing(world_id)
     assert runner is not None
     assert runner._task is not None
-    assert runner.paused is False
+    assert runner.paused is True
 
     with appmod.db.SessionLocal() as session:
         checkpoints = (
