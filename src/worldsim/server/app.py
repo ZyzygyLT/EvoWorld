@@ -1001,6 +1001,8 @@ def create_world(
             owner_user_id=owner.id,
             visibility="private",  # DEC20/P-1: explicit, never implicit
             sea_level=req.sea_level,
+            last_tick_at_us=time.time_ns() // 1000,
+            tick_interval_us=500000,
         )
         db_.add(row)
         # The initial recovery point is part of world creation's transaction.
