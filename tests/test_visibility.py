@@ -23,6 +23,7 @@ Covered:
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import logging
 from pathlib import Path
@@ -1151,13 +1152,16 @@ def test_ws_public_third_party_bounded_only(tmp_path):
         assert data["month"] == 6
 
 
-def test_ws_third_party_speed_never_creates_runner(tmp_path):
-    """Spectators may use the shared speed control, but a WS message must
-    never create a runner for them (no lazy runner, §12/§5)."""
+def test_ws_third_party_cannot_control_durable_world_speed(tmp_path):
+    """Public spectators neither create a runner nor change the owner's
+    persisted simulation rate (§12/§5)."""
     c = _fresh(tmp_path)
     owner = _register(c, "o")
     wid = _create(c, owner)
     assert _publish(c, wid, owner, "public").status_code == 200
+    created_runner = runnermod.registry.get_existing(wid)
+    assert created_runner is not None
+    asyncio.run(created_runner.close())
     runnermod.registry.unregister(wid)  # start with no runner at all
 
     with c.websocket_connect(f"/api/ws/{wid}") as ws:
@@ -1173,13 +1177,17 @@ def test_ws_third_party_speed_never_creates_runner(tmp_path):
         ws_own.receive_json()
         runner = runnermod.registry.get_existing(wid)
         assert runner is not None
+        original_speed = runner.speed
         with c.websocket_connect(f"/api/ws/{wid}") as ws_spec:
             ws_spec.receive_json()
             ws_spec.send_json({"speed": 9})
             # trigger loop iterations with a second message
             ws_spec.send_json({"selected": None})
             ws_spec.receive_json()
-        assert runner.speed == 9
+        assert runner.speed == original_speed
+        with appmod.db.SessionLocal() as session:
+            row = session.get(appmod.WorldRow, wid)
+            assert row.tick_interval_us == 500_000
 
 
 def test_ws_withdrawal_with_live_connection(tmp_path):
