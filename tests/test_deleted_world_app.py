@@ -390,8 +390,8 @@ def test_static_a5_delete_read_remains_unfiltered():
 
 
 def test_static_app_filters_is_none_no_restoration_no_historical_params():
-    """Rule 8 + rule 7 + B3-3 scope: four original ordinary filters plus
-    the public-highlight eligibility guard; every ``deleted_at`` read is
+    """Rule 8 + rule 7 + B3-3 + F7-F: ordinary, highlight and ranking filters;
+    every ``deleted_at`` read is
     ``.is_(None)``, nothing ever writes it, and no general historical
     access parameter exists anywhere in app.py."""
     source = APP_SOURCE
@@ -428,7 +428,7 @@ def test_static_app_filters_is_none_no_restoration_no_historical_params():
         for node in ast.walk(tree)
         if isinstance(node, ast.Attribute) and node.attr == "deleted_at"
     ]
-    assert len(reads) == 5
+    assert len(reads) == 6
     for node in reads:
         parent = parents.get(node)
         assert isinstance(parent, ast.Attribute) and parent.attr == "is_"
