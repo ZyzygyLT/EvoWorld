@@ -38,7 +38,6 @@ class WorldRow(Base):
     status = Column(String(20), nullable=False, default="running", server_default="running")
     last_checkpoint_at = Column(String, nullable=True)
     checkpoint_count = Column(Integer, nullable=False, default=0, server_default="0")
-    checkpoint_version = Column(Integer, nullable=True)
     visibility = Column(String(7), nullable=False, default="private", server_default="private")
     next_operation_sequence = Column(Integer, nullable=False, default=1, server_default="1")
     deleted_at = Column(DateTime, nullable=True)  # NULL: mundo activo; timestamp: eliminado lógicamente
@@ -618,6 +617,70 @@ def ensure_schema(target_engine=None) -> None:
         columns = {
             c["name"]: c for c in inspect(conn).get_columns("worlds")
         }
+
+        # create_all creates missing tables but does not alter existing ones,
+        # so additive WorldRow migrations must be explicit here.
+        if "owner_user_id" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN owner_user_id "
+                "INTEGER REFERENCES users(id)"
+            ))
+            columns["owner_user_id"] = {"name": "owner_user_id"}
+
+        if "sea_level" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN sea_level FLOAT DEFAULT 0.2"
+            ))
+            columns["sea_level"] = {"name": "sea_level"}
+
+        if "status" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN status "
+                "VARCHAR(20) NOT NULL DEFAULT 'running'"
+            ))
+            # Existing worlds predate durable status semantics. Keep them
+            # explicitly legacy; the DDL default applies only to new rows.
+            conn.execute(text("UPDATE worlds SET status = 'legacy'"))
+            columns["status"] = {"name": "status"}
+        else:
+            conn.execute(text(
+                "UPDATE worlds SET status = 'legacy' WHERE status IS NULL"
+            ))
+
+        if "last_checkpoint_at" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN last_checkpoint_at VARCHAR"
+            ))
+            columns["last_checkpoint_at"] = {"name": "last_checkpoint_at"}
+
+        if "checkpoint_count" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN checkpoint_count "
+                "INTEGER NOT NULL DEFAULT 0"
+            ))
+            columns["checkpoint_count"] = {"name": "checkpoint_count"}
+        conn.execute(text(
+            "UPDATE worlds SET checkpoint_count = 0 "
+            "WHERE checkpoint_count IS NULL"
+        ))
+
+        if "visibility" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN visibility VARCHAR(7) "
+                "NOT NULL DEFAULT 'private' "
+                "CHECK (visibility IN ('private', 'public'))"
+            ))
+            # Existing worlds retain the pre-DEC20 public gallery; new rows
+            # receive the private DDL default.
+            conn.execute(text("UPDATE worlds SET visibility = 'public'"))
+            columns["visibility"] = {"name": "visibility"}
+        else:
+            # Repair nullable legacy variants without ever failing open.
+            conn.execute(text(
+                "UPDATE worlds SET visibility = 'private' "
+                "WHERE visibility IS NULL"
+            ))
+
         if "deleted_at" not in columns:
             timestamp_type = (
                 "DATETIME" if dialect == "sqlite"
@@ -626,15 +689,16 @@ def ensure_schema(target_engine=None) -> None:
             conn.execute(text(
                 f"ALTER TABLE worlds ADD COLUMN deleted_at {timestamp_type}"
             ))
-            columns = {
-                c["name"]: c for c in inspect(conn).get_columns("worlds")
-            }
+            columns["deleted_at"] = {"name": "deleted_at"}
 
         if "next_operation_sequence" not in columns:
             conn.execute(text(
                 "ALTER TABLE worlds ADD COLUMN "
                 "next_operation_sequence INTEGER NOT NULL DEFAULT 1"
             ))
+            columns["next_operation_sequence"] = {
+                "name": "next_operation_sequence"
+            }
         elif columns["next_operation_sequence"]["nullable"]:
             raise RuntimeError(
                 "worlds.next_operation_sequence exists but is nullable; "
