@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from pathlib import Path
 
-from sqlalchemy import (CheckConstraint, Column, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, event, inspect, text)
+from sqlalchemy import (BigInteger, CheckConstraint, Column, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, event, inspect, text)
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
@@ -44,6 +45,8 @@ class WorldRow(Base):
     checkpoint_count = Column(Integer, nullable=False, default=0, server_default="0")
     visibility = Column(String(7), nullable=False, default="private", server_default="private")
     next_operation_sequence = Column(Integer, nullable=False, default=1, server_default="1")
+    last_tick_at_us = Column(BigInteger, nullable=False, default=0, server_default="0")
+    tick_interval_us = Column(Integer, nullable=False, default=500000, server_default="500000")
     deleted_at = Column(DateTime, nullable=True)  # NULL: mundo activo; timestamp: eliminado lógicamente
 
     __table_args__ = (CheckConstraint("visibility IN ('private', 'public')", name="ck_worlds_visibility"),)
@@ -713,6 +716,31 @@ def ensure_schema(target_engine=None) -> None:
                 "worlds.next_operation_sequence exists but is nullable; "
                 "refusing an implicit schema rebuild or constraint change"
             )
+
+        # F7-G: durable simulation clock. Historical rows are anchored at
+        # migration time, never retroactively fast-forwarded from ambiguous
+        # legacy created_at/checkpoint timestamps.
+        if "last_tick_at_us" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN last_tick_at_us "
+                "BIGINT NOT NULL DEFAULT 0"
+            ))
+            columns["last_tick_at_us"] = {"name": "last_tick_at_us"}
+        if "tick_interval_us" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN tick_interval_us "
+                "INTEGER NOT NULL DEFAULT 500000"
+            ))
+            columns["tick_interval_us"] = {"name": "tick_interval_us"}
+        migration_now_us = time.time_ns() // 1000
+        conn.execute(text(
+            "UPDATE worlds SET last_tick_at_us = :now_us "
+            "WHERE last_tick_at_us IS NULL OR last_tick_at_us <= 0"
+        ), {"now_us": migration_now_us})
+        conn.execute(text(
+            "UPDATE worlds SET tick_interval_us = 500000 "
+            "WHERE tick_interval_us IS NULL OR tick_interval_us < 1"
+        ))
 
         # Portable SQL. Never rewind a healthy counter.
         conn.execute(text(
