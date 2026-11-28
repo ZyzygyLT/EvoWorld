@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+import asyncio
 
 from worldsim.server import runner as runnermod
 from worldsim.server.runner import WorldRunner
@@ -14,8 +14,7 @@ class _Engine:
         self.paused = False
 
 
-@pytest.mark.asyncio
-async def test_catch_up_processes_every_elapsed_month_without_visual_ticks(monkeypatch):
+def test_catch_up_processes_every_elapsed_month_without_visual_ticks(monkeypatch):
     now_us = 1_500_000
     monkeypatch.setattr(
         runnermod.time, "time_ns", lambda: now_us * 1000
@@ -35,7 +34,7 @@ async def test_catch_up_processes_every_elapsed_month_without_visual_ticks(monke
 
     monkeypatch.setattr(runner, "_tick_durable", durable_tick)
 
-    advanced = await runner._advance_due_ticks()
+    advanced = asyncio.run(runner._advance_due_ticks())
 
     assert advanced is True
     assert calls == [1, 2, 3, 4, 5]
@@ -43,8 +42,7 @@ async def test_catch_up_processes_every_elapsed_month_without_visual_ticks(monke
     assert runner.last_tick_at_us == now_us
 
 
-@pytest.mark.asyncio
-async def test_catch_up_yields_between_bounded_batches(monkeypatch):
+def test_catch_up_yields_between_bounded_batches(monkeypatch):
     now_us = 26_000_000
     monkeypatch.setattr(
         runnermod.time, "time_ns", lambda: now_us * 1000
@@ -69,8 +67,7 @@ async def test_catch_up_yields_between_bounded_batches(monkeypatch):
     assert runner.last_tick_at_us == 26_000_000
 
 
-@pytest.mark.asyncio
-async def test_catch_up_stops_on_first_durable_failure_without_skipping_time(monkeypatch):
+def test_catch_up_stops_on_first_durable_failure_without_skipping_time(monkeypatch):
     now_us = 1_500_000
     monkeypatch.setattr(
         runnermod.time, "time_ns", lambda: now_us * 1000
@@ -102,8 +99,7 @@ async def test_catch_up_stops_on_first_durable_failure_without_skipping_time(mon
     assert runner.last_tick_at_us == 1_100_000
 
 
-@pytest.mark.asyncio
-async def test_paused_world_never_accumulates_catch_up_debt(monkeypatch):
+def test_paused_world_never_accumulates_catch_up_debt(monkeypatch):
     now_us = 9_000_000
     monkeypatch.setattr(
         runnermod.time, "time_ns", lambda: now_us * 1000
