@@ -121,6 +121,12 @@ def test_create_world_persists_initial_recovery_checkpoint(
     )
     assert response.status_code == 200, response.text
     world_id = response.json()["id"]
+    # The autonomous runner starts at creation; it does not wait for a
+    # WebSocket connection from the owner.
+    runner = runnermod.registry.get_existing(world_id)
+    assert runner is not None
+    assert runner._task is not None
+    assert runner.paused is False
 
     with appmod.db.SessionLocal() as session:
         checkpoints = (
