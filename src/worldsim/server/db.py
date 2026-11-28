@@ -685,7 +685,7 @@ def ensure_schema(target_engine=None) -> None:
                 "WHERE visibility IS NULL"
             ))
             if repaired.rowcount:
-                logger.error(
+                _schema_logger.error(
                     "worlds.visibility: repaired %s NULL value(s) to private (fail-closed)",
                     repaired.rowcount,
                 )
