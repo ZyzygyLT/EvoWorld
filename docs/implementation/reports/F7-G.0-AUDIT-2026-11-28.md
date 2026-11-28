@@ -79,7 +79,7 @@ No agregar todavía tablas, migraciones ni código del reloj. Antes deben cerrar
 - `src/worldsim/server/app.py`
 - `docs/architecture/CONTRACTS.md`
 
-## 5. Decisiones de producto confirmadas (2026-11-24)
+## 6. Decisiones de producto confirmadas (2026-11-24)
 
 - 60 segundos reales equivalen a un mes simulado.
 - Un único reloj global marca las fronteras para todos los mundos.
