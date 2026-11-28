@@ -202,7 +202,7 @@ def test_speed_change_fails_closed_if_running_world_is_paused_after_tick_error(t
         )
         runner.paused = True
 
-        with pytest.raises(RuntimeError, match="durable tick failure"):
+        with pytest.raises(RuntimeError, match="world status changed"):
             asyncio.run(runner.set_speed(2, session_factory=Session))
 
         with Session() as session:
