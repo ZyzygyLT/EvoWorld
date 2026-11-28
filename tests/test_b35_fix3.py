@@ -82,8 +82,6 @@ def _insert_challenge_direct(eng, challenge_id: int = 1, state: str = "enrollmen
             duration_ticks=30,
             state=state,
             created_at=_now_str(),
-            client_idempotency_key="idem:direct",
-            request_hash=_request_hash(challenge_id),
         )
         s.add(challenge)
         s.commit()
