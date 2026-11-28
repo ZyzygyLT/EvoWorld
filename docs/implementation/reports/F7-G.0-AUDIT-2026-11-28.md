@@ -43,28 +43,28 @@ Los mundos eliminados lógicamente se excluyen de la enumeración de startup. El
 
 ## 2. Riesgos de la propuesta inicial corregidos
 
-- No existe evidencia de que el usuario haya fijado una cadencia de 60 segundos. Se retiró esa suposición del contrato.
-- No existe autorización para eliminar las pausas explícitas de DEC14. Se preservan hasta que el usuario decida su semántica bajo el reloj global.
-- No existe decisión para convertir `speed` en velocidad visual, ni para eliminarlo o hacerlo global. Se mantiene como decisión abierta.
+- La decisión previa del 2026-11-24 confirma 60 segundos reales por mes simulado, un único reloj global y mundos que no se pausan. El contrato se corrigió para recuperar estas decisiones.
+- La cadencia inicial será configurable por administración y persistida; 60 segundos no será una constante de código.
+- `WorldRunner.speed` no debe alterar la cadencia temporal global. El procesamiento por lotes solo regula el uso de CPU.
+- Los estados históricos `paused`/`legacy` y los controles heredados requieren una migración probada; no justifican mantener pausas individuales en el producto.
 - La regla de incorporación de un mundo nuevo necesita una frontera global durable exacta y pruebas de carrera con la creación concurrente al cierre de un tick.
 
 ## 3. Diseño técnico recomendado para la siguiente etapa
 
-1. Separar el reloj global de los runners. Un coordinador durable calcula fronteras; no usa WebSockets ni `PUSH_INTERVAL`.
-2. Persistir época/cadencia/última frontera cerrada y un lease con token de fencing.
+1. Separar el reloj global de los runners. Un coordinador durable calcula fronteras cada 60 segundos inicialmente; no usa WebSockets ni `PUSH_INTERVAL`.
+2. Persistir época, cadencia administrativa vigente y su historial de cambios, última frontera cerrada y un lease con token de fencing.
 3. Persistir por mundo la frontera de incorporación y el último tick global confirmado.
 4. Hacer que la identidad de cada tick global forme parte de la operación durable y que cursor del mundo + T2 se confirmen atómicamente.
 5. Ejecutar operaciones por mundo en secuencia, con reparto justo entre mundos. Un mundo bloqueado no bloquea a otros.
 6. Eliminar la responsabilidad de llevar el reloj de `WorldRunner._run()`; conservar el runner como dueño del motor, proyección en vivo y ciclo de vida, o redefinirlo documentadamente sin crear una segunda ruta de ticks.
-7. Activar los mundos nuevos sin depender de la conexión del propietario.
+7. Activar los mundos nuevos sin depender de la conexión del propietario; no admitir pausa individual y migrar estados históricos recuperables conforme a una frontera durable.
 8. Mantener el catch-up como secuencia exacta de operaciones mensuales; lotes solo ceden CPU, no fusionan meses.
 
 ## 4. No implementar todavía
 
 No agregar todavía tablas, migraciones ni código del reloj. Antes deben cerrarse:
-- cadencia exacta y origen temporal;
-- pausa explícita e incorporación de estados históricos `paused`/`legacy`;
-- semántica de `speed`;
+- origen temporal y política ante saltos del reloj del sistema;
+- migración de estados históricos `paused`/`legacy` y retirada/adaptación de controles locales;
 - política de efectos posteriores a cada mes;
 - alcance de coordinación de una o varias instancias de servidor.
 
@@ -78,5 +78,13 @@ No agregar todavía tablas, migraciones ni código del reloj. Antes deben cerrar
 - `src/worldsim/server/db.py`
 - `src/worldsim/server/app.py`
 - `docs/architecture/CONTRACTS.md`
+
+## 5. Decisiones de producto confirmadas (2026-11-24)
+
+- 60 segundos reales equivalen a un mes simulado.
+- Un único reloj global marca las fronteras para todos los mundos.
+- Los mundos no se pausan y continúan evolucionando sin jugadores conectados.
+- La integridad de la simulación prevalece sobre cumplir el intervalo de pared: si falta capacidad, se acumula backlog y se escala/provisiona procesamiento; nunca se descartan ni fusionan ticks.
+- El administrador podrá ajustar el intervalo global más adelante. El cambio debe quedar persistido, auditado y aplicarse desde una frontera durable sin alterar ticks ya vencidos.
 
 **Conclusión:** el problema no es solo calcular el tiempo transcurrido después de una caída. Primero hay que sustituir el bucle independiente de cada mundo por una autoridad temporal global durable, manteniendo el protocolo F7-C y la ejecución autónoma desde el momento de creación.
