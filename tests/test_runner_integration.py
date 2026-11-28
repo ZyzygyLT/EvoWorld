@@ -270,7 +270,6 @@ def test_run_loop_one_durable_operation_per_tick(f7c, engine, monkeypatch):
     calls = _counting_broadcast(monkeypatch, limit=2)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
-    monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
 
     async def scenario():
         runner.paused = False
@@ -400,6 +399,7 @@ def test_run_loop_durable_failure_pauses_and_stops_ticking(f7c, engine,
     try:
         async def scenario():
             runner.paused = False
+            await runner.set_speed(1, session_factory=f7c.Session)
             await runner.start()
             await _run_until(runner, lambda: len(calls) >= 1)
             await asyncio.sleep(0.05)          # a wrong extra tick would show
