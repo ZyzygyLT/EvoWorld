@@ -87,6 +87,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 
 from worldsim.server.repository import WorldRepository
@@ -144,7 +145,7 @@ class TransitionResult:
 # ---------------------------------------------------------------------------
 
 
-def _write_status(session_factory, world_id: int, status: str) -> tuple[str | None, bool]:
+def _write_status(session_factory, world_id: int, status: str) -> tuple[tuple[str | None, int | None], bool, int | None]:
     """Escribe ``WorldRow.status``; corre en un WORKER THREAD (nunca en el loop).
 
     Usa el contrato público del repositorio (sin atributos privados).  La
@@ -167,16 +168,17 @@ def _write_status(session_factory, world_id: int, status: str) -> tuple[str | No
         row = repo.get_world(world_id)
         if row is None:
             raise WorldNotFoundError(world_id)
-        previous = row.status
-        if previous == status:
-            return previous, False  # ya en el destino: escritura innecesaria
-        if not repo.update_status(world_id, status):
+        previous = (row.status, int(row.last_tick_at_us or 0))
+        if row.status == status:
+            return previous, False, previous[1]
+        now_us = time.time_ns() // 1000
+        if not repo.update_status(world_id, status, last_tick_at_us=now_us):
             raise WorldNotFoundError(world_id)
         session.commit()
-        return previous, True
+        return previous, True, now_us
 
 
-def _revert_status(session_factory, world_id: int, previous: str) -> bool:
+def _revert_status(session_factory, world_id: int, previous: tuple[str | None, int | None]) -> bool:
     """Restaura ``previous`` en la fila; corre en un WORKER THREAD.
 
     Es la reconciliación de la vía 2 (§4.5): se usa cuando la escritura
@@ -192,7 +194,10 @@ def _revert_status(session_factory, world_id: int, previous: str) -> bool:
     """
     with session_factory() as session:
         repo = WorldRepository(session)
-        if not repo.update_status(world_id, previous):
+        previous_status, previous_tick_at_us = previous
+        if not repo.update_status(
+            world_id, previous_status, last_tick_at_us=previous_tick_at_us
+        ):
             return False  # fila ausente: mundo eliminado, nada que hacer
         session.commit()
         return True
@@ -338,6 +343,7 @@ class TransitionCoordinator:
     def _apply_in_memory(
         self, world_id: int, generation: int, status: str,
         registry: RunnerRegistry,
+        last_tick_at_us: int | None = None,
     ) -> bool:
         """Aplica SOLO si la operación sigue vigente.  Síncrona: entre la
         comprobación y la asignación no hay ningún ``await``, por lo que es
@@ -377,6 +383,8 @@ class TransitionCoordinator:
             value = status == PAUSED_STATUS
             runner.paused = value
             runner.eng.paused = value  # espejo, nunca autoridad (DEC14)
+            if last_tick_at_us is not None:
+                runner.last_tick_at_us = int(last_tick_at_us)
         self._applied_generation[world_id] = generation
         return True
 
@@ -497,17 +505,18 @@ async def _critical_section(
     cancel_exc = await _await_real_end(write)
     write_exc = _task_exception(write)
 
-    previous: str | None = None
+    previous: tuple[str | None, int | None] | None = None
     wrote = False
+    current_tick_at_us: int | None = None
     if write_exc is None:
-        previous, wrote = write.result()
+        previous, wrote, current_tick_at_us = write.result()
 
     # -- resultado efectivo + reconciliación ANTES de liberar (§4.5.3-5) ---
     applied = False
     reconcile_exc: BaseException | None = None
     if write_exc is None:
         applied = coordinator._apply_in_memory(
-            world_id, gen, status, registry,
+            world_id, gen, status, registry, current_tick_at_us,
         )
         if not applied and wrote:
             # Puerta rechazó una escritura confirmada: restaurar la fila
@@ -541,7 +550,7 @@ async def _critical_section(
 async def _reconcile(
     session_factory,
     world_id: int,
-    previous: str | None,
+    previous: tuple[str | None, int | None] | None,
     coordinator: TransitionCoordinator,
 ) -> tuple[asyncio.CancelledError | None, BaseException | None]:
     """Restaura el estado previo de la fila en un worker thread (§4.5.4-5).
