@@ -216,8 +216,12 @@ def test_migration_new_rows_are_private(tmp_path):
 def test_migration_fail_closed_null_on_later_startup(tmp_path, caplog):
     """A NULL seen on a LATER startup is an anomaly → forced 'private' + logged."""
     engine = _legacy_db(tmp_path)
+    # Simulate a nullable visibility column from an intermediate legacy
+    # deployment. The first migration repairs existing NULLs; a later NULL
+    # is repaired and logged on the next explicit startup migration.
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE worlds ADD COLUMN visibility TEXT"))
     dbmod.ensure_schema(engine)
-    # simulate an anomalous explicit NULL after the migration
     with engine.begin() as conn:
         conn.execute(
             text("INSERT INTO worlds (id, seed, width, height, "
