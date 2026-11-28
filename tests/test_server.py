@@ -127,6 +127,14 @@ def test_create_world_persists_initial_recovery_checkpoint(
     assert runner is not None
     assert runner._task is not None
     assert runner.paused is True
+    clock = c.get(f"/api/worlds/{world_id}/clock", headers=headers)
+    assert clock.status_code == 200, clock.text
+    clock_data = clock.json()
+    assert clock_data["status"] == "paused"
+    assert clock_data["tick_interval_us"] == 500_000
+    assert clock_data["pending_months"] == 0
+    assert clock_data["runner_paused"] is True
+    assert clock_data["last_tick_at_us"] > 0
 
     with appmod.db.SessionLocal() as session:
         checkpoints = (
