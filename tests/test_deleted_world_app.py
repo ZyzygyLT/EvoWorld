@@ -400,7 +400,7 @@ def test_static_app_filters_is_none_no_restoration_no_historical_params():
     # Four original filters (A1, A2, A4, A6), the highlight eligibility
     # guard, and the F7-F ranking projection all exclude deleted worlds.
     assert source.count("WorldRow.deleted_at.is_(None)") == 6
-    assert source.count("deleted_at") == 5  # no other mention at all
+    assert source.count("deleted_at") == 6  # includes the F7-F ranking filter
 
     # no general historical-access mechanism:
     for banned in ("include_deleted", "allow_deleted"):
