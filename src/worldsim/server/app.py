@@ -1004,6 +1004,7 @@ def create_world(
             sea_level=req.sea_level,
             last_tick_at_us=time.time_ns() // 1000,
             tick_interval_us=500000,
+            status="paused",  # new worlds wait for an explicit Start action
         )
         db_.add(row)
         # The initial recovery point is part of world creation's transaction.
@@ -1039,10 +1040,11 @@ def create_world(
             tick_interval_us=row.tick_interval_us or 500000,
         )
         runner.eng = eng
-        runner.paused = False
-        runner.eng.paused = False
-        # F7-G: start the autonomous clock after the response is ready; the
-        # runner must not depend on the owner opening a WebSocket.
+        runner.paused = True
+        runner.eng.paused = True
+        # F7-G: create the autonomous runner immediately, but preserve the
+        # existing product contract that a new world starts paused. Once the
+        # owner starts it, the runner continues without a WebSocket.
         background_tasks.add_task(runner.start)
         return {"id": row.id, "state": state}
 
