@@ -687,7 +687,8 @@ class WorldRunner:
                 checkpoint_type="periodic",
             )
             return True
-        except WorldBlocked:
+        except WorldBlocked as exc:
+            self.last_tick_error = str(exc) or "world blocked"
             logger.info(
                 "World %s blocked, skipping tick at month %s",
                 self.world_id, self.eng.month,
@@ -695,6 +696,7 @@ class WorldRunner:
             self.paused = True
             return False
         except DeterminismBlocked as exc:
+            self.last_tick_error = str(exc) or "determinism verification blocked"
             logger.error(
                 "world %s: operation blocked by determinism check (%s); "
                 "world paused pending administrative resolution",
@@ -702,7 +704,8 @@ class WorldRunner:
             )
             self.paused = True
             return False
-        except Exception:
+        except Exception as exc:
+            self.last_tick_error = f"{type(exc).__name__}: {exc}"
             # Durable failure (T1/T2/recovery): log with traceback and PAUSE.
             # The operation stays pending/executing and will be recovered on
             # the next start — a second tick over it is never attempted.
