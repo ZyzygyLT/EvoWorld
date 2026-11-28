@@ -397,9 +397,9 @@ def test_static_app_filters_is_none_no_restoration_no_historical_params():
     source = APP_SOURCE
     tree = ast.parse(source)
 
-    # Four original filters (A1, A2, A4, A6) plus the public-highlight
-    # eligibility guard: private/deleted worlds must never be highlighted.
-    assert source.count("WorldRow.deleted_at.is_(None)") == 5
+    # Four original filters (A1, A2, A4, A6), the highlight eligibility
+    # guard, and the F7-F ranking projection all exclude deleted worlds.
+    assert source.count("WorldRow.deleted_at.is_(None)") == 6
     assert source.count("deleted_at") == 5  # no other mention at all
 
     # no general historical-access mechanism:
