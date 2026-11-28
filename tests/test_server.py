@@ -116,7 +116,7 @@ def test_create_world_persists_initial_recovery_checkpoint(
     headers = _owner(c)
     response = c.post(
         "/api/worlds",
-        json={"seed": 314, "width": 40, "height": 30, "months": 3},
+        json={"seed": 314, "width": 40, "height": 32, "months": 3},
         headers=headers,
     )
     assert response.status_code == 200, response.text
