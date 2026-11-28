@@ -224,6 +224,11 @@ def _prepare_executing(f7c, engine, key="k1"):
 
 def test_t2_confirms_checkpoint_events_and_status_atomically(f7c, engine):
     wid, op, baseline = _prepare_executing(f7c, engine)
+    with f7c.Session() as session:
+        world = session.get(__import__("worldsim.server.db", fromlist=["WorldRow"]).WorldRow, wid)
+        world.last_tick_at_us = 10_000_000
+        world.tick_interval_us = 250_000
+        session.commit()
     marker = len(engine.chronicle.events)
     month_before = engine.month
     engine.tick()
@@ -240,6 +245,13 @@ def test_t2_confirms_checkpoint_events_and_status_atomically(f7c, engine):
     assert row.confirmed_at is not None
     assert row.checkpoint_id == t2.checkpoint_id
     assert t2.operation_confirmed is True
+    with f7c.Session() as session:
+        world = session.get(
+            __import__("worldsim.server.db", fromlist=["WorldRow"]).WorldRow,
+            wid,
+        )
+        assert world.last_tick_at_us == 10_250_000
+        assert world.months_simulated == engine.month
 
     # Checkpoint of the resulting state, same transaction.
     cps = f7c.cp_rows(wid)
