@@ -60,13 +60,16 @@ Los mundos eliminados lógicamente se excluyen de la enumeración de startup. El
 7. Activar los mundos nuevos sin depender de la conexión del propietario; no admitir pausa individual y migrar estados históricos recuperables conforme a una frontera durable.
 8. Mantener el catch-up como secuencia exacta de operaciones mensuales; lotes solo ceden CPU, no fusionan meses.
 
-## 4. No implementar todavía
+## 4. Resultado del ciclo G.1 de diseño
 
-No agregar todavía tablas, migraciones ni código del reloj. Antes deben cerrarse:
-- origen temporal y política ante saltos del reloj del sistema;
-- migración de estados históricos `paused`/`legacy` y retirada/adaptación de controles locales;
-- política de efectos posteriores a cada mes;
-- alcance de coordinación de una o varias instancias de servidor.
+El diseño técnico se publicó en `F7-G.1-TECHNICAL-DESIGN.md` (todavía propuesto, no implementado ni aceptado). Cierra estas decisiones de arquitectura:
+- hora UTC de la base de datos como fuente de tiempo, epoch en microsegundos y política explícita ante saltos hacia delante/atrás;
+- registro inmutable de ticks globales con secuencia contigua y materialización por lotes sin pérdida de backlog;
+- lease durable y fencing monotónico en la base, compatible con SQLite/PostgreSQL;
+- cambio administrativo de cadencia en frontera futura inequívoca, preservando el próximo tick ya programado y auditando cada cambio;
+- verificación del fencing global también en T1/T2, además de `recovery_generation` de F7-C.
+
+No se modificó código de ejecución. Antes de aceptar G.1 aún deben revisarse el inventario final de esquema/nombres, las pruebas de concurrencia y la implementación de los adaptadores SQLite/PostgreSQL. La migración `paused`/`legacy` y los efectos mensuales durante catch-up quedan en G.4/G.5.
 
 ## 5. Archivos revisados
 
