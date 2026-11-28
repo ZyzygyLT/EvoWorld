@@ -596,16 +596,24 @@ def _parse_ranking_cursor(
         if not re.fullmatch(r"[A-Za-z0-9_-]+", signature):
             raise invalid
 
+        signature_bytes = _unb64u(signature)
+        body_bytes = _unb64u(body)
+        # Reject alternate Base64 spellings that decode to the same bytes.
+        # Without canonical re-encoding, unused trailing bits can be changed
+        # while preserving the HMAC input and bypassing tamper detection.
+        if _b64u(signature_bytes) != signature or _b64u(body_bytes) != body:
+            raise invalid
+
         expected = hmac.new(
             _ranking_cursor_secret().encode("utf-8"),
             body.encode("ascii"),
             hashlib.sha256,
         ).digest()
 
-        if not hmac.compare_digest(_unb64u(signature), expected):
+        if not hmac.compare_digest(signature_bytes, expected):
             raise invalid
 
-        payload = json.loads(_unb64u(body))
+        payload = json.loads(body_bytes)
 
         if (
             not isinstance(payload, dict)
