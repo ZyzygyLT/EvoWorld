@@ -1159,6 +1159,8 @@ def test_ws_third_party_cannot_control_durable_world_speed(tmp_path):
     owner = _register(c, "o")
     wid = _create(c, owner)
     assert _publish(c, wid, owner, "public").status_code == 200
+    # Clock internals stay owner-only even when the world is public.
+    assert c.get(f"/api/worlds/{wid}/clock").status_code == 404
     created_runner = runnermod.registry.get_existing(wid)
     assert created_runner is not None
     asyncio.run(created_runner.close())
