@@ -446,11 +446,22 @@ async def _run_transition(
     gen = coordinator.begin(world_id)
     try:
         async with coordinator._lock_for(world_id):
-            return await _critical_section(
-                world_id, gen, status,
-                session_factory=session_factory, registry=registry,
-                coordinator=coordinator,
-            )
+            runner = registry.get_existing(world_id)
+            if runner is None:
+                return await _critical_section(
+                    world_id, gen, status,
+                    session_factory=session_factory, registry=registry,
+                    coordinator=coordinator,
+                )
+            # F7-G: serialize pause/resume with durable ticking and speed
+            # changes. Otherwise a transition and a speed write could each
+            # commit a different clock anchor and leave memory/SQLite split.
+            async with runner._tick_lock:
+                return await _critical_section(
+                    world_id, gen, status,
+                    session_factory=session_factory, registry=registry,
+                    coordinator=coordinator,
+                )
     finally:
         coordinator.end(world_id)
 
