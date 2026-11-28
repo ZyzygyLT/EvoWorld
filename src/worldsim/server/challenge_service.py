@@ -493,6 +493,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     # ------------------------------------------------------------------
@@ -566,6 +567,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     def enroll_participant(
@@ -653,6 +655,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     # ------------------------------------------------------------------
@@ -725,6 +728,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     # ------------------------------------------------------------------
@@ -861,6 +865,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     # ------------------------------------------------------------------
@@ -946,6 +951,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     # ------------------------------------------------------------------
@@ -1021,6 +1027,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     # ------------------------------------------------------------------
@@ -1171,6 +1178,7 @@ class ChallengeService:
         session.flush()
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     def confirm_results(
@@ -1240,6 +1248,7 @@ class ChallengeService:
             outcome="confirmed",
         )
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     def _rebuild_engine_from_state(self, state: dict, config: dict, races, govs) -> SimEngine:
@@ -1394,6 +1403,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     def resolve_challenge(
@@ -1484,6 +1494,7 @@ class ChallengeService:
         )
 
         session.commit()
+        session.refresh(challenge)
         return ChallengeResult(challenge=challenge, is_retry=False)
 
     # ------------------------------------------------------------------
