@@ -1000,7 +1000,9 @@ class RunnerRegistry:
     def get(self, world_id: int, seed: int, width: int, height: int,
             enabled_races: list[str] | None = None,
             sea_level: float = 0.2,
-            operation_service=None) -> WorldRunner:
+            operation_service=None,
+            last_tick_at_us: int | None = None,
+            tick_interval_us: int = PUSH_INTERVAL_US) -> WorldRunner:
         # Refuse FIRST: a world being deleted must never get a runner
         # created for it (or its dying runner handed out to be restarted,
         # §7/§9).  Then: double-checked with a simple lock-free guard —
@@ -1012,8 +1014,12 @@ class RunnerRegistry:
                 "hand out its runner (§9)"
             )
         if world_id not in self._runners:
-            runner = WorldRunner(world_id, seed, width, height, enabled_races, sea_level,
-                                operation_service=operation_service)
+            runner = WorldRunner(
+                world_id, seed, width, height, enabled_races, sea_level,
+                operation_service=operation_service,
+                last_tick_at_us=last_tick_at_us,
+                tick_interval_us=tick_interval_us,
+            )
             # re-check in case a concurrent task inserted between check and assignment
             self._runners.setdefault(world_id, runner)
         return self._runners[world_id]
