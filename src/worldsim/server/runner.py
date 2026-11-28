@@ -818,6 +818,11 @@ class WorldRunner:
                     async with self._tick_lock:
                         advanced = await self._advance_due_ticks()
                     if not advanced:
+                        # A first-month durable failure pauses the runner;
+                        # still publish the current snapshot so connected
+                        # owners observe the last confirmed state.
+                        if self.paused:
+                            self._broadcast_tick()
                         continue
                 else:
                     # Test/legacy runners without durable services retain
