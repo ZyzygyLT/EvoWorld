@@ -94,8 +94,6 @@ def _insert_challenge(eng, organizer_user_id=1, name="Test",
             duration_ticks=30,
             state="draft",
             created_at=_now(),
-            client_idempotency_key=client_idempotency_key,
-            request_hash=request_hash,
         )
         s.add(challenge)
         s.commit()
