@@ -1034,6 +1034,8 @@ def create_world(
             row.id, req.seed, req.width, req.height,
             req.enabled_races, req.sea_level,
             operation_service=operation_service,
+            last_tick_at_us=row.last_tick_at_us,
+            tick_interval_us=row.tick_interval_us or 500000,
         )
         runner.eng = eng
         return {"id": row.id, "state": state}
@@ -2671,6 +2673,8 @@ async def ws_world(ws: WebSocket, world_id: int) -> None:
             runner = registry.get(
                 world_id, row.seed, row.width, row.height, enabled, sea,
                 operation_service=operation_service,
+                last_tick_at_us=row.last_tick_at_us,
+                tick_interval_us=row.tick_interval_us or 500000,
             )
             runner.subscribe(ws)
             await runner.start()
