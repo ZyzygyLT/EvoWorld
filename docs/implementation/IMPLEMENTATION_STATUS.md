@@ -171,3 +171,31 @@ Esta actualización define el contrato. No acredita implementación, pruebas ni 
 ### Cierre F7-E — 2026-11-24
 
 F7-E queda cerrada documentalmente. F7-E.1 (modelo e historial de destacados), F7-E.2-I (eliminación lógica), F7-E.3 (autoridad y elegibilidad administrativa) y F7-E.4 (integración en galería pública) permanecen aceptadas; F7-E.5 no introduce funcionalidad adicional y se limita al cierre documental. La aceptación no afirma que la regresión global esté limpia: se conservan explícitamente los límites y resultados de validación consignados en los informes de cada subetapa. No quedan tareas funcionales pendientes dentro del alcance F7-E aprobado. Cualquier ampliación futura —incluidos rankings globales, F7-D Nivel 2, filtros de destacados, restauración o purga— requiere autorización y contrato independientes.
+## Reconciliación vigente — 2026-11-28
+
+Este bloque prevalece sobre los resúmenes históricos anteriores cuando exista contradicción de estado. Los informes históricos no se reescriben.
+
+- **F7-D Nivel 1:** aceptado formalmente el 2026-11-25. Nivel 2 permanece fuera de alcance.
+- **F7-E:** cerrada y aceptada definitivamente el 2026-11-24 dentro del alcance aprobado.
+- **F7-F R0:** contrato aceptado el 2026-11-27.
+- **F7-F I1:** diseño técnico auditado y aceptado formalmente el 2026-11-27. `F7-F-I1-TECHNICAL-DESIGN.md` refleja ahora esa aceptación.
+- **F7-F I2:** existen en `app.py` los endpoints `progress`, `map-size` y `land`, con cursor firmado y exclusiones de privacidad/eliminación/desafíos. La implementación todavía no se declara aceptada: su regresión completa está en verificación en GitHub Actions.
+
+### Trabajo de fiabilidad en curso
+
+Rama aislada: `work/solo-world-reliability-2026-11-28`.
+
+- La creación de un mundo persiste su checkpoint inicial `pre_tick` dentro de la misma transacción que inserta `WorldRow`; se añadieron pruebas de recuperación inmediata y rollback ante fallo del checkpoint.
+- `ensure_schema()` recibió migraciones aditivas explícitas para columnas de `WorldRow` que `Base.metadata.create_all()` no agrega a tablas existentes. Se preserva la visibilidad pública de filas preexistentes y la privacidad por defecto de filas nuevas; los estados anteriores se clasifican como `legacy`.
+- Se añadió CI de GitHub Actions para ejecutar la suite completa en pushes y pull requests.
+- La primera ejecución de CI de esta rama dio 885 passed, 14 skipped, 1 xpassed y 40 failed. Se corrigieron causas identificadas y hay una ejecución posterior pendiente; no se afirma todavía una regresión global limpia.
+
+### Objetivo individual y limitaciones pendientes
+
+- Un `WorldRunner` ya puede avanzar sin suscriptores WebSocket una vez que el mundo está en ejecución; el stream no es el reloj de simulación.
+- **No está implementado el catch-up del tiempo real transcurrido durante una caída del servidor.** La recuperación restaura el último checkpoint válido, pero no reproduce automáticamente el tiempo perdido.
+- La velocidad (`WorldRunner.speed`) es actualmente operativa/en memoria y no queda persistida como configuración durable del mundo.
+- No existe todavía un límite contractual de 2–3 mundos por propietario. No se impondrá un límite numérico sin definir y probar la política de producto.
+- El catch-up, la persistencia de velocidad y el límite por propietario requieren un diseño separado que preserve T1/T2, determinismo, fencing y recuperación. No se deben simular con ticks desde WebSocket ni alterar los contratos DEC01/DEC09/DEC19.
+
+Esta reconciliación no declara aceptación de F7-F I2 ni de la rama de fiabilidad. La aceptación dependerá de pruebas ejecutadas, revisión del diff y evidencia de recuperación.
