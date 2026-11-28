@@ -292,6 +292,11 @@ def test_t2_fencing_mismatch_rolls_back_completely(f7c, engine):
     """A stale fencing generation cannot confirm: checkpoint, events and
     the status transition are all rolled back together (§16.11 T2)."""
     wid, op, _ = _prepare_executing(f7c, engine)
+    with f7c.Session() as session:
+        world = session.get(WorldRow, wid)
+        world.last_tick_at_us = 2_000_000
+        world.tick_interval_us = 100_000
+        session.commit()
     engine.tick()
     from worldsim.server.operation_service import FencingError
 
@@ -307,6 +312,8 @@ def test_t2_fencing_mismatch_rolls_back_completely(f7c, engine):
     assert row.checkpoint_id is None
     assert len(f7c.cp_rows(wid)) == 1  # only the baseline
     assert f7c.event_rows(wid) == []
+    with f7c.Session() as session:
+        assert session.get(WorldRow, wid).last_tick_at_us == 2_000_000
 
 
 def test_t2_commit_failure_rolls_back_checkpoint_events_and_status(f7c, engine, monkeypatch):
@@ -314,6 +321,11 @@ def test_t2_commit_failure_rolls_back_checkpoint_events_and_status(f7c, engine, 
     reverted — the operation stays ``executing`` for later recovery
     (scenario D / §16.11)."""
     wid, op, _ = _prepare_executing(f7c, engine)
+    with f7c.Session() as session:
+        world = session.get(WorldRow, wid)
+        world.last_tick_at_us = 3_000_000
+        world.tick_interval_us = 125_000
+        session.commit()
     engine.tick()
 
     from sqlalchemy.orm import Session
@@ -338,6 +350,8 @@ def test_t2_commit_failure_rolls_back_checkpoint_events_and_status(f7c, engine, 
     assert row.checkpoint_id is None
     assert len(f7c.cp_rows(wid)) == 1  # baseline only: checkpoint rolled back
     assert f7c.event_rows(wid) == []
+    with f7c.Session() as session:
+        assert session.get(WorldRow, wid).last_tick_at_us == 3_000_000
 
 
 def test_t2_checkpoint_failure_rolls_back_before_any_write(f7c, engine, monkeypatch):
