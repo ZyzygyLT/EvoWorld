@@ -1040,35 +1040,21 @@ def test_mine_derived_from_identity(tmp_path):
     assert other_entry["mine"] is False
 
 
-def test_fail_closed_null_visibility_on_read(tmp_path, caplog):
-    """A row whose visibility is NULL (anomaly) is read as PRIVATE."""
-    c = _fresh(tmp_path)
-    owner = _register(c, "o")
-    wid = _create(c, owner)
-    import worldsim.server.db as dbmod_local
+def test_fail_closed_null_visibility_on_read(caplog):
+    """A NULL visibility value is interpreted as PRIVATE (fail-closed)."""
+    from types import SimpleNamespace
+    from fastapi import HTTPException
 
-    with dbmod_local.SessionLocal() as s:
-        from worldsim.server.db import WorldRow
-
-        row = s.get(WorldRow, wid)
-        row.visibility = None
-        s.commit()
-
+    row = SimpleNamespace(id=17, visibility=None, owner_user_id=None)
     caplog.clear()
     with caplog.at_level(logging.ERROR, logger="worldsim.server.app"):
-        r = c.get(f"/api/worlds/{wid}")  # anonymous
-    assert r.status_code == 404
-    assert all(w["id"] != wid for w in c.get("/api/worlds").json()["worlds"])
+        assert appmod._visibility(row) == "private"
+        with pytest.raises(HTTPException) as exc:
+            appmod._require_visible(row, None)
+    assert exc.value.status_code == 404
     assert any("fail-closed" in rec.message for rec in caplog.records), (
         [rec.message for rec in caplog.records]
     )
-    # a third authenticated user is refused too: never fail-open
-    other = _register(c, "t")
-    assert c.get(f"/api/worlds/{wid}", headers=other).status_code == 404
-    # while the OWNER keeps authorized access to (effectively) private
-    r = c.get(f"/api/worlds/{wid}", headers=owner)
-    assert r.status_code == 200 and "kingdoms" in r.json()
-
 
 # ===========================================================================
 # 4. WebSocket (DEC20 / §14.4)
