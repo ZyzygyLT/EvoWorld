@@ -270,6 +270,7 @@ def test_run_loop_one_durable_operation_per_tick(f7c, engine, monkeypatch):
     calls = _counting_broadcast(monkeypatch, limit=2)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
+    monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
 
     async def scenario():
         runner.paused = False
@@ -302,6 +303,7 @@ def test_run_loop_recovers_existing_operation_before_new_t1(f7c, engine,
     _quiet(monkeypatch)
     calls = _counting_broadcast(monkeypatch, limit=1)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
+    monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
 
     async def scenario():
         runner.paused = False
@@ -328,6 +330,7 @@ def test_run_loop_pauses_when_world_blocked(f7c, engine, monkeypatch):
     _quiet(monkeypatch)
     calls = _counting_broadcast(monkeypatch, limit=1)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
+    monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
     month = engine.month
 
     async def scenario():
@@ -360,6 +363,7 @@ def test_run_loop_plain_tick_without_operation_service(f7c, engine,
     _quiet(monkeypatch)
     calls = _counting_broadcast(monkeypatch, limit=2)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
+    monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
 
     async def scenario():
         runner.paused = False
@@ -384,6 +388,7 @@ def test_run_loop_durable_failure_pauses_and_stops_ticking(f7c, engine,
     _quiet(monkeypatch)
     calls = _counting_broadcast(monkeypatch, limit=1)
     monkeypatch.setattr(runnermod, "PUSH_INTERVAL", 0.005)
+    monkeypatch.setattr(runnermod, "PUSH_INTERVAL_US", 5_000)
 
     svc = f7c.service
     original = svc.reserve_operation
