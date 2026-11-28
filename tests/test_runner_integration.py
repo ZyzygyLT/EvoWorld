@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import time
 
+from worldsim.server.db import WorldRow
 from worldsim.server.operation_service import OperationParams
 from worldsim.server.runner import WorldRunner, RunnerRegistry
 import worldsim.server.runner as runnermod
@@ -280,7 +281,7 @@ def test_run_loop_one_durable_operation_per_tick(f7c, engine, monkeypatch):
         anchor_us = time.time_ns() // 1000 - 5_000
         runner.last_tick_at_us = anchor_us
         with f7c.Session() as session:
-            row = session.get(__import__("worldsim.server.db", fromlist=["WorldRow"]).WorldRow, wid)
+            row = session.get(WorldRow, wid)
             row.last_tick_at_us = anchor_us
             session.commit()
         await runner.start()
