@@ -14,7 +14,7 @@ from sqlalchemy import (CheckConstraint, Column, DateTime, Float, ForeignKey, Fo
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
-logger = logging.getLogger(__name__)
+_schema_logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
