@@ -32,7 +32,7 @@ from worldsim.worldgen.pipeline import generate_world
 # Helper y datos
 # ---------------------------------------------------------------------------
 
-DATA_DIR = Path("C:/Users/Luisi/Documents/Addiel/projects/evoworld/data")
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 
 def _make_isolated_engine():
