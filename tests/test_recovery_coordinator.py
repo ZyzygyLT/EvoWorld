@@ -933,6 +933,16 @@ def test_b_02_runner_paused_con_tarea_viva_cero_ticks_y_reanudacion(
 
     paused_id = make_world(db_session, status="paused")
     running_id = make_world(db_session, name="run", status="running")
+    # Give the running world exactly one month of durable clock debt so the
+    # accelerated loop can prove it ticks without an unbounded microsecond
+    # backlog in this integration test.
+    clock_now_us = time.time_ns() // 1000
+    with db_session() as session:
+        for world_id in (paused_id, running_id):
+            row = session.get(WorldRow, world_id)
+            row.last_tick_at_us = clock_now_us - 500_000
+            row.tick_interval_us = 500_000
+        session.commit()
     # _broadcast_tick importa app (FastAPI, DEC07 ausente): solo ese acople.
     monkeypatch.setattr(WorldRunner, "_broadcast_tick", lambda self: None)
     # loop acelerado: las esperas pasan a ser de condición (contadores)
