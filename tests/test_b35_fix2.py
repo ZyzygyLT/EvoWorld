@@ -131,11 +131,10 @@ def _insert_participant(eng, challenge_id, user_id, world_id=0, state="inscrito"
 def _ensure_enrollment_closed(eng, challenge_id, user_ids):
     """Marca los participantes como enrollment_closed mediante SQL directo."""
     with Session(eng, expire_on_commit=False) as s:
-        for uid in user_ids:
-            s.execute(
-                text("UPDATE challenges SET state = 'enrollment_closed' WHERE id = :c"),
-                {"c": challenge_id},
-            )
+        s.execute(
+            text("UPDATE challenges SET state = 'enrollment_closed' WHERE id = :c"),
+            {"c": challenge_id},
+        )
         s.commit()
 
 
