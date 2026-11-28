@@ -48,7 +48,7 @@ El reloj de base de datos tampoco es físicamente monotónico. La protección es
 
 ### 3.2 Precisión
 
-`interval_seconds` es un entero positivo. Las fronteras se calculan en microsegundos enteros. La primera frontera se fija una sola vez al inicializar el reloj: `epoch_at_us + 60_000_000`. No se emite un tick inmediato al crear la fila inicial.
+`interval_seconds` es un entero positivo. Las fronteras se calculan en microsegundos enteros. La primera frontera se fija una sola vez al inicializar el reloj: `epoch_at_us + 60_000_000`. Al inicio, `interval_seconds` y `next_tick_interval_seconds` valen 60. No se emite un tick inmediato al crear la fila inicial.
 
 ## 4. Modelo durable propuesto
 
@@ -129,8 +129,8 @@ La solicitud administrativa se serializa con el emisor del reloj mediante la mis
 2. Leer hora DB y verificar que todas las fronteras vencidas bajo la cadencia anterior ya fueron materializadas (`next_tick_at_us > db_now_us`). Si aún hay fronteras vencidas sin emitir, no aplicar el cambio; devolver un conflicto reintentable y dejar intacta la configuración. El emisor debe terminar de materializarlas primero.
 3. Conservar la próxima frontera ya programada: el siguiente tick global mantiene su instante original y su secuencia esperada.
 4. Registrar `effective_after_sequence = last_issued_sequence + 1`; ese próximo tick conserva la frontera y `next_tick_interval_seconds` del calendario anterior.
-5. Actualizar `interval_seconds` al nuevo valor, sin modificar `next_tick_at_us` ni `next_tick_interval_seconds`. Al emitir el tick conservado, la siguiente frontera será `scheduled_at_us + new_interval_seconds`, y desde entonces `next_tick_interval_seconds` pasa al nuevo valor.
-6. Actualizar el intervalo vigente y guardar el registro de auditoría en la misma transacción.
+5. Actualizar `interval_seconds` al nuevo valor, sin modificar `next_tick_at_us` ni `next_tick_interval_seconds`. `effective_at_us` será exactamente `next_tick_at_us`: la frontera conservada, después de la cual el nuevo intervalo rige para el siguiente tick.
+6. Guardar el registro de auditoría en la misma transacción. Al emitir el tick conservado, la siguiente frontera será `scheduled_at_us + interval_seconds` (el nuevo valor), y desde entonces `next_tick_interval_seconds` pasa al nuevo valor.
 
 Consecuencias:
 - Un cambio no altera ningún tick emitido ni una frontera ya vencida.
