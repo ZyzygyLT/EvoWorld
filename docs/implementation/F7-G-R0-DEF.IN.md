@@ -117,7 +117,7 @@ Cualquier modificación de contratos previos debe justificarse con evidencia, ac
 ## 9. Plan de implementación por ciclos
 
 - **F7-G.0 — Auditoría y contrato:** completar inventario de creación, startup, pausa, velocidad, persistencia, operaciones posteriores al tick y concurrencia; cerrar decisiones de compatibilidad histórica.
-- **F7-G.1 — Reloj global durable:** modelo, migración aditiva, época, secuencia, lease/fencing y pruebas de fronteras/reinicios.
+- **F7-G.1 — Reloj global durable:** diseño técnico en `F7-G.1-TECHNICAL-DESIGN.md`; modelo, migración aditiva, época, secuencia, lease/fencing y pruebas de fronteras/reinicios pendientes de implementación y aceptación.
 - **F7-G.2 — Cursor por mundo e incorporación:** alta en frontera definida, cursor durable y atomicidad con T2.
 - **F7-G.3 — Scheduler justo:** un coordinador global, reparto entre mundos, procesamiento secuencial por mundo y límites de trabajo sin pérdida de backlog.
 - **F7-G.4 — Recuperación/catch-up:** reinicio con ticks pendientes, reintentos T1/T2 y supresión de broadcasts históricos.
@@ -128,13 +128,14 @@ Cada ciclo termina con CI verde, diff revisado y estado documentado antes de com
 
 ## 10. Riesgos que deben resolverse antes de implementar
 
-- Origen temporal y política ante saltos del reloj del sistema.
-- Fuente de tiempo y comportamiento ante saltos del reloj del sistema.
-- Exclusión mutua y fencing del coordinador si hay más de una instancia.
+- Migración y validación de mundos históricos `paused`/`legacy`.
+- Política de efectos mensuales durante catch-up (profecías, puntuación de liga y cierre de temporada).
+- Límites operativos de cadencia y capacidad, que deben fijarse con pruebas de carga.
+- Observabilidad y operación del backlog.
 - Migración y validación de mundos históricos `paused`/`legacy`.
 - Retirada/adaptación de los controles locales de pausa y `speed`.
 - Coste de ejecutar cada mes mediante T1/T2 y reparto de CPU/I/O sin saltarse operaciones.
 - Orden y frecuencia de profecías, puntuación de liga y cierre de temporada durante catch-up.
 - Observabilidad: backlog por mundo, antigüedad del tick pendiente, tiempo de catch-up y errores bloqueantes.
 
-**No se implementa código en F7-G.1 hasta cerrar estas decisiones con evidencia del repositorio y pruebas de contrato.**
+**El diseño técnico de G.1 está documentado, pero aún no está aceptado ni implementado.** La implementación debe seguir el documento técnico, completar su inventario de nombres/esquema y demostrar sus pruebas de contrato. Las decisiones históricas y de catch-up restantes se cierran en sus ciclos G.4/G.5/G.6, sin bloquear el diseño del reloj.
