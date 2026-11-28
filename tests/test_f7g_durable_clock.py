@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from worldsim.server.db import Base, WorldRow
 from worldsim.server import runner as runnermod
 from worldsim.server.runner import WorldRunner
 
@@ -116,3 +121,93 @@ def test_paused_world_never_accumulates_catch_up_debt(monkeypatch):
     assert advanced is False
     assert engine.month == 0
     assert runner.last_tick_at_us == 1_000_000
+
+
+
+def _clock_db(tmp_path, status="paused"):
+    engine = create_engine(f"sqlite:///{tmp_path / 'clock.db'}")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    with Session() as session:
+        session.add(WorldRow(
+            id=77, seed=1, width=32, height=32, months_simulated=0,
+            land_pct=50.0, state_json="{}", created_at="2026-01-01",
+            name="clock-test", status=status, last_tick_at_us=1_000_000,
+            tick_interval_us=500_000,
+        ))
+        session.commit()
+    return engine, Session
+
+
+def test_owner_speed_change_persists_rate_and_reanchors_paused_world(tmp_path, monkeypatch):
+    engine_db, Session = _clock_db(tmp_path, status="paused")
+    try:
+        now_us = 8_000_000
+        monkeypatch.setattr(
+            runnermod.time, "time_ns", lambda: now_us * 1000
+        )
+        runner = WorldRunner(
+            77, 1, 32, 32, engine=_Engine(), operation_service=object(),
+            last_tick_at_us=1_000_000, tick_interval_us=500_000,
+        )
+        runner.paused = True
+
+        asyncio.run(runner.set_speed(2, session_factory=Session))
+
+        with Session() as session:
+            row = session.get(WorldRow, 77)
+            assert row.tick_interval_us == 250_000
+            assert row.last_tick_at_us == now_us
+        assert runner.speed == 2
+        assert runner.tick_interval_us == 250_000
+        assert runner.last_tick_at_us == now_us
+    finally:
+        engine_db.dispose()
+
+
+def test_owner_speed_change_preserves_fractional_month_progress(tmp_path, monkeypatch):
+    engine_db, Session = _clock_db(tmp_path, status="running")
+    try:
+        now_us = 1_200_000
+        monkeypatch.setattr(
+            runnermod.time, "time_ns", lambda: now_us * 1000
+        )
+        runner = WorldRunner(
+            77, 1, 32, 32, engine=_Engine(), operation_service=object(),
+            last_tick_at_us=1_000_000, tick_interval_us=500_000,
+        )
+        runner.paused = False
+
+        async def no_due_ticks():
+            return False
+
+        runner._advance_due_ticks = no_due_ticks
+        asyncio.run(runner.set_speed(2, session_factory=Session))
+
+        with Session() as session:
+            row = session.get(WorldRow, 77)
+            assert row.tick_interval_us == 250_000
+            assert row.last_tick_at_us == 1_100_000
+        assert runner.last_tick_at_us == 1_100_000
+    finally:
+        engine_db.dispose()
+
+
+def test_speed_change_fails_closed_if_running_world_is_paused_after_tick_error(tmp_path):
+    engine_db, Session = _clock_db(tmp_path, status="running")
+    try:
+        runner = WorldRunner(
+            77, 1, 32, 32, engine=_Engine(), operation_service=object(),
+            last_tick_at_us=1_000_000, tick_interval_us=500_000,
+        )
+        runner.paused = True
+
+        with pytest.raises(RuntimeError, match="durable tick failure"):
+            asyncio.run(runner.set_speed(2, session_factory=Session))
+
+        with Session() as session:
+            row = session.get(WorldRow, 77)
+            assert row.tick_interval_us == 500_000
+            assert row.last_tick_at_us == 1_000_000
+    finally:
+        engine_db.dispose()
