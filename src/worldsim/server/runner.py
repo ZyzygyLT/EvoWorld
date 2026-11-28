@@ -151,11 +151,32 @@ class WorldRunner:
         )
         self.speed = max(1, min(120, round(PUSH_INTERVAL_US / self.tick_interval_us)))
         self._tick_lock = asyncio.Lock()
+        self.catching_up = False
+        self.catch_up_pending_months = 0
+        self.last_tick_error: str | None = None
         self.paused = True
         self.subscribers: dict[int, dict] = {}  # id(ws) -> {ws, selected}
         self._last_score_month = 0  # league scoring cursor
         # F7-C: Operation service for T1/T2 protocol
         self.operation_service = operation_service
+
+    def restore_clock(
+        self, last_tick_at_us: int | None, tick_interval_us: int | None
+    ) -> None:
+        """Install the persisted clock before this runner is started."""
+        if self._started:
+            raise RuntimeError("cannot restore a running world's clock")
+        interval_us = int(tick_interval_us or PUSH_INTERVAL_US)
+        if not 1 <= interval_us <= PUSH_INTERVAL_US:
+            raise ValueError("persisted tick interval is outside the supported range")
+        anchor_us = int(last_tick_at_us or 0)
+        if anchor_us <= 0:
+            anchor_us = time.time_ns() // 1000
+        self.tick_interval_us = interval_us
+        self.last_tick_at_us = anchor_us
+        self.speed = max(1, min(120, round(PUSH_INTERVAL_US / interval_us)))
+        self.catching_up = False
+        self.catch_up_pending_months = 0
 
     @property
     def eng(self) -> SimEngine:
