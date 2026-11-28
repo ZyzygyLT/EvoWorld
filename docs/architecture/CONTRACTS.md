@@ -109,7 +109,7 @@ Contratos operativos que cualquier implementación debe respetar. Este archivo *
 
 - `POST /api/worlds` persiste un checkpoint `pre_tick` del motor ya generado antes de confirmar la transacción que crea el mundo.
 - La fila de mundo, el checkpoint inicial y sus metadatos se confirman en **una misma transacción**. Si la serialización o la inserción del checkpoint falla, tampoco queda creado un mundo huérfano sin punto de recuperación.
-- El primer tick durable conserva `OperationService.ensure_baseline_checkpoint()`; es idempotente respecto del checkpoint inicial y cubre mundos históricos que ya tengan uno.
+- El primer tick durable conserva `OperationService.ensure_baseline_checkpoint()`: no duplica el checkpoint inicial de mundos nuevos y crea un `pre_tick` para mundos históricos que todavía no tengan un checkpoint válido, antes de su primer T1.
 - Prueba de regresión: `tests/test_server.py::test_create_world_persists_initial_recovery_checkpoint`.
 
 ## 12. Política de errores HTTP y WebSocket (DEC16)
