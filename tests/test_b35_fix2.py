@@ -137,6 +137,14 @@ def _ensure_enrollment_closed(eng, challenge_id, user_ids):
         )
         s.commit()
 
+def _set_challenge_state(eng, challenge_id, state):
+    with Session(eng, expire_on_commit=False) as s:
+        s.execute(
+            text("UPDATE challenges SET state = :state WHERE id = :c"),
+            {"c": challenge_id, "state": state},
+        )
+        s.commit()
+
 
 # ---------------------------------------------------------------------------
 # Caso A: Inscripción con sentinel 0 y preparación (crea mundo nuevo)
@@ -247,6 +255,7 @@ def test_b35_fix2_caso_E_start_challenge_world_id_0_rechazado(tmp_path):
 
     # Cerrar inscripciones
     _ensure_enrollment_closed(eng, challenge_id, [1])
+    _set_challenge_state(eng, challenge_id, "preparing")
 
     # start_challenge debe lanzar error (world_id=0 significa "sin mundo")
     with pytest.raises(ChallengeError, match="no tiene mundo preparado"):
@@ -261,7 +270,7 @@ def test_b35_fix2_caso_E_start_challenge_world_id_0_rechazado(tmp_path):
     with Session(eng, expire_on_commit=False) as s:
         repo = dbmod.ChallengeParticipantRepository(s)
         p = repo.get_participant(challenge_id, 1)
-        # state debe seguir siendo enrollment_closed o similar, no running
+        # state debe seguir siendo preparing, no running
         # El challenge state también debe no ser running
         ch = dbmod.ChallengeRepository(s).get_challenge(challenge_id)
         assert ch.state != "running", "Desafío no debía pasar a running"
@@ -286,6 +295,7 @@ def test_b35_fix2_caso_F_start_challenge_ids_positivos(tmp_path):
 
     # Cerrar inscripciones
     _ensure_enrollment_closed(eng, challenge_id, [1])
+    _set_challenge_state(eng, challenge_id, "preparing")
 
     # INSERTAR un mundo activo con ID 1
     with Session(eng, expire_on_commit=False) as s:
@@ -323,8 +333,7 @@ def test_b35_fix2_caso_F_start_challenge_ids_positivos(tmp_path):
 
 def test_b35_fix2_caso_F_start_challenge_world_id_0_no_running_2(tmp_path):
     """Caso F (segunda variante): start_challenge con world_id=0 debe
-    rechazarse rotundamente; el desafío debe permanecer en estado anterior
-    (enrollment_closed) y no debe persistirse running."""
+    rechazarse rotundamente; el desafío debe permanecer en preparing y no debe persistirse running."""
     eng = _fresh_engine(tmp_path)
     service = _make_service(eng)
 
@@ -336,6 +345,7 @@ def test_b35_fix2_caso_F_start_challenge_world_id_0_no_running_2(tmp_path):
 
     # Cerrar inscripciones
     _ensure_enrollment_closed(eng, challenge_id, [1])
+    _set_challenge_state(eng, challenge_id, "preparing")
 
     # start_challenge debe lanzar ChallengeError antes de cualquier transición durable
     with pytest.raises(ChallengeError, match="no tiene mundo preparado"):
