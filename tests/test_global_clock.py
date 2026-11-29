@@ -636,3 +636,24 @@ def test_lease_renewal_rejects_database_clock_regression(clock_env, monkeypatch)
         service.renew_lease(
             "regressing-clock-renewer", lease.fencing_token, lease_seconds=10
         )
+
+
+def test_release_expired_matching_lease_is_idempotent_until_takeover(clock_env, monkeypatch):
+    _engine, _sessions, service = clock_env
+    fake_database_time(monkeypatch, service, 10_000_000)
+    expired = service.acquire_lease("expired-but-current", lease_seconds=5)
+    assert expired is not None
+
+    # Expiration alone does not change the fencing identity. The exact
+    # owner/token may release its stale row; this cannot authorize work.
+    fake_database_time(monkeypatch, service, expired.lease_until_us)
+    assert service.release_lease("expired-but-current", expired.fencing_token) is True
+    snapshot = service.snapshot()
+    assert snapshot.lease_owner is None
+    assert snapshot.lease_until_us is None
+
+    replacement = service.acquire_lease("replacement", lease_seconds=5)
+    assert replacement is not None
+    assert replacement.fencing_token == expired.fencing_token + 1
+    assert service.release_lease("expired-but-current", expired.fencing_token) is False
+    assert service.snapshot().lease_owner == "replacement"
