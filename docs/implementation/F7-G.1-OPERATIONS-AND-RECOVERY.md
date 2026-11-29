@@ -5,18 +5,28 @@
 
 ## Alcance comprobado
 
-G.1 implementa almacenamiento durable del reloj, emisión transaccional de ticks, cambio auditable de cadencia y lease con fencing. Los registros de ticks y cambios administrativos son append-only y la migración instala triggers de base de datos que rechazan UPDATE/DELETE tanto en SQLite como en PostgreSQL. La limpieza de fixtures PostgreSQL usa TRUNCATE, operación administrativa fuera de las mutaciones ordinarias del servicio.
+G.1 implementa almacenamiento durable del reloj, emisión transaccional de ticks, cambio auditable de cadencia y lease con fencing. Los registros de ticks y cambios administrativos son append-only y la migración instala triggers de base de datos que rechazan UPDATE/DELETE tanto en SQLite como en PostgreSQL.
 
-`test_postgresql_real_process_crash_and_restart_preserve_committed_backlog` inicia un worker OS independiente, que adquiere una lease y confirma un tick; inmediatamente después ejecuta `os._exit(0)`, evitando limpieza y apagado graceful. El proceso de pruebas verifica que el tick confirmado persiste, simula el vencimiento de la lease por downtime, crea un servicio nuevo y comprueba que el siguiente propietario obtiene fencing token 2 y emite la frontera pendiente. El resultado del worker se entrega por `Pipe` síncrono para no depender del feeder thread de `multiprocessing.Queue`.
+La evidencia automatizada vigente en PostgreSQL 16 cubre:
+- caída abrupta del coordinador y recuperación por un proceso daemon nuevo;
+- apagado graceful por SIGTERM y terminación abrupta sin liberación por SIGKILL;
+- fallo antes de COMMIT, fallo diferido durante COMMIT y pérdida TCP real del ACK posterior a COMMIT, con reintento sin duplicación;
+- competencia de dos coordinadores reales en procesos separados;
+- partición TCP local, expiración de lease, takeover y rechazo del fencing token antiguo;
+- backup lógico custom-format con pg_dump/pg_restore y preservación del singleton, historial append-only y fencing;
+- rol SQL de privilegios mínimos en una base temporal de CI, incluida emisión efectiva de un tick.
 
-Esto demuestra caída abrupta de un worker después de un commit y recuperación durable desde otro proceso superviviente. No demuestra reinicio completo del servicio coordinador como proceso nuevo, ni caída en todos los puntos críticos (antes/durante COMMIT), ni caída del host. La prueba de contención multiproceso también comparte el mismo runner/host y la misma base PostgreSQL.
+La regresión funcional y la integración PostgreSQL del HEAD documental `901c1bdbf275e7952d155069fdd4f4aa20dcf0b1` terminaron correctamente en push y PR: **959 passed, 36 skipped, 1 deselected, 1 warning** y **22 pruebas PostgreSQL aprobadas**. El diagnóstico DEC19 no bloqueante no acredita el máximo de 10 ms; véase la nota de validación correspondiente.
+
+Estas pruebas se ejecutan en CI y no equivalen a una certificación del entorno productivo. La competencia y la partición TCP usan procesos/proxy en un mismo host; no son un ensayo multi-host.
 
 ## Restricciones para despliegue
 
-- No desplegar varios coordinadores activos basándose en un lock de memoria. La autoridad es la fila durable `simulation_clock` y su fencing token.
-- PostgreSQL es el backend de referencia para coordinación entre procesos/hosts. Las pruebas actuales no certifican particiones de red, failover de PostgreSQL, replicación, ni recuperación multi-host.
-- SQLite puede serializar escritores mediante `BEGIN IMMEDIATE`, pero esta etapa no valida un despliegue distribuido de SQLite ni su comportamiento bajo almacenamiento de red.
-- La lease predeterminada del servicio es de 15 segundos. G.1 no entrega todavía un proceso coordinador residente, política de renovación/reintentos, supervisión ni endpoint operativo; no interpretar el valor por defecto como configuración de producción ya validada.
+- La autoridad de liderazgo es la fila durable `simulation_clock` y su fencing token; no un lock de memoria.
+- PostgreSQL es el backend de referencia para coordinación distribuida. La partición TCP local y el takeover están probados, pero no se ha validado un despliegue multi-host ni el failover del propio servidor PostgreSQL.
+- SQLite serializa escritores mediante `BEGIN IMMEDIATE`; no se valida SQLite distribuido ni almacenamiento de red.
+- El servicio de reloj usa 15 segundos como valor predeterminado de lease; el entrypoint del coordinador configura 30 segundos y renueva cada 8 segundos. Ninguno de esos valores es una configuración productiva aprobada.
+- El daemon ejecutable existe como módulo independiente, pero todavía no está integrado al lifespan HTTP ni dispone de supervisor externo, política de reinicio configurada, exporter o probes operativos.
 - El backlog se conserva en `simulation_clock` y `simulation_clock_ticks`. Una restauración debe preservar coherentemente ambas tablas y el singleton; no reconstruir la secuencia desde la hora actual.
 - Un salto hacia delante de la hora de DB materializa backlog en lotes de hasta 500; el resto permanece pendiente para llamadas posteriores. Un retroceso de reloj puede retrasar ticks, pero no debe rebobinar la frontera durable.
 
@@ -47,14 +57,15 @@ La selección de exporter, health endpoint, colector y alertas queda condicionad
 
 ## No cubierto / no afirmar
 
-- Caída abrupta antes o durante COMMIT y matriz de puntos de fallo entre adquisición, emisión y confirmación.
-- Reinicio integral del coordinador como nuevo proceso de servicio, con su ciclo de startup/supervisión.
-- Partición de red, pérdida de conectividad a DB, failover o multi-host.
-- Disponibilidad/continuidad del coordinador residente y su renovación automática.
-- Fencing global dentro de la transacción T2 del motor por mundo.
-- Scheduler por mundo, catch-up y compatibilidad de pausa/velocidad.
+- Ensayo multi-host real, con hosts separados y fallos de red asimétricos.
+- Failover/replicación y recuperación del servidor PostgreSQL, incluidos PITR/WAL y backup físico; solo está probado backup/restauración lógica custom-format en CI.
+- Validación de permisos efectivos, membresías heredadas y gestión de credenciales del rol SQL en el entorno de destino; la prueba actual usa un rol temporal de CI.
+- Instrumentación operativa implementada: métricas/exporter, logs estructurados completos, liveness/readiness y alertas. El contrato está documentado, pero aún no implementado.
+- Supervisor y política de reinicio/monitorización configurados para el destino real de despliegue.
+- Integración del fencing global dentro de la transacción T2 del motor por mundo, cursor por mundo, scheduler, catch-up y compatibilidad de pausa/velocidad; corresponden a G.2–G.6, no deben anticiparse dentro de G.1.
+- Prueba de recuperación/restauración de una instalación productiva y ensayo de operación prolongada bajo carga real.
 
-La caída posterior al commit y la caída pre-COMMIT descritas arriba están cubiertas por CI; también existe una prueba de fallo diferido durante COMMIT. Las brechas enumeradas permanecen abiertas y no se consideran aprobadas por la suite actual.
+La cobertura de fallos pre-COMMIT, resultado incierto de COMMIT, ACK TCP perdido, SIGTERM, SIGKILL, reinicio del daemon, competencia entre coordinadores y partición TCP local sí existe y está documentada en las secciones posteriores. No volver a describir esas pruebas como ausentes. Las limitaciones anteriores siguen abiertas y G.1 no tiene aceptación formal.
 
 ## Validación de caída antes de COMMIT — HEAD `e56098f25d2cff502c825b5ec8221e13e4b8392d`
 
