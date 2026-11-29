@@ -1,0 +1,105 @@
+"""Real OS-process restart coverage for the durable PostgreSQL global clock."""
+from __future__ import annotations
+
+import multiprocessing
+import os
+
+import pytest
+from sqlalchemy import create_engine, delete, select, text
+from sqlalchemy.orm import sessionmaker
+
+import worldsim.server.db as db
+from worldsim.server.db import SimulationClock, SimulationClockTick
+from worldsim.server.global_clock import GlobalClockService
+
+
+def _issue_then_crash(database_url: str, result_queue) -> None:
+    """Commit one due boundary, then exit without Python cleanup."""
+    engine = create_engine(database_url, pool_pre_ping=True)
+    service = GlobalClockService(sessionmaker(bind=engine))
+    try:
+        lease = service.acquire_lease("process-before-crash", lease_seconds=3600)
+        if lease is None:
+            result_queue.put("lease-not-acquired")
+            os._exit(2)
+        ticks = service.issue_due_ticks(lease.owner, lease.fencing_token, batch_size=1)
+        result_queue.put((lease.fencing_token, [tick.sequence for tick in ticks]))
+        # Deliberately bypass finally blocks, engine disposal, and graceful shutdown.
+        os._exit(0)
+    except BaseException as exc:
+        result_queue.put(repr(exc))
+        os._exit(3)
+
+
+def test_postgresql_real_process_crash_and_restart_preserve_committed_backlog():
+    url = os.environ.get("WORLDSIM_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("WORLDSIM_TEST_POSTGRES_URL is not configured")
+
+    engine = create_engine(url, pool_pre_ping=True)
+    try:
+        db.ensure_schema(engine)
+        sessions = sessionmaker(bind=engine)
+        with sessions() as session:
+            now_us = int(session.scalar(text(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+            )))
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            clock.epoch_at_us = 0
+            clock.interval_seconds = 1
+            clock.next_tick_at_us = now_us - 2_000_000
+            clock.next_tick_interval_seconds = 1
+            clock.last_issued_sequence = 0
+            clock.lease_owner = None
+            clock.lease_until_us = None
+            clock.fencing_token = 0
+            session.execute(delete(SimulationClockTick))
+            session.commit()
+
+        context = multiprocessing.get_context("spawn")
+        results = context.Queue()
+        process = context.Process(
+            target=_issue_then_crash,
+            args=(engine.url.render_as_string(hide_password=False), results),
+        )
+        process.start()
+        process.join(timeout=30)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+            pytest.fail("crashing clock process did not terminate")
+        assert process.exitcode == 0
+        crashed_result = results.get(timeout=5)
+        assert crashed_result == (1, [1]), crashed_result
+
+        # Verify the first process's committed tick survived its abrupt exit.
+        with sessions() as session:
+            rows = session.scalars(
+                select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+            ).all()
+            assert [row.sequence for row in rows] == [1]
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            # Model lease expiry after downtime without waiting for the production
+            # lease duration; the production lease default is not changed.
+            clock.lease_until_us = 1
+            session.commit()
+
+        restarted = GlobalClockService(sessions)
+        lease = restarted.acquire_lease("process-after-restart", lease_seconds=60)
+        assert lease is not None
+        assert lease.fencing_token == 2
+        remaining = restarted.issue_due_ticks(
+            lease.owner, lease.fencing_token, batch_size=10
+        )
+        assert [tick.sequence for tick in remaining] == [2]
+        snapshot = restarted.snapshot()
+        assert snapshot.last_issued_sequence == 2
+        with sessions() as session:
+            rows = session.scalars(
+                select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+            ).all()
+            assert [row.sequence for row in rows] == [1, 2]
+    finally:
+        engine.dispose()
