@@ -31,14 +31,19 @@ Esto demuestra caída abrupta de un worker después de un commit y recuperación
 
 ## Observabilidad pendiente
 
-Antes de aceptar G.1 para operación continua deben definirse y probarse, al menos:
+El contrato de señales, logs estructurados, health/readiness, alertas y pruebas se define en `F7-G.1-OBSERVABILITY-CONTRACT-2026-11-29.md`. Ese documento es una especificación, no evidencia de instrumentación: el daemon actual aún no expone métricas ni probes operativos.
+
+Antes de aceptar G.1 para operación continua deben implementarse y probarse, al menos:
 
 - antigüedad de la frontera pendiente y tamaño del backlog;
 - propietario, vencimiento y cambios del fencing token;
 - errores de adquisición/renovación y pérdida de lease;
 - ticks emitidos por lote y duración transaccional;
 - alertas ante regresión de reloj o backlog creciente;
+- liveness/readiness sin tratar un follower sano como proceso caído;
 - procedimiento de backup/restore y prueba de restauración.
+
+La selección de exporter, health endpoint, colector y alertas queda condicionada al entorno de despliegue, que aún debe definirse. No introducir un puerto ni supervisor por suposición.
 
 ## No cubierto / no afirmar
 
