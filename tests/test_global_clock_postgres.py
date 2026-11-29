@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+import multiprocessing
 from threading import Barrier
 from uuid import uuid4
 
@@ -28,6 +29,22 @@ from worldsim.server.global_clock import (
     GlobalClockService,
     GlobalClockTimeRegression,
 )
+
+
+def _postgres_process_acquire(database_url, owner, barrier, results):
+    """Acquire through a fresh engine in an independent OS process."""
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        sessions = sessionmaker(bind=engine)
+        service = GlobalClockService(sessions)
+        barrier.wait(timeout=20)
+        lease = service.acquire_lease(owner, lease_seconds=120)
+        results.put((owner, lease.fencing_token if lease else None, None))
+    except BaseException as exc:
+        results.put((owner, None, repr(exc)))
+        raise
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture(scope="module")
@@ -489,3 +506,53 @@ def test_postgresql_release_expired_matching_lease_is_inert_after_takeover(
     snapshot = service.snapshot()
     assert snapshot.lease_owner == "pg-replacement-after-release"
     assert snapshot.fencing_token == replacement.fencing_token
+
+
+def test_postgresql_independent_processes_contend_for_one_durable_lease(
+    postgres_clock_env,
+):
+    """Separate OS processes must still elect exactly one lease owner."""
+    engine, sessions, service = postgres_clock_env
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.commit()
+
+    context = multiprocessing.get_context("spawn")
+    contenders = 4
+    barrier = context.Barrier(contenders)
+    results = context.Queue()
+    database_url = engine.url.render_as_string(hide_password=False)
+    processes = [
+        context.Process(
+            target=_postgres_process_acquire,
+            args=(database_url, f"pg-process-{index}", barrier, results),
+        )
+        for index in range(contenders)
+    ]
+    for process in processes:
+        process.start()
+
+    observed = []
+    try:
+        for _ in range(contenders):
+            observed.append(results.get(timeout=40))
+    finally:
+        for process in processes:
+            process.join(timeout=10)
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=5)
+
+    assert all(process.exitcode == 0 for process in processes)
+    assert all(error is None for _owner, _token, error in observed), observed
+    winners = [(owner, token) for owner, token, _error in observed if token is not None]
+    assert len(winners) == 1, observed
+    winner_owner, winner_token = winners[0]
+    snapshot = service.snapshot()
+    assert snapshot.lease_owner == winner_owner
+    assert snapshot.fencing_token == winner_token == 1
+
