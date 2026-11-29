@@ -58,3 +58,12 @@ La prueba `test_postgresql_process_crash_after_flush_before_commit_rolls_back` p
 Un proceso OS separado muere con `os._exit(0)` desde `Session.after_flush`, después de que SQLAlchemy ha enviado el INSERT del tick y el UPDATE del cursor, pero antes del COMMIT. El proceso padre observa que ambas escrituras desaparecen al cerrarse la conexión, que la secuencia continúa en cero y que la frontera programada no avanza. Tras invalidar la lease abandonada, un nuevo owner adquiere fencing token incrementado y emite la secuencia 1. Esto prueba el rollback del lado de PostgreSQL ante la pérdida abrupta del cliente pre-COMMIT; no prueba una partición de red ni el resultado ambiguo de un COMMIT cuyo ACK se pierde.
 
 La evidencia de G.1 ahora incluye fallo diferido durante COMMIT, muerte del proceso antes de COMMIT y muerte después de un COMMIT confirmado. Siguen pendientes las brechas operativas descritas en esta guía; no implica aceptación formal de G.1.
+
+
+## Resultado incierto del COMMIT y reintento — HEAD `7dbcd1f40b1820622fc4e9caf646b3826e979f3d`
+
+La prueba PostgreSQL `test_postgresql_commit_ack_loss_retry_does_not_duplicate_tick` pasó en GitHub Actions [run 46282259927](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46282259927), dentro de **14 pruebas PostgreSQL aprobadas**. Simula un ACK perdido lanzando una excepción desde `after_commit`, después de que el servidor confirmó la transacción. El estado durable contiene tick y cursor; el reintento no duplica el tick.
+
+En un incidente real, si el cliente pierde conexión durante COMMIT, no debe inferir rollback solo por recibir una excepción. Debe reconectar y consultar el singleton y el registro durable de ticks antes de reintentar; la secuencia y la frontera persistidas son la autoridad. La prueba actual valida el principio de idempotencia bajo resultado ambiguo simulado, pero no reproduce pérdida TCP real, failover ni indisponibilidad de PostgreSQL.
+
+La CI del HEAD reportó **947 passed, 28 skipped, 1 deselected, 1 warning** y PostgreSQL **14 passed**. DEC19 registró mediana **3.475 ms**, P95 **3.567 ms** y máximo **15.222 ms** por GC Gen2 de **12.176 ms**; diagnóstico no bloqueante, sin cambio a DEC19.
