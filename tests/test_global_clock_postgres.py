@@ -366,7 +366,7 @@ def test_postgresql_lease_acquire_and_renewal_revalidate_commit_time(
     snapshot = service.snapshot()
     assert snapshot.lease_owner == "pg-slow-acquirer"
     assert snapshot.fencing_token == lease.fencing_token
-    assert snapshot.lease_until_us == 15_000_000
+    assert snapshot.lease_until_us == 17_000_000
 
 
 def test_postgresql_clock_backward_forward_jumps_preserve_boundaries(
