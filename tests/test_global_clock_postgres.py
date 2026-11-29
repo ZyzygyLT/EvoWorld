@@ -308,3 +308,102 @@ def test_postgresql_lease_acquire_and_renewal_revalidate_commit_time(
     assert snapshot.lease_owner == "pg-slow-acquirer"
     assert snapshot.fencing_token == lease.fencing_token
     assert snapshot.lease_until_us == 15_000_000
+
+
+def test_postgresql_clock_backward_forward_jumps_preserve_boundaries(
+    postgres_clock_env, monkeypatch
+):
+    _engine, sessions, service = postgres_clock_env
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.epoch_at_us = 0
+        clock.interval_seconds = 10
+        clock.next_tick_at_us = 10_000_000
+        clock.next_tick_interval_seconds = 10
+        clock.last_issued_sequence = 0
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.execute(delete(SimulationClockTick))
+        session.commit()
+
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: 5_000_000
+    )
+    lease = service.acquire_lease("pg-clock-jump", lease_seconds=100)
+    assert lease is not None
+
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: 4_000_000
+    )
+    assert service.issue_due_ticks("pg-clock-jump", lease.fencing_token) == []
+    assert service.snapshot().next_tick_at_us == 10_000_000
+
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: 35_000_000
+    )
+    issued = service.issue_due_ticks("pg-clock-jump", lease.fencing_token)
+    assert [tick.sequence for tick in issued] == [1, 2, 3]
+    assert [tick.scheduled_at_us for tick in issued] == [
+        10_000_000, 20_000_000, 30_000_000
+    ]
+    assert service.snapshot().next_tick_at_us == 40_000_000
+
+
+def test_postgresql_service_restart_reacquires_and_drains_durable_backlog(
+    postgres_clock_env, monkeypatch
+):
+    engine, sessions, service = postgres_clock_env
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.epoch_at_us = 0
+        clock.interval_seconds = 1
+        clock.next_tick_at_us = 1_000_000
+        clock.next_tick_interval_seconds = 1
+        clock.last_issued_sequence = 0
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.execute(delete(SimulationClockTick))
+        session.commit()
+
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: 1_500_000
+    )
+    first_lease = service.acquire_lease("pg-before-restart", lease_seconds=1)
+    assert first_lease is not None
+    first_batch = service.issue_due_ticks(
+        first_lease.owner, first_lease.fencing_token, batch_size=1
+    )
+    assert [tick.sequence for tick in first_batch] == [1]
+
+    # Simulate a new application process: schema startup is idempotent and a
+    # fresh service object must recover from the persisted cursor and lease.
+    db.ensure_schema(engine)
+    restarted_service = GlobalClockService(sessions)
+    monkeypatch.setattr(
+        restarted_service, "_database_now_us", lambda _session: 3_500_000
+    )
+    second_lease = restarted_service.acquire_lease(
+        "pg-after-restart", lease_seconds=10
+    )
+    assert second_lease is not None
+    assert second_lease.fencing_token == first_lease.fencing_token + 1
+
+    remaining = restarted_service.issue_due_ticks(
+        second_lease.owner, second_lease.fencing_token
+    )
+    assert [tick.sequence for tick in remaining] == [2, 3]
+    assert [tick.scheduled_at_us for tick in remaining] == [
+        2_000_000, 3_000_000
+    ]
+    snapshot = restarted_service.snapshot()
+    assert snapshot.last_issued_sequence == 3
+    assert snapshot.next_tick_at_us == 4_000_000
+    with sessions() as session:
+        rows = session.scalars(
+            select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+        ).all()
+        assert [row.sequence for row in rows] == [1, 2, 3]
