@@ -13,21 +13,21 @@ from worldsim.server.db import SimulationClock, SimulationClockTick
 from worldsim.server.global_clock import GlobalClockService
 
 
-def _issue_then_crash(database_url: str, result_queue) -> None:
+def _issue_then_crash(database_url: str, result_connection) -> None:
     """Commit one due boundary, then exit without Python cleanup."""
     engine = create_engine(database_url, pool_pre_ping=True)
     service = GlobalClockService(sessionmaker(bind=engine))
     try:
         lease = service.acquire_lease("process-before-crash", lease_seconds=3600)
         if lease is None:
-            result_queue.put("lease-not-acquired")
+            result_connection.send("lease-not-acquired")
             os._exit(2)
         ticks = service.issue_due_ticks(lease.owner, lease.fencing_token, batch_size=1)
-        result_queue.put((lease.fencing_token, [tick.sequence for tick in ticks]))
+        result_connection.send((lease.fencing_token, [tick.sequence for tick in ticks]))
         # Deliberately bypass finally blocks, engine disposal, and graceful shutdown.
         os._exit(0)
     except BaseException as exc:
-        result_queue.put(repr(exc))
+        result_connection.send(repr(exc))
         os._exit(3)
 
 
@@ -58,10 +58,10 @@ def test_postgresql_real_process_crash_and_restart_preserve_committed_backlog():
             session.commit()
 
         context = multiprocessing.get_context("spawn")
-        results = context.Queue()
+        receive_result, send_result = context.Pipe(duplex=False)
         process = context.Process(
             target=_issue_then_crash,
-            args=(engine.url.render_as_string(hide_password=False), results),
+            args=(engine.url.render_as_string(hide_password=False), send_result),
         )
         process.start()
         process.join(timeout=30)
@@ -70,7 +70,7 @@ def test_postgresql_real_process_crash_and_restart_preserve_committed_backlog():
             process.join(timeout=5)
             pytest.fail("crashing clock process did not terminate")
         assert process.exitcode == 0
-        crashed_result = results.get(timeout=5)
+        assert receive_result.poll(5), "crashing process did not report its committed result"\n        crashed_result = receive_result.recv()\n        receive_result.close()
         assert crashed_result == (1, [1]), crashed_result
 
         # Verify the first process's committed tick survived its abrupt exit.
