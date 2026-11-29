@@ -26,13 +26,29 @@ def restricted_clock_service():
     password = uuid4().hex
     try:
         with admin_engine.begin() as conn:
-            conn.exec_driver_sql(f'CREATE ROLE "{role}" LOGIN PASSWORD \'{password}\'')
-            conn.exec_driver_sql(f'GRANT CONNECT ON DATABASE "{conn.exec_driver_sql("SELECT current_database()").scalar_one()}" TO "{role}"')
+            database = conn.exec_driver_sql("SELECT current_database()").scalar_one()
+            conn.exec_driver_sql(
+                f'CREATE ROLE "{role}" LOGIN PASSWORD \'{password}\''
+            )
+            conn.exec_driver_sql(
+                f'GRANT CONNECT ON DATABASE "{database}" TO "{role}"'
+            )
             conn.exec_driver_sql(f'GRANT USAGE ON SCHEMA public TO "{role}"')
-            conn.exec_driver_sql(f'GRANT SELECT, UPDATE ON TABLE simulation_clock TO "{role}"')
-            conn.exec_driver_sql(f'GRANT SELECT, INSERT ON TABLE simulation_clock_ticks TO "{role}"')
-            conn.exec_driver_sql(f'GRANT SELECT, INSERT ON TABLE simulation_clock_changes TO "{role}"')
-            conn.exec_driver_sql(f'GRANT SELECT (id, is_admin) ON TABLE users TO "{role}"')
+            conn.exec_driver_sql(
+                f'GRANT SELECT, UPDATE ON TABLE simulation_clock TO "{role}"'
+            )
+            conn.exec_driver_sql(
+                f'GRANT SELECT, INSERT ON TABLE simulation_clock_ticks TO "{role}"'
+            )
+            conn.exec_driver_sql(
+                f'GRANT SELECT, INSERT ON TABLE simulation_clock_changes TO "{role}"'
+            )
+            conn.exec_driver_sql(
+                f'GRANT USAGE, SELECT ON SEQUENCE simulation_clock_changes_id_seq TO "{role}"'
+            )
+            conn.exec_driver_sql(
+                f'GRANT SELECT (id, is_admin) ON TABLE users TO "{role}"'
+            )
 
         runtime_url = make_url(url).set(username=role, password=password)
         runtime_engine = create_engine(runtime_url, pool_pre_ping=True)
@@ -49,10 +65,9 @@ def restricted_clock_service():
 def test_postgresql_clock_runtime_role_has_only_required_privileges(
     restricted_clock_service,
 ):
-    admin_engine, runtime_engine, sessions, role = restricted_clock_service
+    admin_engine, _runtime_engine, sessions, role = restricted_clock_service
     service = GlobalClockService(sessions)
 
-    # Runtime path: snapshot, lease operations and durable tick insertion.
     service.snapshot()
     lease = service.acquire_lease(f"restricted-{role}", lease_seconds=60)
     assert lease is not None
@@ -67,7 +82,6 @@ def test_postgresql_clock_runtime_role_has_only_required_privileges(
             created_at="2026-11-29T00:00:00Z",
             is_admin=1,
         )
-        # ORM insertion through a privileged session.
         from sqlalchemy.orm import Session
         with Session(bind=conn) as session:
             session.add(admin)
