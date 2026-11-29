@@ -103,13 +103,26 @@ def test_postgresql_schema_lease_ticks_cadence_and_fencing(postgres_clock_env):
     assert snapshot.lease_owner == leader.owner
     assert snapshot.fencing_token == leader.fencing_token == 1
 
-    issued = service.issue_due_ticks(leader.owner, leader.fencing_token)
-    assert [tick.sequence for tick in issued] == [1, 2, 3]
-    assert [tick.scheduled_at_us for tick in issued] == [
-        issued[0].scheduled_at_us,
-        issued[0].scheduled_at_us + 60_000_000,
-        issued[0].scheduled_at_us + 120_000_000,
+    # Two independent sessions race to issue the same due boundaries.
+    # The singleton row lock must serialize them: one emits the contiguous
+    # batch and the other observes no remaining due work.
+    issuer_barrier = Barrier(2)
+
+    def issue(_index: int):
+        issuer_barrier.wait(timeout=10)
+        return service.issue_due_ticks(leader.owner, leader.fencing_token)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        batches = list(pool.map(issue, range(2)))
+
+    issued = [tick for batch in batches for tick in batch]
+    assert sorted(tick.sequence for tick in issued) == [1, 2, 3]
+    assert sorted(tick.scheduled_at_us for tick in issued) == [
+        min(tick.scheduled_at_us for tick in issued),
+        min(tick.scheduled_at_us for tick in issued) + 60_000_000,
+        min(tick.scheduled_at_us for tick in issued) + 120_000_000,
     ]
+    assert sorted(len(batch) for batch in batches) == [0, 3]
     assert service.snapshot().last_issued_sequence == 3
 
     # Cadence change keeps the already-scheduled next boundary and only
