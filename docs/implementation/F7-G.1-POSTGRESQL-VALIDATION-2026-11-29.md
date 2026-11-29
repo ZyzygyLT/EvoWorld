@@ -111,3 +111,29 @@ La revisión de los tests presentes en HEAD confirma:
 - SQLite: `test_backward_then_forward_database_clock_preserves_and_drains_boundaries` simula un retroceso y posterior salto de hora DB; verifica no rebobinar la próxima frontera y emitir las vencidas en orden.
 
 Por tanto, migración legacy focalizada en ambos dialectos y clock-jump funcional básico en SQLite **sí están probados**. Límites: no es una migración de copia completa de producción, no cubre todas las variantes históricas, ni ejecuta la matriz de saltos en PostgreSQL. Sigue pendiente el reinicio con backlog/fase preservada, revisión independiente, ensayo multi-host y fencing global T2 (G.2).
+
+
+## Backup/restore lógico PostgreSQL 16 — 2026-11-29
+
+**HEAD probado:** `15ad39f9e6ac90605ba577e59b3cb29379e2418c`.
+
+**Prueba:** `tests/test_global_clock_backup_restore_postgres.py::test_postgresql_custom_dump_restore_preserves_clock_history_and_fencing`.
+
+**Método:** dos bases PostgreSQL aisladas (origen/destino); `pg_dump --format=custom --no-owner --no-acl`; `pg_restore --exit-on-error --no-owner --no-acl`; herramientas cliente PostgreSQL **16.16** ejecutadas desde contenedores `postgres:16`.
+
+**Invariantes verificadas tras restauración:**
+- Estado durable del singleton igual al snapshot previo al dump.
+- Historial de ticks restaurado exactamente como [1, 2, 3].
+- Triggers append-only de `simulation_clock_ticks` y `simulation_clock_changes` presentes.
+- Una nueva adquisición de lease aumenta el fencing token exactamente en uno.
+- El nuevo líder no reinicia ni duplica la secuencia histórica.
+
+**CI:**
+- Push [46295765100](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46295765100): success; regresión **959 passed**; PostgreSQL global clock **21 passed**.
+- PR [46295768922](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46295768922): success; regresión **959 passed**; PostgreSQL global clock **21 passed**.
+
+**Límites:** es una prueba de restauración lógica custom-format dentro de PostgreSQL 16 en CI. No acredita restauración de backup productivo, PITR/WAL, backup físico, failover, migración entre versiones mayores ni privilegios del rol SQL de producción.
+
+DEC19 no se modificó. Su diagnóstico no bloqueante tuvo máximo 10.571 ms (push) y 10.843 ms (PR), ambos por encima de 10 ms y asociados a pausa Gen2. No debe interpretarse la conclusión global success como cumplimiento del máximo DEC19.
+
+**Conclusión:** la brecha específica de backup/restore lógico PostgreSQL 16 queda cubierta en CI. G.1 aún no está formalmente aceptada; no activar el daemon ni iniciar G.2.
