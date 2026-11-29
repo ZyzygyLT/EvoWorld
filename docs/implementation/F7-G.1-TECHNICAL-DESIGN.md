@@ -161,7 +161,7 @@ SQLite usa `BEGIN IMMEDIATE` como F7-C; PostgreSQL usa actualización condiciona
 
 Toda mutación del reloj requiere `lease_owner`, `fencing_token` coincidente y lease no expirado según hora DB, comprobados dentro de la transacción que muta.
 
-El token nunca se recicla. Si un proceso antiguo despierta después de perder el lease, no puede emitir ticks ni confirmar trabajo como líder.
+El token nunca se recicla. Si un proceso antiguo despierta después de perder el lease, no puede emitir ticks ni confirmar trabajo como líder. La transacción que materializa una tanda debe volver a leer la hora de DB y validar owner, token y expiración inmediatamente antes del COMMIT; mantener el row lock evita una toma de control concurrente, pero no extiende la vigencia temporal del lease. Si expiró durante la preparación, toda la tanda se revierte.
 
 **Integración obligatoria posterior:** G.2 debe propagar la identidad del tick global y el token de fencing a T1/T2. T2 debe comprobar en su propia transacción tanto el `recovery_generation` F7-C como el fencing global vigente. Son dos protecciones distintas y ambas se conservan. No basta con comprobar el lease al iniciar el trabajo: podría expirar mientras el motor calcula.
 
