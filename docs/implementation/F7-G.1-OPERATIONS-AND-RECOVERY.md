@@ -80,3 +80,16 @@ Esta evidencia sustituye la limitación anterior que decía que no se había pro
 ## Decisión de despliegue
 
 La inspección del árbol del repositorio en este HEAD encontró workflow de CI, pero no Dockerfile, Compose, manifiesto de plataforma, Procfile ni unidad de servicio/supervisor. Por tanto, no se incorpora una configuración de systemd o de un proveedor específico sin conocer el destino operativo. Antes de producir un artefacto de supervisión debe elegirse y documentarse el entorno de despliegue; mientras tanto, el daemon sigue siendo invocable manualmente por módulo y no debe activarse en producción.
+
+
+## Validación de apagado graceful por SIGTERM — HEAD `a51b0162ef091b10047ffce68cf2e161d1bfddaf`
+
+La prueba PostgreSQL `test_postgresql_coordinator_sigterm_releases_lease_cleanly` pasó en ambos workflows de GitHub Actions: push [run 46286913877](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46286913877) y PR [run 46286920219](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46286920219). En ambos, la suite PostgreSQL global-clock reportó **16 passed**; la regresión funcional reportó **957 passed, 30 skipped, 1 deselected, 1 warning**.
+
+La prueba inicia el entrypoint real `python -m worldsim.server.global_clock_coordinator` como subprocess independiente, espera que el daemon emita y persista el tick 1, registra propietario y fencing token, y envía `SIGTERM`. Comprueba que el proceso termina con código **0**, que la secuencia durable sigue siendo exactamente **[1]**, que el fencing token no cambia y que `lease_owner` y `lease_until_us` quedan inmediatamente en `NULL`. No espera al vencimiento de la lease. Esto valida el camino de apagado graceful y liberación explícita de lease bajo PostgreSQL en el host de CI.
+
+Junto con la prueba previa de `SIGKILL`, la evidencia distingue dos rutas: SIGTERM ejecuta el apagado y libera la lease; SIGKILL no ejecuta limpieza, por lo que el nuevo daemon solo puede adquirir liderazgo después del vencimiento natural y debe incrementar fencing. Esto no prueba la configuración de un supervisor externo ni su política de reinicio automático.
+
+DEC19 permanece sin cambios. En el workflow PR de este HEAD, el diagnóstico no bloqueante registró mediana **2.296 ms**, P95 **2.423 ms** y máximo **15.763 ms**, con una colección Gen2 de **13.520 ms** dentro de la muestra más lenta. La mediana y P95 cumplen 10 ms; el máximo no. No se afirma cumplimiento del presupuesto máximo de DEC19.
+
+G.1 continúa pendiente de aceptación formal. No se activa el daemon en producción ni se inicia G.2.
