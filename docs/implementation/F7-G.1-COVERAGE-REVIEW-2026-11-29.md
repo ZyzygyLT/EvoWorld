@@ -1,39 +1,56 @@
 # F7-G.1 — Revisión de cobertura y brechas (2026-11-29)
 
-## CI del HEAD actual
+## CI más reciente
 
-El commit de código/documentación `49550293360f5c3033e970644585315af9716239` fue probado por [GitHub Actions run 46213983248](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46213983248).
+HEAD de prueba: `a02d9623eaf4efb2049947dbb4377868f1b864d7`.
 
-- Suite funcional: **946 passed, 22 skipped, 1 deselected, 1 warning**.
-- PostgreSQL 16: **8 passed**.
-- Job: **success**.
-- DEC19 se ejecutó, pero falló su máximo no bloqueante: mediana 2.229 ms, P95 2.301 ms, máximo 11.918 ms; la muestra máxima coincidió con Gen2 de 10.045 ms. No se declara satisfecho el máximo de 10 ms.
+GitHub Actions [run 46214482965](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46214482965), job `141195396364`: **success**.
 
-La nueva prueba PostgreSQL de release expirado y fencing obsoleto está incluida en los 8 tests y pasó. El informe detallado está en `F7-G.1-CI-VALIDATION-2026-11-29.md`.
+- Suite funcional: **946 passed, 23 skipped, 1 deselected, 1 warning**.
+- PostgreSQL 16: **9 passed**.
+- DEC19: aserción de máximo fallida, no bloqueante. Mediana 2.462 ms, P95 2.635 ms, máximo 11.423 ms; muestra máxima junto a GC Gen2 de 8.435 ms. El límite de 10 ms no está demostrado.
 
-## Cobertura comprobada en el código de pruebas
+## Cobertura de coordinación multiproceso añadida
 
-La inspección de `tests/test_global_clock.py` y `tests/test_global_clock_postgres.py` confirma que ya existen pruebas para:
+`test_postgresql_independent_processes_contend_for_one_durable_lease` usa cuatro procesos `spawn`, cada uno con engine, sesiones y servicio propios. Compiten mediante barrera por una lease en PostgreSQL.
 
-- backlog de 501 fronteras dividido en lotes de 500 + 1, con secuencia y timestamps contiguos;
+Aprobó: los cuatro procesos terminan sin error y exactamente uno obtiene lease/token; el singleton conserva el owner ganador y fencing token 1. Esto cubre contención de adquisición entre procesos OS independientes en un servidor PostgreSQL. No equivale a multi-host, partición de red, caída abrupta del líder ni recuperación de operaciones en curso.
+
+## Cobertura ya existente inspeccionada
+
+- backlog de 501 fronteras dividido en lotes 500 + 1, secuencias y timestamps contiguos;
 - rollback completo de emisión ante fallo inyectado de COMMIT;
 - rollback del cambio de cadencia y su historial ante fallo de COMMIT;
-- concurrencia de emisores PostgreSQL sobre fronteras vencidas, con un lote emitido y el otro vacío;
-- lease expirando durante la emisión, con rollback;
+- concurrencia de emisores PostgreSQL sobre fronteras vencidas sin duplicados;
+- lease expirada durante emisión, con rollback;
 - migraciones focalizadas SQLite/PostgreSQL con usuario y mundo legacy;
-- salto/retroceso simulado de hora DB en ambos motores;
+- salto/retroceso simulado de hora DB y preservación de fronteras (la matriz no es simétrica en todos los dialectos);
 - reconstrucción de un nuevo objeto de servicio sobre la misma DB y drenaje de backlog;
 - liberación idempotente de lease expirada cuando owner/token siguen coincidiendo;
-- protección del sucesor: tras takeover y aumento del fencing token, el par antiguo no puede liberar la lease nueva.
+- protección del sucesor: el par antiguo no puede liberar la lease nueva tras takeover;
+- adquisición concurrente multiproceso PostgreSQL, recién validada en el run anterior.
 
-La prueba denominada `test_postgresql_service_restart_reacquires_and_drains_durable_backlog` no reinicia un proceso real: reconstruye el servicio sobre el mismo engine/sesiones y DB. Debe describirse como reconstrucción simulada, no como reinicio de proceso.
+La prueba llamada `test_postgresql_service_restart_reacquires_and_drains_durable_backlog` reconstruye el objeto de servicio sobre la misma DB; no reinicia un proceso real.
+
+## Revisión técnica del servicio
+
+Inspección de `global_clock.py`:
+- SQLite inicia escrituras con `BEGIN IMMEDIATE`; PostgreSQL serializa el singleton con `SELECT ... FOR UPDATE`.
+- adquisición, renovación, liberación, emisión y cambio de cadencia bloquean la fila singleton dentro de la transacción;
+- emisión revalida owner, fencing token y expiración inmediatamente antes del commit y revierte la tanda si el lease expiró o la hora DB retrocedió durante esa transacción;
+- la cadencia rechaza fronteras vencidas no materializadas y conserva la próxima frontera ya programada;
+- los ticks se insertan en la misma transacción que avanza el cursor singleton;
+- la liberación exige coincidencia exacta de owner/token; puede limpiar una fila expirada si aún es el par actual, pero no puede borrar el lease de un sucesor.
+
+La revisión estática no sustituye una auditoría independiente de aislamiento/driver, pruebas de caída y operación real.
 
 ## Brechas restantes antes de aceptar G.1
 
-1. Revisión independiente de transacciones, locks, aislamiento y manejo de errores en cada frontera de commit.
-2. Ensayo real con procesos independientes (y, para PostgreSQL, despliegue multi-host); la concurrencia de sesiones/hilos no demuestra por sí sola ese escenario.
-3. Pruebas adicionales de fallos de adquisición/renovación/liberación y recuperación en cada punto de caída, según el análisis de riesgo.
-4. Evidencia de operación y límites de despliegue documentados para SQLite/PostgreSQL.
-5. La comprobación de fencing global dentro de T2 mientras el motor calcula pertenece a G.2; no se declara cubierta en G.1.
+1. Auditoría independiente de transacciones, aislamiento, bloqueos y semántica de commit/rollback para SQLite y PostgreSQL.
+2. Ensayos de caída abrupta en puntos de adquisición, emisión y liberación; reinicio real de proceso con backlog/fase preservados. No confundir reconstrucción del objeto de servicio con reinicio del proceso.
+3. Prueba de operación multi-host PostgreSQL, incluyendo pérdida de conectividad y recuperación; la prueba actual solo demuestra cuatro procesos en un mismo runner CI.
+4. Matriz completa de saltos/retrocesos de hora y variantes de migración legacy en ambos dialectos.
+5. Documentación operacional: topología soportada, backups, recuperación, métricas, duración/renovación de lease y límites de SQLite/PostgreSQL.
+6. La validación del fencing global dentro de T2 mientras el motor calcula corresponde a G.2; no se declara cubierta por G.1.
 
-DEC19 permanece intacta y su máximo de 10 ms sigue sin demostrarse. La CI funcional y PostgreSQL del HEAD actual está verde, pero **no basta por sí sola para aceptar G.1**. No activar scheduler ni iniciar G.2 hasta resolver y aceptar formalmente G.1.
+DEC19 sigue intacta y su máximo de 10 ms no está demostrado. La CI funcional y PostgreSQL está verde para el HEAD indicado, pero **G.1 no se acepta todavía**. No activar scheduler ni iniciar G.2 antes de cerrar las brechas de G.1.
