@@ -337,3 +337,22 @@ HEAD validado: `35c59164769f4b38e2e85b66c9f1cefcd66d2ffd`. GitHub Actions push [
 - DEC19 no bloqueante: **1 failed** en la aserción de máximo; mediana **2.775 ms**, P95 **2.888 ms**, máximo **11.215 ms**. La muestra máxima coincidió con GC Gen2 de **8.747 ms**. No se modificó DEC19, checkpoint.py ni su umbral; el máximo contractual de 10 ms sigue sin demostrarse.
 
 Esta evidencia no cambia el estado de aceptación: G.1 sigue pendiente de revisión independiente, ensayo multi-host/partición/failover, backup/restore y observabilidad operacional. No activar el daemon ni iniciar G.2 antes de aceptación formal.
+
+
+## 18. Revisión independiente de aislamiento y resultados CI — 2026-11-29
+
+La revisión estática de `global_clock.py`, `global_clock_coordinator.py`, `db.py` y las pruebas PostgreSQL confirma los siguientes mecanismos en el código actual:
+
+- PostgreSQL serializa las operaciones sobre el singleton mediante `SELECT ... FOR UPDATE`; SQLite inicia las escrituras del servicio con `BEGIN IMMEDIATE`. No se depende de un mutex local como autoridad.
+- La emisión de ticks valida owner, fencing token y vigencia de lease; cuando hay ticks por emitir vuelve a consultar el reloj DB y revalida la lease antes de intentar COMMIT. El lote y el cursor se persisten en la misma transacción.
+- La renovación no revive una lease vencida y la adquisición incrementa fencing cuando cambia el liderazgo o el owner vuelve después del vencimiento.
+- El coordinador ejecuta las llamadas SQLAlchemy en threads, conserva el resultado de una llamada en vuelo al recibir cancelación y libera la lease adquirida antes de completar un apagado graceful. Un fallo ordinario de liberación deja estado FAILED y se propaga.
+
+No se identificó en esta pasada una contradicción concreta entre el aislamiento declarado y las primitivas revisadas. Esto es una revisión estática focalizada, no una certificación de todos los niveles de aislamiento, drivers, configuraciones de producción ni permisos efectivos del usuario SQL. La protección append-only de PostgreSQL cubre UPDATE/DELETE mediante triggers; TRUNCATE/DROP siguen siendo operaciones administrativas explícitas y requieren que el rol de servicio no disponga de esos privilegios.
+
+HEAD revisado y validado: `96e1a859631bd09b168c38c8f72bc28454fac64b`. Los workflows push [46289029080](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46289029080) y PR [46289032842](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46289032842) terminaron success:
+- Regresión funcional: **959 passed, 30 skipped, 1 deselected, 1 warning**.
+- Integración PostgreSQL: **16 passed**.
+- El diagnóstico DEC19 no bloqueante falló su aserción de máximo en ambos jobs: push, mediana **2.985 ms**, P95 **3.135 ms**, máximo **12.876 ms** con GC Gen2 de **10.142 ms**; PR, mediana **2.882 ms**, P95 **2.947 ms**, máximo **11.352 ms** con GC Gen2 de **8.889 ms**. No se modificó DEC19 ni se considera demostrado el máximo contractual de 10 ms.
+
+La revisión no cierra los riesgos de pérdida real de ACK TCP durante COMMIT, partición de red/multi-host/failover, backup/restore, observabilidad ni supervisión externa. G.1 permanece pendiente de aceptación formal; no activar el daemon ni iniciar G.2.
