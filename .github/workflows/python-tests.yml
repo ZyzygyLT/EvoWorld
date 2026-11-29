@@ -57,7 +57,10 @@ jobs:
         env:
           PYTHONPATH: src
           WORLDSIM_TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/worldsim_test
-        run: >-\n          python -m pytest -q -rxX\n          tests/test_global_clock_postgres.py\n          tests/test_global_clock_process_restart_postgres.py
+        run: >-
+          python -m pytest -q -rxX
+          tests/test_global_clock_postgres.py
+          tests/test_global_clock_process_restart_postgres.py
 
       - name: DEC19 performance diagnostic (non-blocking; known Gen2 GC outlier)
         env:
