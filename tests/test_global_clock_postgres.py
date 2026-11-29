@@ -597,3 +597,66 @@ def test_postgresql_independent_processes_contend_for_one_durable_lease(
     assert snapshot.lease_owner == winner_owner
     assert snapshot.fencing_token == winner_token == 1
 
+
+
+
+def test_postgresql_deferred_constraint_failure_at_commit_rolls_back_tick_batch(
+    postgres_clock_env,
+):
+    """A real PostgreSQL COMMIT-time error must roll back ticks and cursor."""
+    _engine, sessions, service = postgres_clock_env
+    trigger_name = f"f7g1_fail_commit_{uuid4().hex}"
+    function_name = f"f7g1_fail_commit_fn_{uuid4().hex}"
+    now_us = int(service._database_now_us(sessions()))
+
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.epoch_at_us = 0
+        clock.interval_seconds = 1
+        clock.next_tick_at_us = now_us - 2_000_000
+        clock.next_tick_interval_seconds = 1
+        clock.last_issued_sequence = 0
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
+        session.commit()
+
+    lease = service.acquire_lease(f"pg-commit-failure-{uuid4()}", lease_seconds=60)
+    assert lease is not None
+
+    try:
+        with sessions() as session:
+            session.execute(text(
+                f"CREATE FUNCTION {function_name}() RETURNS trigger "
+                "LANGUAGE plpgsql AS $$ BEGIN "
+                "RAISE EXCEPTION 'injected deferred commit failure'; "
+                "END; $$"
+            ))
+            session.execute(text(
+                f"CREATE CONSTRAINT TRIGGER {trigger_name} "
+                "AFTER INSERT ON simulation_clock_ticks "
+                "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
+                f"EXECUTE FUNCTION {function_name}()"
+            ))
+            session.commit()
+
+        with pytest.raises(Exception, match="injected deferred commit failure"):
+            service.issue_due_ticks(lease.owner, lease.fencing_token)
+
+        with sessions() as session:
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            assert clock.last_issued_sequence == 0
+            assert clock.next_tick_at_us == now_us - 2_000_000
+            assert session.scalar(
+                select(func.count()).select_from(SimulationClockTick)
+            ) == 0
+    finally:
+        with sessions() as session:
+            session.execute(text(
+                f"DROP TRIGGER IF EXISTS {trigger_name} ON simulation_clock_ticks"
+            ))
+            session.execute(text(f"DROP FUNCTION IF EXISTS {function_name}()"))
+            session.commit()
