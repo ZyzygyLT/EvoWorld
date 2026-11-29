@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, delete, func, select, text
@@ -207,3 +208,68 @@ def test_postgresql_expired_lease_rolls_back_tick_batch(
         assert session.scalar(
             select(func.count()).select_from(SimulationClockTick)
         ) == 0
+
+
+
+def test_postgresql_legacy_world_rows_survive_additive_migration(
+    postgres_clock_env,
+):
+    engine, _sessions, _service = postgres_clock_env
+    schema = f"f7g1_migration_{uuid4().hex}"
+    with engine.begin() as connection:
+        connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+
+    migration_engine = create_engine(
+        str(engine.url),
+        connect_args={"options": f"-csearch_path={schema}"},
+    )
+    try:
+        with migration_engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TABLE users ("
+                "id INTEGER PRIMARY KEY, username VARCHAR UNIQUE, "
+                "pw_hash VARCHAR, created_at VARCHAR)"
+            )
+            connection.exec_driver_sql(
+                "CREATE TABLE worlds ("
+                "id INTEGER PRIMARY KEY, seed INTEGER, width INTEGER, height INTEGER, "
+                "months_simulated INTEGER, land_pct FLOAT, state_json TEXT, "
+                "created_at VARCHAR, name VARCHAR, mode VARCHAR, "
+                "season_years INTEGER, season_over INTEGER, enabled_races_json VARCHAR)"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO users (id, username, pw_hash, created_at) "
+                "VALUES (71, 'pg-legacy-owner', 'hash', '2024-01-01')"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO worlds (id, seed, width, height, months_simulated, "
+                "land_pct, state_json, created_at, name, mode, season_years, "
+                "season_over, enabled_races_json) VALUES "
+                "(91, 456, 50, 35, 1200, 0.38, '{}', '2024-01-02', "
+                "'Postgres legacy world', 'single', 300, 0, '')"
+            )
+
+        db.ensure_schema(migration_engine)
+        with migration_engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT id, seed, name, status, visibility, deleted_at, "
+                    "next_operation_sequence, owner_user_id "
+                    "FROM worlds WHERE id = 91"
+                )
+            ).mappings().one()
+            assert row["id"] == 91
+            assert row["seed"] == 456
+            assert row["name"] == "Postgres legacy world"
+            assert row["status"] == "legacy"
+            assert row["visibility"] == "public"
+            assert row["deleted_at"] is None
+            assert row["next_operation_sequence"] == 1
+            assert row["owner_user_id"] is None
+            assert connection.scalar(
+                text("SELECT COUNT(*) FROM simulation_clock")
+            ) == 1
+    finally:
+        migration_engine.dispose()
+        with engine.begin() as connection:
+            connection.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
