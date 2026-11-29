@@ -14,7 +14,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, delete, func, select, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import sessionmaker
 
 import worldsim.server.db as db
@@ -93,8 +93,7 @@ def test_postgresql_schema_lease_ticks_cadence_and_fencing(postgres_clock_env):
         clock.lease_owner = None
         clock.lease_until_us = None
         clock.fencing_token = 0
-        session.execute(delete(SimulationClockTick))
-        session.execute(delete(SimulationClockChange))
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks, simulation_clock_changes"))
         admin = UserRow(
             username="f7-g1-postgres-admin",
             pw_hash="test-only",
@@ -204,7 +203,7 @@ def test_postgresql_expired_lease_rolls_back_tick_batch(
         clock.lease_owner = None
         clock.lease_until_us = None
         clock.fencing_token = 0
-        session.execute(delete(SimulationClockTick))
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
         session.commit()
 
     reads = iter((now_us, now_us, now_us + 1_000_000))
