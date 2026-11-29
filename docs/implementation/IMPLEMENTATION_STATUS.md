@@ -241,3 +241,14 @@ Esta actualización prevalece sobre las notas provisionales anteriores de F7-G.1
 - DEC19: mediana **2.897 ms**, P95 **2.973 ms**, máximo **10.615 ms**; la muestra máxima coincidió con GC Gen2 **8.038 ms**. Su paso diagnóstico es no bloqueante; el máximo de 10 ms sigue sin demostrarse y no se debilitó el test.
 
 **Estado:** F7-G.1 parcialmente implementada y probada; **no aceptada**. Pendiente: migración desde esquemas previos con datos reales de SQLite y PostgreSQL; retroceso/salto del reloj DB; reinicio con backlog y preservación de fase; revisión independiente de transacciones/leases; prueba multi-proceso/multi-host; y el fencing global en T2 durante cálculo del motor, que pertenece a la integración G.2. El scheduler permanece desactivado y G.2 no está autorizado por el estado técnico actual hasta cerrar G.1.
+
+
+
+### Precisión adicional de evidencia F7-G.1 — 2026-11-29
+
+La inspección directa de los tests de HEAD confirma cobertura que debe contarse como probada:
+- Migración legacy focalizada SQLite: `test_legacy_sqlite_world_rows_survive_clock_and_additive_migration`.
+- Migración legacy focalizada PostgreSQL 16: `test_postgresql_legacy_world_rows_survive_additive_migration`.
+- Retroceso y salto de hora DB simulados en SQLite: `test_backward_then_forward_database_clock_preserves_and_drains_boundaries`.
+
+Estas pruebas preservan una fila de mundo legacy y comprueban las columnas nuevas/singleton; no sustituyen una migración de copia completa de producción ni todas las variantes históricas. El test de reloj simula el proveedor de hora y no es una prueba física ni una matriz PostgreSQL. Pendiente: reinicio con backlog/fase, ampliar matrices históricas y de reloj en PostgreSQL, revisión independiente de transacciones/leases, ensayo multi-host y fencing global T2 (G.2). G.1 continúa no aceptada.
