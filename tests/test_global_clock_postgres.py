@@ -624,7 +624,7 @@ def test_postgresql_deferred_constraint_failure_at_commit_rolls_back_tick_batch(
         session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
         session.commit()
 
-    lease = service.acquire_lease(f"pg-commit-failure-{uuid4()}", lease_seconds=60)
+    lease = service.acquire_lease(str(uuid4()), lease_seconds=60)
     assert lease is not None
 
     try:
