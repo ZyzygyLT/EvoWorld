@@ -47,7 +47,7 @@ def test_postgresql_real_process_crash_and_restart_preserve_committed_backlog():
             clock = session.get(SimulationClock, 1)
             assert clock is not None
             clock.epoch_at_us = 0
-            clock.interval_seconds = 1
+            clock.interval_seconds = 60
             # Exactly one boundary is due for the crashing worker. The next
             # boundary is advanced into the overdue window after the crash,
             # modelling downtime without relying on CI execution speed.
