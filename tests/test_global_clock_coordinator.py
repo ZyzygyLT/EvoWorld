@@ -301,7 +301,6 @@ def test_coordinator_recovers_from_ambiguous_committed_tick_ack():
                 renew_interval_seconds=0.5,
                 follower_poll_seconds=0.005,
                 idle_poll_seconds=0.005,
-                idle_poll_seconds=0.005,
                 batch_size=1,
             ),
         )
