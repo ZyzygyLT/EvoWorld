@@ -123,6 +123,8 @@ def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game)
             page.locator("canvas").first.wait_for()
             assert len(websocket_urls) == 1
 
+            # The first-world tutorial intentionally blocks the map until acknowledged.
+            page.get_by_role("button", name="OK").click()
             page.get_by_role("button", name="‹ worlds").click()
             page.get_by_role("button", name="🌍 generate & observe").wait_for()
             page.wait_for_timeout(1_500)
