@@ -109,7 +109,7 @@ def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game)
                 + json.dumps(token)
                 + "); localStorage.setItem('worldsim_lang', 'en');"
             )
-            page.on("websocket", lambda socket: websocket_urls.append(socket.url))
+            page.on("websocket", lambda socket: websocket_urls.append(socket.url) if "/api/ws/" in socket.url else None)
 
             page.goto(WEB_URL, wait_until="networkidle")
             page.get_by_role("button", name="my worlds").wait_for()
