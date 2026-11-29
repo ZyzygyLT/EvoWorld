@@ -430,3 +430,56 @@ def test_tick_batch_commit_failure_rolls_back_rows_and_cursor(
         assert clock.last_issued_sequence == 0
         assert clock.next_tick_at_us == 1_000_000
         assert session.scalars(select(SimulationClockTick)).all() == []
+
+
+def test_legacy_sqlite_world_rows_survive_clock_and_additive_migration(tmp_path):
+    """A pre-F7 schema keeps its worlds while additive columns are introduced."""
+    legacy_engine = create_engine(f"sqlite:///{tmp_path / 'legacy-worlds.db'}")
+    try:
+        with legacy_engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TABLE users ("
+                "id INTEGER PRIMARY KEY, username VARCHAR UNIQUE, "
+                "pw_hash VARCHAR, created_at VARCHAR)"
+            )
+            connection.exec_driver_sql(
+                "CREATE TABLE worlds ("
+                "id INTEGER PRIMARY KEY, seed INTEGER, width INTEGER, height INTEGER, "
+                "months_simulated INTEGER, land_pct FLOAT, state_json TEXT, "
+                "created_at VARCHAR, name VARCHAR, mode VARCHAR, "
+                "season_years INTEGER, season_over INTEGER, enabled_races_json VARCHAR)"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO users (id, username, pw_hash, created_at) "
+                "VALUES (7, 'legacy-owner', 'hash', '2024-01-01')"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO worlds (id, seed, width, height, months_simulated, "
+                "land_pct, state_json, created_at, name, mode, season_years, "
+                "season_over, enabled_races_json) VALUES "
+                "(41, 123, 40, 30, 900, 0.42, '{}', '2024-01-02', "
+                "'Surviving world', 'single', 300, 0, '')"
+            )
+
+        db.ensure_schema(legacy_engine)
+        with legacy_engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT id, seed, name, status, visibility, deleted_at, "
+                    "next_operation_sequence, owner_user_id "
+                    "FROM worlds WHERE id = 41"
+                )
+            ).mappings().one()
+            assert row["id"] == 41
+            assert row["seed"] == 123
+            assert row["name"] == "Surviving world"
+            assert row["status"] == "legacy"
+            assert row["visibility"] == "public"
+            assert row["deleted_at"] is None
+            assert row["next_operation_sequence"] == 1
+            assert row["owner_user_id"] is None
+            assert connection.scalar(
+                text("SELECT COUNT(*) FROM simulation_clock")
+            ) == 1
+    finally:
+        legacy_engine.dispose()
