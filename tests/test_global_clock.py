@@ -483,3 +483,74 @@ def test_legacy_sqlite_world_rows_survive_clock_and_additive_migration(tmp_path)
             ) == 1
     finally:
         legacy_engine.dispose()
+
+
+
+def test_backward_then_forward_database_clock_preserves_and_drains_boundaries(
+    clock_env, monkeypatch
+):
+    _engine, sessions, service = clock_env
+    fake_database_time(monkeypatch, service, 5_000_000)
+    set_clock(
+        sessions,
+        epoch_at_us=0,
+        interval_seconds=10,
+        next_tick_at_us=10_000_000,
+        next_tick_interval_seconds=10,
+        last_issued_sequence=0,
+    )
+    lease = service.acquire_lease("clock-jump-leader", lease_seconds=100)
+    assert lease is not None
+
+    # A backward wall-clock jump cannot rewind the durable schedule or issue
+    # a future boundary.
+    fake_database_time(monkeypatch, service, 4_000_000)
+    assert service.issue_due_ticks("clock-jump-leader", lease.fencing_token) == []
+    assert service.snapshot().next_tick_at_us == 10_000_000
+    assert service.snapshot().last_issued_sequence == 0
+
+    # A later forward jump drains every elapsed boundary in order.
+    fake_database_time(monkeypatch, service, 35_000_000)
+    issued = service.issue_due_ticks("clock-jump-leader", lease.fencing_token)
+    assert [tick.sequence for tick in issued] == [1, 2, 3]
+    assert [tick.scheduled_at_us for tick in issued] == [
+        10_000_000, 20_000_000, 30_000_000
+    ]
+    assert service.snapshot().next_tick_at_us == 40_000_000
+
+
+def test_cadence_change_commit_failure_rolls_back_clock_and_audit(
+    clock_env, monkeypatch
+):
+    from sqlalchemy.orm import Session
+
+    _engine, sessions, service = clock_env
+    now = 70_000_000_000
+    fake_database_time(monkeypatch, service, now)
+    admin_id = add_admin(sessions)
+    set_clock(
+        sessions,
+        interval_seconds=60,
+        next_tick_at_us=now + 20_000_000,
+        next_tick_interval_seconds=60,
+        last_issued_sequence=5,
+    )
+
+    def fail_commit(_session):
+        raise RuntimeError("injected cadence commit failure")
+
+    monkeypatch.setattr(Session, "commit", fail_commit)
+    with pytest.raises(RuntimeError, match="injected cadence commit failure"):
+        service.change_interval(
+            admin_user_id=admin_id,
+            new_interval_seconds=30,
+            reason="rollback verification",
+        )
+
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        assert clock.interval_seconds == 60
+        assert clock.next_tick_at_us == now + 20_000_000
+        assert clock.next_tick_interval_seconds == 60
+        assert session.scalars(select(SimulationClockChange)).all() == []
