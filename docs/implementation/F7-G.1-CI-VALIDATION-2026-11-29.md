@@ -1,31 +1,29 @@
 # F7-G.1 — Validación CI (2026-11-29)
 
-## Ejecución más reciente: HEAD actual
+## Ejecución del HEAD `a02d9623eaf4efb2049947dbb4377868f1b864d7`
 
-Commit exacto validado: `49550293360f5c3033e970644585315af9716239`.
+GitHub Actions: [Run 46214482965](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46214482965), job `141195396364`, conclusión **success**.
 
-GitHub Actions: [Run 46213983248](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46213983248).
+- Suite funcional: **946 passed, 23 skipped, 1 deselected, 1 warning** (120.01 s).
+- Integración PostgreSQL 16: **9 passed** (1.54 s).
+- DEC19: **1 failed**, permitido por `continue-on-error: true`. Mediana **2.462 ms**, P95 **2.635 ms**, máximo **11.423 ms** frente al umbral de 10 ms. La muestra máxima coincidió con GC Gen2 de **8.435 ms**. No se declara satisfecho el máximo.
 
-Job `test`: **success**. Checkout, instalación, suite funcional, integración PostgreSQL y ejecución diagnóstica finalizaron; el paso DEC19 tiene `continue-on-error: true`.
+## Prueba nueva de coordinación entre procesos
 
-Resultados extraídos de los logs del job:
+`test_postgresql_independent_processes_contend_for_one_durable_lease` ejecuta cuatro procesos del sistema operativo mediante el contexto multiprocessing `spawn`. Cada proceso crea su propio engine SQLAlchemy, session factory y GlobalClockService, y compite mediante una barrera por el singleton PostgreSQL.
 
-- Suite funcional: **946 passed, 22 skipped, 1 deselected, 1 warning** (110.38 s).
-- Integración PostgreSQL 16: **8 passed** (0.72 s). Incluye la nueva prueba de liberación de lease expirada coincidente y protección frente a liberación obsoleta tras takeover.
-- DEC19: **1 failed**, permitido por el workflow no bloqueante. Mediana **2.229 ms**, P95 **2.301 ms**, máximo **11.918 ms** frente al umbral histórico de 10 ms. La muestra máxima coincidió con una colección Gen2 de **10.045 ms**. Esto explica la muestra observada, pero no demuestra que todos los máximos se deban a GC ni satisface el umbral de máximo.
+Resultado: pasó en CI. Los cuatro procesos finalizaron correctamente, no reportaron errores, exactamente uno adquirió la lease y el fencing token persistido fue 1, coincidente con el owner ganador. Esto acredita contención entre procesos independientes sobre el mismo servidor PostgreSQL en CI; no equivale a una prueba multi-host ni a una caída/reinicio abrupto del proceso líder.
 
-La CI funcional y PostgreSQL valida el HEAD exacto. El resultado global success no debe interpretarse como que DEC19 cumplió su límite de máximo: ese diagnóstico sigue fallando y no se altera en este trabajo.
+## Evidencia histórica
 
-## Evidencia anterior (histórica)
-
-El run [46212583715](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46212583715), sobre el commit `a24c8f1f7e18507f03770bfe3614d8801e7a9e8f`, obtuvo 945 passed, 21 skipped, 1 deselected; PostgreSQL 7 passed; DEC19 máximo 12.697 ms. Se conserva como evidencia histórica y no sustituye el run del HEAD actual.
+El run [46213983248](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46213983248), sobre HEAD anterior `49550293360f5c3033e970644585315af9716239`, obtuvo 946 passed, 22 skipped, 1 deselected; PostgreSQL 8 passed; DEC19 máximo 11.918 ms. Se conserva como evidencia anterior, no como validación de la prueba multiproceso nueva.
 
 ## Alcance y límites
 
-Las pruebas PostgreSQL se ejecutaron contra un servicio PostgreSQL 16 efímero de CI. La prueba denominada `test_postgresql_service_restart_reacquires_and_drains_durable_backlog` reconstruye el objeto de servicio sobre la misma base de datos; no equivale a un reinicio real de proceso. La cobertura de migración legacy valida esquemas focalizados con datos, no una copia completa de producción ni todas las variantes históricas.
+Las pruebas PostgreSQL se ejecutaron contra un servicio PostgreSQL 16 efímero de CI. La prueba denominada `test_postgresql_service_restart_reacquires_and_drains_durable_backlog` reconstruye un nuevo objeto de servicio sobre la misma DB; no reinicia un proceso real. La cobertura de migración legacy usa esquemas focalizados con datos, no una copia completa de producción ni todas las variantes históricas.
 
-La concurrencia de sesiones no demuestra por sí sola comportamiento entre procesos independientes o hosts. La prueba de fencing del reloj global dentro de T2 mientras el motor calcula pertenece a G.2.
+La prueba multiproceso cubre adquisición concurrente y fencing inicial en procesos separados. No demuestra tolerancia a caída abrupta en cada punto transaccional, particiones de red, procesos en hosts diferentes ni fencing global dentro de T2 durante el cálculo; esta última integración corresponde a G.2.
 
 ## Estado
 
-La CI exacta del HEAD actual está verde para la suite funcional y PostgreSQL. **G.1 continúa sin aceptación formal** hasta completar la revisión independiente y las pruebas/decisiones operativas pendientes documentadas en `F7-G.1-COVERAGE-REVIEW-2026-11-29.md`. No activar scheduler ni iniciar G.2 antes de esa aceptación. PR #5 permanece abierto, en borrador y sin fusionar.
+La suite funcional y PostgreSQL del HEAD indicado están verdes. DEC19 continúa sin demostrar su máximo de 10 ms y permanece intacta. **G.1 sigue pendiente de aceptación formal** hasta terminar la revisión independiente de transacciones/locks/aislamiento y cerrar los escenarios operativos restantes. No activar scheduler ni iniciar G.2 antes de esa aceptación. PR #5 permanece abierto, en borrador y sin fusionar.
