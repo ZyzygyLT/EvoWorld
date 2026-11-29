@@ -63,3 +63,21 @@ La revisión estática no sustituye una auditoría independiente de aislamiento/
 7. La validación del fencing global dentro de T2 mientras el motor calcula corresponde a G.2; no se declara cubierta por G.1.
 
 DEC19 sigue intacta y su máximo de 10 ms no está demostrado. La CI funcional y PostgreSQL está verde para el HEAD indicado, pero **G.1 no se acepta todavía**. No activar scheduler ni iniciar G.2 antes de cerrar las brechas de G.1.
+
+
+## CI posterior y cobertura confirmada — HEAD `4b0e01252dd51c3e9fddc46a769afd8f9f43ca0e`
+
+Runs [46280101144](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280101144) y [46280096047](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280096047) finalizaron **success**:
+- Suite funcional: **947 passed, 26 skipped, 1 deselected, 1 warning**.
+- PostgreSQL 16: **12 passed**, incluidos ambos archivos de integración.
+- La prueba de caída abrupta posterior a un commit quedó validada en CI: worker OS independiente termina con `os._exit(0)`; proceso superviviente observa el tick durable y emite el siguiente con fencing token 2.
+- La prueba de fallo diferido de COMMIT quedó validada: trigger constraint `DEFERRABLE INITIALLY DEFERRED` falla durante COMMIT y el batch/cursor se revierten.
+- Triggers append-only de ticks e historial también pasan en PostgreSQL.
+
+DEC19: mediana **2.226 ms**, P95 **2.273 ms**, máximo **13.014 ms**, con GC Gen2 de **10.996 ms** en la muestra máxima. Diagnóstico no bloqueante; no se modifica DEC19.
+
+## Brechas que siguen abiertas
+
+La CI nueva cierra las brechas de ejecución de los triggers y de la prueba de caída abrupta señaladas en las secciones anteriores. También acredita rollback ante una excepción diferida real al COMMIT. No acredita todavía: caída por pérdida de conexión durante COMMIT y resultado incierto para el cliente; fallos inyectados en todos los puntos de adquisición/renovación/liberación; reinicio integral del coordinador y supervisión como proceso nuevo; multi-host/partición de red; matriz completa de saltos y retrocesos de reloj y migraciones históricas; backups/restauración y observabilidad operacional; auditoría externa del aislamiento/driver. El fencing global dentro de T2 sigue reservado a G.2.
+
+Por tanto, G.1 sigue **no aceptada**; scheduler desactivado y G.2 no iniciado.
