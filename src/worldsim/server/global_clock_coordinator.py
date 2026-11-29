@@ -104,13 +104,12 @@ class GlobalClockCoordinator:
             try:
                 return await asyncio.shield(task)
             except asyncio.CancelledError:
-                # asyncio.to_thread cannot stop the underlying thread. Retain
-                # and await it before allowing lifecycle cleanup to continue.
-                try:
-                    await asyncio.shield(task)
-                except Exception:
-                    logger.exception("global clock DB call failed during cancellation")
-                raise
+                # asyncio.to_thread cannot stop the underlying thread. Convert
+                # task cancellation into an orderly stop request, retain the
+                # DB task, and return its result so the caller can record a
+                # lease acquired during the race and release it in finally.
+                self._stop_event.set()
+                return await asyncio.shield(task)
         finally:
             if self._inflight is task:
                 self._inflight = None
@@ -151,6 +150,11 @@ class GlobalClockCoordinator:
                             self.owner,
                             lease.fencing_token,
                         )
+                        # Cancellation may have arrived while acquire_lease
+                        # was running in its worker thread. Keep the returned
+                        # lease so finally can release this exact owner/token.
+                        if self._stop_event.is_set():
+                            break
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
@@ -174,6 +178,11 @@ class GlobalClockCoordinator:
                         )
                         self._lease = renewed
                         renew_at = loop.time() + self.config.renew_interval_seconds
+
+                    # Do not start a new issuance after a stop/cancellation
+                    # request; the in-flight renewal has already completed.
+                    if self._stop_event.is_set():
+                        break
 
                     issued = await self._db_call(
                         self.service.issue_due_ticks,
