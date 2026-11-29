@@ -5,7 +5,7 @@
 
 ## Alcance comprobado
 
-G.1 implementa almacenamiento durable del reloj, emisión transaccional de ticks, cambio auditable de cadencia y lease con fencing. Las pruebas de CI cubren SQLite y PostgreSQL 16, concurrencia entre sesiones y procesos independientes, rollback de emisión, vencimiento/renovación y recuperación del backlog mediante un servicio nuevo.
+G.1 implementa almacenamiento durable del reloj, emisión transaccional de ticks, cambio auditable de cadencia y lease con fencing. Los registros de ticks y cambios administrativos son append-only y la migración instala triggers de base de datos que rechazan UPDATE/DELETE tanto en SQLite como en PostgreSQL. La limpieza de fixtures PostgreSQL usa TRUNCATE, operación administrativa fuera de las mutaciones ordinarias del servicio.
 
 `test_postgresql_real_process_crash_and_restart_preserve_committed_backlog` inicia un worker OS independiente, que adquiere una lease y confirma un tick; inmediatamente después ejecuta `os._exit(0)`, evitando limpieza y apagado graceful. El proceso de pruebas verifica que el tick confirmado persiste, simula el vencimiento de la lease por downtime, crea un servicio nuevo y comprueba que el siguiente propietario obtiene fencing token 2 y emite la frontera pendiente. El resultado del worker se entrega por `Pipe` síncrono para no depender del feeder thread de `multiprocessing.Queue`.
 
