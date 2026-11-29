@@ -607,7 +607,8 @@ def test_postgresql_deferred_constraint_failure_at_commit_rolls_back_tick_batch(
     _engine, sessions, service = postgres_clock_env
     trigger_name = f"f7g1_fail_commit_{uuid4().hex}"
     function_name = f"f7g1_fail_commit_fn_{uuid4().hex}"
-    now_us = int(service._database_now_us(sessions()))
+    with sessions() as session:
+        now_us = service._database_now_us(session)
 
     with sessions() as session:
         clock = session.get(SimulationClock, 1)
