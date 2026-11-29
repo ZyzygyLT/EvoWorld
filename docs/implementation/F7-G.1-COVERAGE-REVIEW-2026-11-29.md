@@ -56,10 +56,10 @@ La revisión estática no sustituye una auditoría independiente de aislamiento/
 
 1. Auditoría externa/independiente de transacciones, aislamiento, bloqueos y semántica de commit/rollback para SQLite y PostgreSQL; la revisión estática actual no sustituye ese control.
 2. Validar en CI los triggers append-only y sus pruebas SQLite/PostgreSQL; inspeccionar compatibilidad con migraciones y restauración.
-2. Ejecutar CI con el archivo de caída abrupta incluido (workflow corregido, pendiente de run), luego ensayos de caída antes/durante COMMIT y en otros puntos de adquisición/emisión/liberación; reinicio integral del coordinador como proceso nuevo con su ciclo de startup/supervisión.
-3. Prueba de operación multi-host PostgreSQL, incluyendo pérdida de conectividad y recuperación; la prueba actual solo demuestra cuatro procesos en un mismo runner CI.
-4. Matriz completa de saltos/retrocesos de hora y variantes de migración legacy en ambos dialectos.
-5. Documentación operacional: topología soportada, backups, recuperación, métricas, duración/renovación de lease y límites de SQLite/PostgreSQL.
-6. La validación del fencing global dentro de T2 mientras el motor calcula corresponde a G.2; no se declara cubierta por G.1.
+3. Ejecutar CI con el archivo de caída abrupta incluido (workflow corregido, pendiente de run), luego ensayos de caída antes/durante COMMIT y en otros puntos de adquisición/emisión/liberación; reinicio integral del coordinador como proceso nuevo con su ciclo de startup/supervisión.
+4. Prueba de operación multi-host PostgreSQL, incluyendo pérdida de conectividad y recuperación; la prueba actual solo demuestra cuatro procesos en un mismo runner CI.
+5. Matriz completa de saltos/retrocesos de hora y variantes de migración legacy en ambos dialectos.
+6. Documentación operacional: topología soportada, backups, recuperación, métricas, duración/renovación de lease y límites de SQLite/PostgreSQL.
+7. La validación del fencing global dentro de T2 mientras el motor calcula corresponde a G.2; no se declara cubierta por G.1.
 
 DEC19 sigue intacta y su máximo de 10 ms no está demostrado. La CI funcional y PostgreSQL está verde para el HEAD indicado, pero **G.1 no se acepta todavía**. No activar scheduler ni iniciar G.2 antes de cerrar las brechas de G.1.
