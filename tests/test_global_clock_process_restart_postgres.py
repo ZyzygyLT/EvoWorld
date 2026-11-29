@@ -4,6 +4,12 @@ from __future__ import annotations
 import multiprocessing
 import os
 import subprocess
+import select
+import socket
+import socketserver
+import threading
+
+from sqlalchemy.engine import make_url
 import sys
 import time
 
@@ -496,4 +502,227 @@ def test_postgresql_two_real_coordinators_elect_one_leader():
             if process is not None and process.poll() is None:
                 process.kill()
                 process.wait(timeout=10)
+        engine.dispose()
+
+
+
+class _PostgresTcpPartitionProxy:
+    """A controllable TCP path to PostgreSQL for one isolated daemon."""
+
+    def __init__(self, target_host: str, target_port: int):
+        self._blocked = threading.Event()
+        self._lock = threading.Lock()
+        self._connections: set[socket.socket] = set()
+        proxy = self
+
+        class Handler(socketserver.BaseRequestHandler):
+            def handle(self):
+                client = self.request
+                if proxy._blocked.is_set():
+                    return
+                try:
+                    upstream = socket.create_connection(
+                        (target_host, target_port), timeout=5
+                    )
+                except OSError:
+                    return
+                with proxy._lock:
+                    proxy._connections.update((client, upstream))
+                try:
+                    client.setblocking(True)
+                    upstream.setblocking(True)
+                    while not proxy._blocked.is_set():
+                        readable, _, _ = select.select(
+                            (client, upstream), (), (), 0.1
+                        )
+                        for source in readable:
+                            payload = source.recv(65536)
+                            if not payload:
+                                return
+                            destination = upstream if source is client else client
+                            destination.sendall(payload)
+                except (OSError, ValueError):
+                    return
+                finally:
+                    with proxy._lock:
+                        proxy._connections.discard(client)
+                        proxy._connections.discard(upstream)
+                    for connection in (client, upstream):
+                        try:
+                            connection.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
+                        connection.close()
+
+        class Server(socketserver.ThreadingTCPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        self._server = Server(("127.0.0.1", 0), Handler)
+        self.port = int(self._server.server_address[1])
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            name="postgres-partition-proxy",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def partition(self) -> None:
+        self._blocked.set()
+        with self._lock:
+            connections = tuple(self._connections)
+        for connection in connections:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                connection.close()
+            except OSError:
+                pass
+
+    def heal(self) -> None:
+        self._blocked.clear()
+
+    def close(self) -> None:
+        self.partition()
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+
+
+def test_postgresql_real_network_partition_fences_old_coordinator():
+    """A partitioned leader loses its lease; a successor fences it after healing."""
+    url = os.environ.get("WORLDSIM_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("WORLDSIM_TEST_POSTGRES_URL is not configured")
+
+    database_url = make_url(url)
+    engine = create_engine(url, pool_pre_ping=True)
+    proxy = None
+    first = second = None
+    try:
+        db.ensure_schema(engine)
+        sessions = sessionmaker(bind=engine)
+        with sessions() as session:
+            now_us = int(session.scalar(text(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+            )))
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            clock.epoch_at_us = 0
+            clock.interval_seconds = 60
+            clock.next_tick_at_us = now_us - 1_000_000
+            clock.next_tick_interval_seconds = 60
+            clock.last_issued_sequence = 0
+            clock.lease_owner = None
+            clock.lease_until_us = None
+            clock.fencing_token = 0
+            session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
+            session.commit()
+
+        proxy = _PostgresTcpPartitionProxy(
+            database_url.host or "127.0.0.1",
+            database_url.port or 5432,
+        )
+        isolated_url = database_url.set(
+            host="127.0.0.1", port=proxy.port
+        ).render_as_string(hide_password=False)
+
+        child_env = os.environ.copy()
+        child_env["WORLDSIM_CLOCK_LEASE_SECONDS"] = "2"
+        child_env["WORLDSIM_CLOCK_RENEW_SECONDS"] = "0.3"
+        child_env["WORLDSIM_CLOCK_FOLLOWER_POLL_SECONDS"] = "0.05"
+        child_env["WORLDSIM_CLOCK_IDLE_POLL_SECONDS"] = "0.05"
+        child_env["WORLDSIM_CLOCK_BATCH_SIZE"] = "1"
+
+        isolated_env = child_env.copy()
+        isolated_env["WORLDSIM_DB"] = isolated_url
+        first = subprocess.Popen(
+            [sys.executable, "-m", "worldsim.server.global_clock_coordinator"],
+            env=isolated_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        assert _wait_for_tick_sequence(sessions, 1), (
+            "isolated coordinator did not issue its first durable tick"
+        )
+        with sessions() as session:
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            first_owner = clock.lease_owner
+            first_token = clock.fencing_token
+            assert first_owner
+            assert first_token == 1
+
+        # Cut the actual TCP path used by the first daemon. Its process remains
+        # alive, but all established DB sockets are severed and new ones denied.
+        proxy.partition()
+
+        # Let a real scheduled boundary become due while the first daemon is
+        # unable to renew or issue. This is a controlled clock-row fixture,
+        # not a simulated network error.
+        with sessions() as session:
+            now_us = int(session.scalar(text(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+            )))
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            assert clock.lease_owner == first_owner
+            assert clock.fencing_token == first_token
+            clock.next_tick_at_us = now_us - 1
+            session.commit()
+
+        direct_env = child_env.copy()
+        direct_env["WORLDSIM_DB"] = url
+        second = subprocess.Popen(
+            [sys.executable, "-m", "worldsim.server.global_clock_coordinator"],
+            env=direct_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        assert _wait_for_tick_sequence(sessions, 2, timeout=15), (
+            "successor did not take over and issue the due tick after lease expiry"
+        )
+        with sessions() as session:
+            clock = session.get(SimulationClock, 1)
+            rows = session.scalars(
+                select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+            ).all()
+            assert clock is not None
+            assert [row.sequence for row in rows] == [1, 2]
+            assert clock.last_issued_sequence == 2
+            assert clock.fencing_token == first_token + 1
+            successor_owner = clock.lease_owner
+            assert successor_owner
+            assert successor_owner != first_owner
+
+        # Heal the path while the old process is still alive. Its old authority
+        # must not be usable, even if it reconnects and retries an old write.
+        proxy.heal()
+        stale_service = GlobalClockService(sessions)
+        from worldsim.server.global_clock import GlobalClockLeaseLost
+
+        with pytest.raises(GlobalClockLeaseLost):
+            stale_service.issue_due_ticks(
+                first_owner, first_token, batch_size=1
+            )
+
+        with sessions() as session:
+            clock = session.get(SimulationClock, 1)
+            rows = session.scalars(
+                select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+            ).all()
+            assert clock is not None
+            assert clock.lease_owner == successor_owner
+            assert clock.fencing_token == first_token + 1
+            assert [row.sequence for row in rows] == [1, 2]
+        assert first.poll() is None, "partitioned coordinator exited instead of surviving"
+    finally:
+        for process in (first, second):
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+        if proxy is not None:
+            proxy.close()
         engine.dispose()
