@@ -55,7 +55,7 @@ La revisión estática no sustituye una auditoría independiente de aislamiento/
 ## Brechas restantes antes de aceptar G.1
 
 1. Auditoría externa/independiente de transacciones, aislamiento, bloqueos y semántica de commit/rollback para SQLite y PostgreSQL; la revisión estática actual no sustituye ese control.
-2. Resolver el gap de inmutabilidad: decidir e implementar protección de UPDATE/DELETE para ticks e historial de cambios en ambos dialectos, o ajustar explícitamente el contrato a inmutabilidad por servicio.
+2. Validar en CI los triggers append-only y sus pruebas SQLite/PostgreSQL; inspeccionar compatibilidad con migraciones y restauración.
 2. Ejecutar CI con el archivo de caída abrupta incluido (workflow corregido, pendiente de run), luego ensayos de caída antes/durante COMMIT y en otros puntos de adquisición/emisión/liberación; reinicio integral del coordinador como proceso nuevo con su ciclo de startup/supervisión.
 3. Prueba de operación multi-host PostgreSQL, incluyendo pérdida de conectividad y recuperación; la prueba actual solo demuestra cuatro procesos en un mismo runner CI.
 4. Matriz completa de saltos/retrocesos de hora y variantes de migración legacy en ambos dialectos.
