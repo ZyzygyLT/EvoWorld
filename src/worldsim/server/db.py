@@ -10,7 +10,7 @@ import logging
 import os
 from pathlib import Path
 
-from sqlalchemy import (CheckConstraint, Column, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, event, inspect, text)
+from sqlalchemy import (BigInteger, CheckConstraint, Column, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, event, inspect, text)
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
@@ -319,6 +319,84 @@ class WorldCheckpoint(Base):
     checkpoint_version = Column(Integer, nullable=False, default=2, server_default="2")
 
 
+class SimulationClock(Base):
+    """Durable singleton authority for global simulation time (F7-G.1)."""
+
+    __tablename__ = "simulation_clock"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_simulation_clock_singleton"),
+        CheckConstraint("interval_seconds > 0", name="ck_simulation_clock_interval"),
+        CheckConstraint(
+            "next_tick_interval_seconds > 0",
+            name="ck_simulation_clock_next_interval",
+        ),
+        CheckConstraint(
+            "last_issued_sequence >= 0",
+            name="ck_simulation_clock_sequence",
+        ),
+        CheckConstraint("fencing_token >= 0", name="ck_simulation_clock_fence"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    epoch_at_us = Column(BigInteger, nullable=False)
+    interval_seconds = Column(Integer, nullable=False)
+    next_tick_at_us = Column(BigInteger, nullable=False)
+    next_tick_interval_seconds = Column(Integer, nullable=False)
+    last_issued_sequence = Column(BigInteger, nullable=False, default=0, server_default="0")
+    lease_owner = Column(String(36), nullable=True)
+    lease_until_us = Column(BigInteger, nullable=True)
+    fencing_token = Column(BigInteger, nullable=False, default=0, server_default="0")
+    updated_at_us = Column(BigInteger, nullable=False)
+
+
+class SimulationClockTick(Base):
+    """Immutable record of one issued global boundary."""
+
+    __tablename__ = "simulation_clock_ticks"
+    __table_args__ = (
+        UniqueConstraint("scheduled_at_us", name="uq_simulation_clock_tick_boundary"),
+        CheckConstraint("sequence > 0", name="ck_simulation_clock_tick_sequence"),
+        CheckConstraint(
+            "schedule_interval_seconds > 0",
+            name="ck_simulation_clock_tick_interval",
+        ),
+    )
+
+    sequence = Column(BigInteger, primary_key=True)
+    scheduled_at_us = Column(BigInteger, nullable=False)
+    issued_at_us = Column(BigInteger, nullable=False)
+    schedule_interval_seconds = Column(Integer, nullable=False)
+
+
+class SimulationClockChange(Base):
+    """Append-only audit record for an administrative cadence change."""
+
+    __tablename__ = "simulation_clock_changes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["admin_user_id"], ["users.id"],
+            name="fk_simulation_clock_change_admin",
+        ),
+        CheckConstraint(
+            "old_interval_seconds > 0 AND new_interval_seconds > 0",
+            name="ck_simulation_clock_change_intervals",
+        ),
+        CheckConstraint(
+            "effective_after_sequence >= 0",
+            name="ck_simulation_clock_change_sequence",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    admin_user_id = Column(Integer, nullable=False)
+    requested_at_us = Column(BigInteger, nullable=False)
+    old_interval_seconds = Column(Integer, nullable=False)
+    new_interval_seconds = Column(Integer, nullable=False)
+    effective_after_sequence = Column(BigInteger, nullable=False)
+    effective_at_us = Column(BigInteger, nullable=False)
+    reason = Column(Text, nullable=False)
+
+
 class WorldHighlight(Base):
     """Auditable grant/revocation history for a world's featured status."""
 
@@ -609,6 +687,29 @@ def ensure_schema(target_engine=None) -> None:
         _replace_empty_legacy_f7c_tables(conn)
         _replace_empty_legacy_f7d_tables(conn)
         Base.metadata.create_all(conn)
+
+        # F7-G.1: initialize the global clock exactly once. Existing clock
+        # state is never reset by a later startup or schema migration.
+        if dialect == "sqlite":
+            clock_now_us = conn.scalar(text(
+                "SELECT CAST(strftime('%s', 'now') AS BIGINT) * 1000000 + "
+                "CAST(substr(strftime('%f', 'now'), 4, 3) AS BIGINT) * 1000"
+            ))
+        else:
+            clock_now_us = conn.scalar(text(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+            ))
+        conn.execute(text(
+            "INSERT INTO simulation_clock ("
+            "id, epoch_at_us, interval_seconds, next_tick_at_us, "
+            "next_tick_interval_seconds, last_issued_sequence, lease_owner, "
+            "lease_until_us, fencing_token, updated_at_us"
+            ") VALUES (1, :now_us, 60, :first_tick_us, 60, 0, NULL, NULL, 0, :now_us) "
+            "ON CONFLICT (id) DO NOTHING"
+        ), {
+            "now_us": int(clock_now_us),
+            "first_tick_us": int(clock_now_us) + 60_000_000,
+        })
 
         user_columns = {
             c["name"]: c for c in inspect(conn).get_columns("users")
