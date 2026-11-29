@@ -354,3 +354,79 @@ def test_stale_or_invalid_fencing_tokens_cannot_mutate_clock(clock_env, monkeypa
         service.issue_due_ticks("stale", lease.fencing_token)
     assert service.release_lease("current", lease.fencing_token) is True
     assert service.snapshot().lease_owner is None
+
+
+
+def test_backlog_larger_than_batch_is_drained_contiguously(clock_env, monkeypatch):
+    _engine, sessions, service = clock_env
+    now = 501_000_000
+    fake_database_time(monkeypatch, service, now)
+    set_clock(
+        sessions,
+        epoch_at_us=0,
+        interval_seconds=1,
+        next_tick_at_us=1_000_000,
+        next_tick_interval_seconds=1,
+        last_issued_sequence=0,
+    )
+    lease = service.acquire_lease("backlog-leader", lease_seconds=1000)
+    assert lease is not None
+
+    first = service.issue_due_ticks(
+        "backlog-leader", lease.fencing_token, batch_size=500
+    )
+    assert len(first) == 500
+    middle = service.snapshot()
+    assert middle.last_issued_sequence == 500
+    assert middle.next_tick_at_us == 501_000_000
+
+    second = service.issue_due_ticks(
+        "backlog-leader", lease.fencing_token, batch_size=500
+    )
+    assert [tick.sequence for tick in first + second] == list(range(1, 502))
+    assert [tick.scheduled_at_us for tick in first + second] == [
+        n * 1_000_000 for n in range(1, 502)
+    ]
+    assert len(second) == 1
+    assert service.snapshot().last_issued_sequence == 501
+
+    with sessions() as session:
+        rows = session.scalars(
+            select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+        ).all()
+        assert len(rows) == 501
+        assert [row.sequence for row in rows] == list(range(1, 502))
+
+
+def test_tick_batch_commit_failure_rolls_back_rows_and_cursor(
+    clock_env, monkeypatch
+):
+    from sqlalchemy.orm import Session
+
+    _engine, sessions, service = clock_env
+    now = 600_000_000
+    fake_database_time(monkeypatch, service, now)
+    set_clock(
+        sessions,
+        epoch_at_us=0,
+        interval_seconds=1,
+        next_tick_at_us=1_000_000,
+        next_tick_interval_seconds=1,
+        last_issued_sequence=0,
+    )
+    lease = service.acquire_lease("rollback-leader", lease_seconds=1000)
+    assert lease is not None
+
+    def fail_commit(_session):
+        raise RuntimeError("injected commit failure")
+
+    monkeypatch.setattr(Session, "commit", fail_commit)
+    with pytest.raises(RuntimeError, match="injected commit failure"):
+        service.issue_due_ticks("rollback-leader", lease.fencing_token)
+
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        assert clock.last_issued_sequence == 0
+        assert clock.next_tick_at_us == 1_000_000
+        assert session.scalars(select(SimulationClockTick)).all() == []
