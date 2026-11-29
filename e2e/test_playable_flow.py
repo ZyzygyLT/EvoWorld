@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+
+import pytest
+from playwright.sync_api import Page, sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+API_URL = "http://127.0.0.1:8420"
+WEB_URL = "http://127.0.0.1:5173"
+
+
+def _wait_for_http(url: str, process: subprocess.Popen, timeout: float = 40.0) -> None:
+    deadline = time.monotonic() + timeout
+    last_error: Exception | None = None
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f"process exited before {url} became ready (code={process.returncode})")
+        try:
+            with urlopen(url, timeout=2) as response:
+                if response.status < 500:
+                    return
+        except (OSError, URLError) as exc:
+            last_error = exc
+        time.sleep(0.25)
+    raise TimeoutError(f"{url} did not become ready: {last_error!r}")
+
+
+@pytest.fixture
+def running_game(tmp_path):
+    db_path = tmp_path / "playable-e2e.sqlite3"
+    env = os.environ.copy()
+    env["WORLDSIM_DB"] = f"sqlite:///{db_path}"
+    env["PYTHONPATH"] = str(ROOT / "src")
+    env["PYTHONUNBUFFERED"] = "1"
+
+    api = subprocess.Popen(
+        [
+            sys.executable, "-m", "uvicorn",
+            "worldsim.server.app:app",
+            "--host", "127.0.0.1",
+            "--port", "8420",
+            "--log-level", "warning",
+        ],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    web = subprocess.Popen(
+        [
+            "npm", "run", "start", "--",
+            "--host", "127.0.0.1",
+            "--port", "5173",
+            "--strictPort",
+        ],
+        cwd=ROOT / "web",
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        _wait_for_http(f"{API_URL}/api/meta", api)
+        _wait_for_http(WEB_URL, web)
+        yield
+    finally:
+        for process in (web, api):
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+def _register_owner() -> str:
+    payload = json.dumps({"username": "playable-e2e-owner", "password": "pass1234"}).encode()
+    request = Request(
+        f"{API_URL}/api/auth/register",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        assert response.status == 200
+        return json.loads(response.read())["token"]
+
+
+def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game):
+    token = _register_owner()
+    websocket_urls: list[str] = []
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page: Page = browser.new_page()
+        page.set_default_timeout(20_000)
+        page.add_init_script(
+            "localStorage.setItem('worldsim_token', "
+            + json.dumps(token)
+            + "); localStorage.setItem('worldsim_lang', 'en');"
+        )
+        page.on("websocket", lambda socket: websocket_urls.append(socket.url))
+
+        page.goto(WEB_URL, wait_until="networkidle")
+        page.get_by_role("button", name="my worlds").wait_for()
+        page.get_by_role("button", name="my worlds").click()
+
+        page.get_by_placeholder("e.g. The Shattered Vale").fill("Playable Journey")
+        page.get_by_label("Map size").select_option("small")
+        page.get_by_role("button", name="🌍 generate & observe").click()
+
+        page.locator('span[title="connected"]').wait_for()
+        page.locator("canvas").first.wait_for()
+        assert len(websocket_urls) == 1
+
+        page.get_by_role("button", name="‹ worlds").click()
+        page.get_by_role("button", name="🌍 generate & observe").wait_for()
+        page.wait_for_timeout(1_500)
+        assert len(websocket_urls) == 1, "leaving a world must cancel its reconnect loop"
+
+        page.get_by_role("button", name="Playable Journey").click()
+        page.locator('span[title="connected"]').wait_for()
+        assert len(websocket_urls) == 2, "reopening a saved world must create one fresh socket"
+
+        browser.close()
