@@ -70,7 +70,9 @@ def test_postgresql_real_process_crash_and_restart_preserve_committed_backlog():
             process.join(timeout=5)
             pytest.fail("crashing clock process did not terminate")
         assert process.exitcode == 0
-        assert receive_result.poll(5), "crashing process did not report its committed result"\n        crashed_result = receive_result.recv()\n        receive_result.close()
+        assert receive_result.poll(5), "crashing process did not report its committed result"
+        crashed_result = receive_result.recv()
+        receive_result.close()
         assert crashed_result == (1, [1]), crashed_result
 
         # Verify the first process's committed tick survived its abrupt exit.
