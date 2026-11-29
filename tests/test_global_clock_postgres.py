@@ -166,3 +166,44 @@ def test_postgresql_schema_lease_ticks_cadence_and_fencing(postgres_clock_env):
     db.ensure_schema(engine)
     after_restart = service.snapshot()
     assert after_restart == before_restart
+
+
+
+def test_postgresql_expired_lease_rolls_back_tick_batch(
+    postgres_clock_env, monkeypatch
+):
+    _engine, sessions, service = postgres_clock_env
+    now_us = 1_000_000_000_000
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.epoch_at_us = 0
+        clock.interval_seconds = 1
+        clock.next_tick_at_us = now_us - 2_000_000
+        clock.next_tick_interval_seconds = 1
+        clock.last_issued_sequence = 0
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.execute(delete(SimulationClockTick))
+        session.commit()
+
+    reads = iter((now_us, now_us, now_us + 1_000_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(reads)
+    )
+    lease = service.acquire_lease("pg-expiring-leader", lease_seconds=1)
+    assert lease is not None
+    assert lease.lease_until_us == now_us + 1_000_000
+
+    with pytest.raises(GlobalClockLeaseLost):
+        service.issue_due_ticks("pg-expiring-leader", lease.fencing_token)
+
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        assert clock.last_issued_sequence == 0
+        assert clock.next_tick_at_us == now_us - 2_000_000
+        assert session.scalar(
+            select(func.count()).select_from(SimulationClockTick)
+        ) == 0
