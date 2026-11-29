@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 from worldsim.server import db
@@ -23,7 +24,7 @@ def restricted_clock_service():
     admin_engine = create_engine(url, pool_pre_ping=True)
     db.ensure_schema(admin_engine)
     # Isolate this test from the durable clock state left by earlier tests.
-    # A future frontier makes cadence-change authorization deterministic.
+    # A due frontier proves the runtime role can INSERT a tick.
     with admin_engine.begin() as conn:
         now_us = conn.exec_driver_sql(
             "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
@@ -123,11 +124,14 @@ def test_postgresql_clock_runtime_role_has_only_required_privileges(
         "UPDATE users SET is_admin = 0",
         "SELECT pw_hash FROM users LIMIT 1",
     )
-    with sessions() as session:
-        for statement in forbidden:
-            with pytest.raises(Exception):
+    # Each statement gets its own transaction. Otherwise the first PostgreSQL
+    # permission error aborts the transaction and later statements only test
+    # PostgreSQL's "current transaction is aborted" behavior.
+    for statement in forbidden:
+        with sessions() as session:
+            with pytest.raises(DBAPIError):
                 session.execute(text(statement))
-                session.rollback()
+            session.rollback()
 
     with sessions() as session:
         grants = session.execute(text(
