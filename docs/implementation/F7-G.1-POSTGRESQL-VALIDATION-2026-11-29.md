@@ -100,3 +100,14 @@ La integración PostgreSQL usa un servicio efímero de CI. No demuestra desplieg
 ### Estado y bloqueos restantes
 
 G.1 sigue **no aceptada**. Aún se requiere: migración desde esquemas previos con datos preexistentes en SQLite y PostgreSQL; pruebas de retroceso/salto de reloj; reinicio con backlog y fase; revisión independiente de transacciones y semántica de lease; prueba real multi-proceso/multi-host; y definición/integración posterior del fencing global en T2 durante el cálculo del motor (G.2). No activar scheduler ni iniciar G.2 antes de resolver las brechas que corresponden a G.1.
+
+
+
+## 8. Precisión sobre cobertura ya existente
+
+La revisión de los tests presentes en HEAD confirma:
+- SQLite: `test_legacy_sqlite_world_rows_survive_clock_and_additive_migration` crea esquema legacy con datos, ejecuta `ensure_schema` y comprueba preservación de usuario/mundo y columnas migradas.
+- PostgreSQL 16: `test_postgresql_legacy_world_rows_survive_additive_migration` hace la misma comprobación sobre un esquema aislado.
+- SQLite: `test_backward_then_forward_database_clock_preserves_and_drains_boundaries` simula un retroceso y posterior salto de hora DB; verifica no rebobinar la próxima frontera y emitir las vencidas en orden.
+
+Por tanto, migración legacy focalizada en ambos dialectos y clock-jump funcional básico en SQLite **sí están probados**. Límites: no es una migración de copia completa de producción, no cubre todas las variantes históricas, ni ejecuta la matriz de saltos en PostgreSQL. Sigue pendiente el reinicio con backlog/fase preservada, revisión independiente, ensayo multi-host y fencing global T2 (G.2).
