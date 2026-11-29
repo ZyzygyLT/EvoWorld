@@ -27,3 +27,20 @@ La prueba multiproceso cubre adquisición concurrente y fencing inicial en proce
 ## Estado
 
 La suite funcional y PostgreSQL del HEAD indicado están verdes. DEC19 continúa sin demostrar su máximo de 10 ms y permanece intacta. **G.1 sigue pendiente de aceptación formal** hasta terminar la revisión independiente de transacciones/locks/aislamiento y cerrar los escenarios operativos restantes. No activar scheduler ni iniciar G.2 antes de esa aceptación. PR #5 permanece abierto, en borrador y sin fusionar.
+
+
+## Validación posterior — HEAD `4b0e01252dd51c3e9fddc46a769afd8f9f43ca0e`
+
+GitHub Actions:
+- [Push run 46280101144](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280101144): **success**.
+- [Pull request run 46280096047](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280096047): **success**.
+
+Resultados del job:
+- Suite funcional: **947 passed, 26 skipped, 1 deselected, 1 warning**.
+- PostgreSQL 16: **12 passed**; se ejecutaron explícitamente `tests/test_global_clock_postgres.py` y `tests/test_global_clock_process_restart_postgres.py`.
+- La nueva `test_postgresql_deferred_constraint_failure_at_commit_rolls_back_tick_batch` provocó la excepción diferida durante el propio `COMMIT`; las aserciones posteriores confirmaron que el cursor y la frontera programada no avanzaron y que el conteo de ticks quedó en cero.
+- La prueba de proceso confirmó caída abrupta después del primer commit y recuperación del tick siguiente con fencing token incrementado.
+
+DEC19 se ejecutó como paso no bloqueante y falló su aserción de máximo: mediana **2.226 ms**, P95 **2.273 ms**, máximo **13.014 ms**, coincidente con GC Gen2 de **10.996 ms**. No se altera DEC19 ni se declara satisfecho el máximo de 10 ms.
+
+Esta ejecución valida CI funcional y PostgreSQL para el HEAD indicado; no cierra por sí sola las brechas operativas restantes ni implica aceptación formal de G.1.
