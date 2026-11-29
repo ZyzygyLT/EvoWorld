@@ -315,6 +315,22 @@ class GlobalClockService:
                 clock.next_tick_at_us = next_at
                 clock.next_tick_interval_seconds = next_interval
                 clock.updated_at_us = now_us
+
+                # The row lock prevents a successor from taking over while
+                # this transaction is open, but it does not extend the lease.
+                # Recheck DB time immediately before commit so a long batch
+                # cannot publish ticks after its leadership lease expired.
+                commit_now_us = self._database_now_us(session)
+                if (
+                    clock.lease_owner != owner
+                    or int(clock.fencing_token) != fencing_token
+                    or clock.lease_until_us is None
+                    or int(clock.lease_until_us) <= commit_now_us
+                ):
+                    raise GlobalClockLeaseLost(
+                        "leader lease expired before global ticks could commit"
+                    )
+
             session.commit()
             return issued
         except BaseException:
