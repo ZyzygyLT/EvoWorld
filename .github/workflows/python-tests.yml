@@ -43,12 +43,21 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install PostgreSQL 16 client tools
+      - name: Configure PostgreSQL 16 client tools
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y postgresql-client-16
-          pg_dump --version
-          pg_restore --version
+          mkdir -p "$RUNNER_TEMP/postgresql-client"
+          cat > "$RUNNER_TEMP/postgresql-client/pg_dump" <<'EOF'
+          #!/usr/bin/env bash
+          exec docker run --rm --network host -e PGPASSWORD postgres:16 pg_dump "$@"
+          EOF
+          cat > "$RUNNER_TEMP/postgresql-client/pg_restore" <<'EOF'
+          #!/usr/bin/env bash
+          exec docker run --rm --network host -i -e PGPASSWORD postgres:16 pg_restore "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/postgresql-client/pg_dump" "$RUNNER_TEMP/postgresql-client/pg_restore"
+          echo "$RUNNER_TEMP/postgresql-client" >> "$GITHUB_PATH"
+          docker run --rm postgres:16 pg_dump --version
+          docker run --rm postgres:16 pg_restore --version
 
       - name: Install project and test dependencies
         run: |
