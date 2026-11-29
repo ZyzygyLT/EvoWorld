@@ -2,13 +2,19 @@
 
 ## CI más reciente
 
-HEAD de prueba: `a02d9623eaf4efb2049947dbb4377868f1b864d7`.
+HEAD de prueba: `e90ae522b852c37fc6a3240cbcab8a3f30383618`.
 
-GitHub Actions [run 46214482965](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46214482965), job `141195396364`: **success**.
+GitHub Actions [run 46275916569](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46275916569), job `141387050534`: **success**.
 
-- Suite funcional: **946 passed, 23 skipped, 1 deselected, 1 warning**.
-- PostgreSQL 16: **9 passed**.
-- DEC19: aserción de máximo fallida, no bloqueante. Mediana 2.462 ms, P95 2.635 ms, máximo 11.423 ms; muestra máxima junto a GC Gen2 de 8.435 ms. El límite de 10 ms no está demostrado.
+- Suite funcional: **946 passed, 24 skipped, 1 deselected, 1 warning**.
+- Integración PostgreSQL 16: **9 passed**, incluida la prueba de caída abrupta del worker.
+- DEC19: diagnóstico no bloqueante; la aserción del máximo falló. Mediana **1.939 ms**, P95 **2.044 ms**, máximo **14.762 ms**. La muestra máxima coincidió con GC Gen2 de **13.049 ms**. El límite de máximo de 10 ms no está demostrado.
+
+## Caída abrupta de worker y recuperación durable
+
+`test_postgresql_real_process_crash_and_restart_preserve_committed_backlog` ejecuta un worker mediante `spawn`. El worker adquiere la lease, confirma la primera frontera y termina mediante `os._exit(0)`, sin `finally`, `engine.dispose()` ni apagado graceful. El proceso de pruebas confirma que el tick 1 persiste, simula la expiración de la lease tras downtime, crea un servicio nuevo y emite el tick 2 con fencing token 2. El handoff del resultado usa un `Pipe` síncrono para evitar pérdida de datos por el feeder thread de `multiprocessing.Queue`.
+
+Esto prueba caída abrupta después de un commit y recuperación de estado durable desde un proceso superviviente. No prueba reinicio integral del coordinador como proceso nuevo, caída antes/durante COMMIT, caída de host ni recuperación multi-host.
 
 ## Cobertura de coordinación multiproceso añadida
 
@@ -30,7 +36,7 @@ Aprobó: los cuatro procesos terminan sin error y exactamente uno obtiene lease/
 - protección del sucesor: el par antiguo no puede liberar la lease nueva tras takeover;
 - adquisición concurrente multiproceso PostgreSQL, recién validada en el run anterior.
 
-La prueba llamada `test_postgresql_service_restart_reacquires_and_drains_durable_backlog` reconstruye el objeto de servicio sobre la misma DB; no reinicia un proceso real.
+La prueba `test_postgresql_service_restart_reacquires_and_drains_durable_backlog` solo reconstruye el objeto de servicio en el mismo proceso; la nueva prueba separada sí termina abruptamente un worker OS independiente después del commit.
 
 ## Revisión técnica del servicio
 
@@ -47,7 +53,7 @@ La revisión estática no sustituye una auditoría independiente de aislamiento/
 ## Brechas restantes antes de aceptar G.1
 
 1. Auditoría independiente de transacciones, aislamiento, bloqueos y semántica de commit/rollback para SQLite y PostgreSQL.
-2. Ensayos de caída abrupta en puntos de adquisición, emisión y liberación; reinicio real de proceso con backlog/fase preservados. No confundir reconstrucción del objeto de servicio con reinicio del proceso.
+2. Ensayos de caída antes/durante COMMIT y en otros puntos de adquisición/emisión/liberación; reinicio integral del coordinador como proceso nuevo con su ciclo de startup/supervisión. La caída después del commit y recuperación desde otro proceso superviviente ya está cubierta.
 3. Prueba de operación multi-host PostgreSQL, incluyendo pérdida de conectividad y recuperación; la prueba actual solo demuestra cuatro procesos en un mismo runner CI.
 4. Matriz completa de saltos/retrocesos de hora y variantes de migración legacy en ambos dialectos.
 5. Documentación operacional: topología soportada, backups, recuperación, métricas, duración/renovación de lease y límites de SQLite/PostgreSQL.
