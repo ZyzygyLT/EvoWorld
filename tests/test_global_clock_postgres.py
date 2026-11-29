@@ -7,6 +7,7 @@ fencing across independent SQLAlchemy sessions.
 """
 from __future__ import annotations
 
+import asyncio
 import multiprocessing
 import os
 import socket
@@ -30,6 +31,11 @@ from worldsim.server.global_clock import (
     GlobalClockLeaseLost,
     GlobalClockService,
     GlobalClockTimeRegression,
+)
+from worldsim.server.global_clock_coordinator import (
+    CoordinatorConfig,
+    CoordinatorState,
+    GlobalClockCoordinator,
 )
 
 
@@ -899,3 +905,112 @@ def test_postgresql_real_tcp_commit_ack_loss_retry_does_not_duplicate_tick(
         clock = session.get(SimulationClock, 1)
         assert clock is not None
         assert clock.last_issued_sequence == 1
+
+
+
+class _PartitionableClockService:
+    """Inject a coordinator-to-PostgreSQL connectivity outage at the DB boundary."""
+
+    def __init__(self, service):
+        self.service = service
+        self.partitioned = False
+        self.partition_seen = Event()
+
+    def _call(self, method, *args, **kwargs):
+        if self.partitioned:
+            self.partition_seen.set()
+            raise ConnectionError("simulated PostgreSQL network partition")
+        return getattr(self.service, method)(*args, **kwargs)
+
+    def acquire_lease(self, *args, **kwargs):
+        return self._call("acquire_lease", *args, **kwargs)
+
+    def renew_lease(self, *args, **kwargs):
+        return self._call("renew_lease", *args, **kwargs)
+
+    def issue_due_ticks(self, *args, **kwargs):
+        return self._call("issue_due_ticks", *args, **kwargs)
+
+    def release_lease(self, *args, **kwargs):
+        return self._call("release_lease", *args, **kwargs)
+
+
+def test_postgresql_coordinator_partition_recovery_cannot_resume_stale_leadership(
+    postgres_clock_env, monkeypatch
+):
+    """A partitioned coordinator must rejoin as follower after another leader takes over."""
+    _engine, sessions, service = postgres_clock_env
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
+        session.commit()
+
+    database_now = [10_000_000]
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: database_now[0]
+    )
+    partitionable = _PartitionableClockService(service)
+    coordinator = GlobalClockCoordinator(
+        partitionable,
+        config=CoordinatorConfig(
+            lease_seconds=2,
+            renew_interval_seconds=0.05,
+            follower_poll_seconds=0.01,
+            idle_poll_seconds=0.01,
+            batch_size=1,
+        ),
+    )
+
+    async def scenario():
+        task = asyncio.create_task(coordinator.run())
+        successor = None
+        try:
+            async def wait_for_state(expected):
+                async def poll():
+                    while coordinator.state is not expected:
+                        await asyncio.sleep(0.005)
+                await asyncio.wait_for(poll(), timeout=3)
+
+            await wait_for_state(CoordinatorState.LEADER)
+            original = service.snapshot()
+            original_owner = original.lease_owner
+            original_token = original.fencing_token
+            assert original_owner is not None
+            assert original_token == 1
+
+            # Simulate a PostgreSQL path outage and let the durable lease expire.
+            partitionable.partitioned = True
+            database_now[0] += 3_000_000
+            await asyncio.wait_for(
+                asyncio.to_thread(partitionable.partition_seen.wait, 3),
+                timeout=4,
+            )
+            await wait_for_state(CoordinatorState.FOLLOWER)
+
+            # A second host/process reaches PostgreSQL and takes the expired lease.
+            successor = service.acquire_lease(
+                "pg-partition-successor", lease_seconds=5
+            )
+            assert successor is not None
+            assert successor.fencing_token == original_token + 1
+
+            # The old coordinator reconnects, but must observe the successor.
+            partitionable.partitioned = False
+            await asyncio.sleep(0.08)
+            snapshot = service.snapshot()
+            assert snapshot.lease_owner == successor.owner
+            assert snapshot.fencing_token == successor.fencing_token
+            assert coordinator.state is CoordinatorState.FOLLOWER
+            with pytest.raises(GlobalClockLeaseLost):
+                service.issue_due_ticks(original_owner, original_token, batch_size=1)
+        finally:
+            coordinator.request_stop()
+            await asyncio.wait_for(task, timeout=5)
+            if successor is not None:
+                service.release_lease(successor.owner, successor.fencing_token)
+
+    asyncio.run(scenario())
