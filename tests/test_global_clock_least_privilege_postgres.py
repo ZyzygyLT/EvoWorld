@@ -47,7 +47,12 @@ def restricted_clock_service():
             )
             conn.exec_driver_sql(f'GRANT USAGE ON SCHEMA public TO "{role}"')
             conn.exec_driver_sql(
-                f'GRANT SELECT, UPDATE ON TABLE simulation_clock TO "{role}"'
+                f'GRANT SELECT ON TABLE simulation_clock TO "{role}"'
+            )
+            conn.exec_driver_sql(
+                f'GRANT UPDATE (lease_owner, lease_until_us, fencing_token, updated_at_us, '
+                f'last_issued_sequence, next_tick_at_us, next_tick_interval_seconds, interval_seconds) '
+                f'ON TABLE simulation_clock TO "{role}"'
             )
             conn.exec_driver_sql(
                 f'GRANT SELECT, INSERT ON TABLE simulation_clock_ticks TO "{role}"'
@@ -126,9 +131,11 @@ def test_postgresql_clock_runtime_role_has_only_required_privileges(
     with sessions() as session:
         grants = session.execute(text(
             "SELECT has_table_privilege(current_user, 'simulation_clock', 'UPDATE'), "
+            "has_column_privilege(current_user, 'simulation_clock', 'lease_owner', 'UPDATE'), "
+            "has_column_privilege(current_user, 'simulation_clock', 'epoch_at_us', 'UPDATE'), "
             "has_table_privilege(current_user, 'simulation_clock_ticks', 'DELETE'), "
             "has_table_privilege(current_user, 'simulation_clock_ticks', 'TRUNCATE'), "
             "has_table_privilege(current_user, 'simulation_clock_changes', 'UPDATE'), "
             "has_table_privilege(current_user, 'users', 'UPDATE')"
         )).one()
-        assert grants == (True, False, False, False, False)
+        assert grants == (False, True, False, False, False, False, False)
