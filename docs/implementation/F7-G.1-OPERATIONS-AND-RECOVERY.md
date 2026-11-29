@@ -67,3 +67,16 @@ La prueba PostgreSQL `test_postgresql_commit_ack_loss_retry_does_not_duplicate_t
 En un incidente real, si el cliente pierde conexión durante COMMIT, no debe inferir rollback solo por recibir una excepción. Debe reconectar y consultar el singleton y el registro durable de ticks antes de reintentar; la secuencia y la frontera persistidas son la autoridad. La prueba actual valida el principio de idempotencia bajo resultado ambiguo simulado, pero no reproduce pérdida TCP real, failover ni indisponibilidad de PostgreSQL.
 
 La CI del HEAD reportó **947 passed, 28 skipped, 1 deselected, 1 warning** y PostgreSQL **14 passed**. DEC19 registró mediana **3.475 ms**, P95 **3.567 ms** y máximo **15.222 ms** por GC Gen2 de **12.176 ms**; diagnóstico no bloqueante, sin cambio a DEC19.
+
+
+## Validación de reinicio integral del daemon — HEAD `11375dc1264dc514a024bdbe9a5ca274925846df`
+
+La prueba `test_postgresql_real_coordinator_process_crash_and_fresh_daemon_restart` pasó en ambos workflows de GitHub Actions (runs [46285785137](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46285785137) y [46285791788](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46285791788)). La regresión funcional reportó **957 passed, 29 skipped, 1 deselected, 1 warning**; la suite PostgreSQL del reloj global reportó **15 passed**.
+
+A diferencia de las pruebas anteriores que reconstruían un servicio dentro del proceso de pruebas, esta prueba inicia el módulo ejecutable `python -m worldsim.server.global_clock_coordinator` como proceso OS independiente. El proceso A adquiere liderazgo y confirma el tick 1; el test lo termina mediante `Popen.kill()`, sin apagado graceful ni liberación de lease. Después del vencimiento natural de la lease, el test hace debida la siguiente frontera y arranca un proceso B nuevo. B emite el tick 2; se verifican secuencias exactamente `[1, 2]`, propietario distinto y fencing token incrementado. Esto demuestra el ciclo de arranque real del daemon y la recuperación de liderazgo tras la muerte abrupta del proceso anterior, bajo PostgreSQL en el mismo host de CI.
+
+Esta evidencia sustituye la limitación anterior que decía que no se había probado un reinicio del coordinador como proceso nuevo. No demuestra todavía supervisión externa (systemd, contenedor u orquestador), reinicio automático configurado, host distinto, partición de red, failover/restore de PostgreSQL ni pérdida TCP real del ACK de COMMIT. Tampoco habilita el despliegue o activación del daemon: el consumo de ticks por mundo, cursor/fencing T2, scheduler y catch-up pertenecen a G.2 y posteriores. G.1 permanece pendiente de aceptación formal.
+
+## Decisión de despliegue
+
+La inspección del árbol del repositorio en este HEAD encontró workflow de CI, pero no Dockerfile, Compose, manifiesto de plataforma, Procfile ni unidad de servicio/supervisor. Por tanto, no se incorpora una configuración de systemd o de un proveedor específico sin conocer el destino operativo. Antes de producir un artefacto de supervisión debe elegirse y documentarse el entorno de despliegue; mientras tanto, el daemon sigue siendo invocable manualmente por módulo y no debe activarse en producción.
