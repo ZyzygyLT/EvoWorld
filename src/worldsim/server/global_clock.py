@@ -83,9 +83,7 @@ class GlobalClockService:
     PostgreSQL uses SELECT ... FOR UPDATE. No in-process lock is authoritative.
     """
 
-    def __init__(self, session_factory: Callable, *, default_interval_seconds: int = 60):
-        if type(default_interval_seconds) is not int or default_interval_seconds <= 0:
-            raise ValueError("default_interval_seconds must be a positive integer")
+    def __init__(self, session_factory: Callable):
         self.session_factory = session_factory
         self.default_interval_seconds = default_interval_seconds
 
