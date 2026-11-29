@@ -208,6 +208,14 @@ Rama aislada: `work/solo-world-reliability-2026-11-28`.
 - Se añadió CI de GitHub Actions para ejecutar la suite completa en pushes y pull requests.
 - Las ejecuciones de CI expusieron y permitieron corregir regresiones de migración, fixtures obsoletos, entidades ORM expiradas y canonicalización de cursores. La última suite funcional bloqueante `46199142876` terminó con **926 passed, 14 skipped, 1 deselected, 0 failed** (141.42 s). El único test deseleccionado es `test_dec19_capture_snapshot_full_budget`, que se ejecuta aparte como diagnóstico no bloqueante para preservar DEC19. Ese diagnóstico observó mediana 2.480 ms, P95 2.715 ms y máximo 11.738 ms, con una colección Gen2 de 9.284 ms; por eso DEC19 sigue sin demostrar el presupuesto máximo de 10 ms. Queda una `StarletteDeprecationWarning` por `httpx` en `TestClient`. CI usa `actions/checkout@v5`, `actions/setup-python@v6` y `pytest -rxX`.
 
+### F7-G.1 — reloj global durable: validación inicial (2026-11-29)
+
+- **Implementado:** tablas `simulation_clock`, `simulation_clock_ticks`, `simulation_clock_changes`; inicialización idempotente; servicio de lease/fencing; emisión por lotes de ticks vencidos; cambio administrativo de cadencia con conservación de la próxima frontera.
+- **Probado en GitHub Actions:** commit `4b6001b`; workflows push `46208398227` y pull request `46208405151`, ambos `success`. Suite funcional: **935 passed, 15 skipped, 1 deselected**. Integración PostgreSQL 16: **1 passed**. La prueba PostgreSQL ejecutó cuatro inicializaciones concurrentes, ocho sesiones independientes en competencia por el lease, ticks contiguos, cambio de cadencia, expiración/reemplazo de lease, fencing de líder obsoleto y reinicialización idempotente. La prueba SQLite correspondiente también pasa.
+- **No aceptado todavía:** cobertura incompleta frente a todos los criterios de F7-G.1; faltan, entre otros, pruebas explícitas de rollback, backlog de más de un lote, dos emisores concurrentes, carrera de expiración durante cálculo/T2, mutación obsoleta durante T2 y matriz completa de migración con datos preexistentes en PostgreSQL. No iniciar G.2 ni activar el scheduler hasta cerrar esas brechas y revisar el contrato.
+- **DEC19:** diagnóstico no bloqueante del mismo CI: mediana 3.426 ms, P95 5.063 ms, máximo 11.435 ms; la muestra máxima coincidió con GC Gen2 de 8.240 ms. El máximo de 10 ms no está demostrado. No se modificó el contrato ni el código de checkpoints.
+- **Informe:** `docs/implementation/F7-G.1-POSTGRESQL-VALIDATION-2026-11-29.md`.
+
 ### Objetivo individual y limitaciones pendientes
 
 - Un `WorldRunner` ya puede avanzar sin suscriptores WebSocket una vez que el mundo está en ejecución; el stream no es el reloj de simulación.
