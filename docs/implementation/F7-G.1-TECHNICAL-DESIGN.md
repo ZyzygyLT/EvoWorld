@@ -286,3 +286,14 @@ No activar scheduler, no integrar reloj en RecoveryCoordinator y no iniciar G.2 
 - Captura completa: mediana **2.897 ms**, P95 **2.973 ms**, máximo **10.615 ms**.
 - La muestra máxima (#7) coincidió con una colección GC Gen2 de **8.038 ms**.
 - La aserción de máximo ≤ 10 ms falló. El paso es no bloqueante y el job global terminó success; el requisito de máximo no está demostrado. No se alteraron checkpoint.py, el test ni DEC19.
+
+
+
+## 14. Precisión de la matriz de cobertura (2026-11-29)
+
+Corrección de alcance a la sección 13: la revisión directa de los tests confirma que dos pendientes allí enumerados ya están cubiertos parcialmente y no deben seguir descritos como ausentes.
+
+- **Migración aditiva con datos preexistentes:** cubierta en SQLite por `test_legacy_sqlite_world_rows_survive_clock_and_additive_migration` y en PostgreSQL por `test_postgresql_legacy_world_rows_survive_additive_migration`. Ambos crean un esquema legacy, insertan usuario/mundo y comprueban que la fila sobrevive con campos históricos y nuevas columnas esperadas, además del singleton. Esto no equivale a migrar una copia completa de producción ni prueba todas las combinaciones de versiones/esquemas.
+- **Salto y retroceso del reloj:** `test_backward_then_forward_database_clock_preserves_and_drains_boundaries` simula en SQLite el proveedor de hora DB: el retroceso no emite ni rebobina; el salto hacia delante emite todas las fronteras en orden. No es una prueba del reloj físico real ni una matriz equivalente PostgreSQL.
+
+Pendiente de cobertura específica: reinicio del proceso/servicio con backlog y fase preservada; escenarios adicionales de migración desde variantes reales de esquemas y datos; reloj hacia atrás/adelante en PostgreSQL; revisión independiente de transacciones/leases; ensayo multi-proceso/multi-host; y fencing global en T2 durante el cálculo (G.2). La aceptación G.1 sigue pendiente.
