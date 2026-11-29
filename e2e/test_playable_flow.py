@@ -98,6 +98,32 @@ def _register_owner() -> str:
 def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game):
     token = _register_owner()
     websocket_urls: list[str] = []
+    observed_months: list[int] = []
+
+    def record_socket(socket):
+        if "/api/ws/" not in socket.url:
+            return
+        websocket_urls.append(socket.url)
+
+        def record_frame(frame):
+            try:
+                payload = json.loads(frame)
+            except (TypeError, ValueError):
+                return
+            if payload.get("type") == "tick" and isinstance(payload.get("month"), int):
+                observed_months.append(payload["month"])
+
+        socket.on("framereceived", record_frame)
+
+    def wait_for_month(page: Page, target: int, timeout: float = 12.0) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if observed_months and max(observed_months) >= target:
+                return
+            page.wait_for_timeout(100)
+        raise AssertionError(
+            f"simulation did not reach month {target}; observed={observed_months[-10:]}"
+        )
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -109,7 +135,7 @@ def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game)
                 + json.dumps(token)
                 + "); localStorage.setItem('worldsim_lang', 'en');"
             )
-            page.on("websocket", lambda socket: websocket_urls.append(socket.url) if "/api/ws/" in socket.url else None)
+            page.on("websocket", record_socket)
 
             page.goto(WEB_URL, wait_until="networkidle")
             page.get_by_role("button", name="my worlds").wait_for()
@@ -125,6 +151,23 @@ def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game)
 
             # The first-world tutorial intentionally blocks the map until acknowledged.
             page.get_by_role("button", name="OK").click()
+
+            # Verify the shared simulation controls against actual server ticks.
+            initial_month = max(observed_months)
+            page.get_by_role("button", name="▶ run").click()
+            wait_for_month(page, initial_month + 1)
+            page.get_by_role("button", name="⏸ pause").click()
+            page.wait_for_timeout(1_000)  # allow the persisted pause transition to settle
+            paused_month = max(observed_months)
+            page.wait_for_timeout(1_000)
+            assert max(observed_months) == paused_month, "paused worlds must not keep advancing"
+
+            page.get_by_role("button", name="x3").click()
+            page.get_by_role("button", name="▶ run").click()
+            wait_for_month(page, paused_month + 3)
+            page.get_by_role("button", name="⏸ pause").click()
+            page.wait_for_timeout(750)
+
             page.get_by_role("button", name="‹ worlds").click()
             page.get_by_role("button", name="🌍 generate & observe").wait_for()
             page.wait_for_timeout(1_500)
@@ -133,6 +176,8 @@ def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game)
             page.get_by_role("button", name="Playable Journey").click()
             page.locator('span[title="connected"]').wait_for()
             assert len(websocket_urls) == 2, "reopening a saved world must create one fresh socket"
+            assert max(observed_months) >= paused_month + 3, "reopened world must retain its advanced progress"
+            page.get_by_role("button", name="▶ run").wait_for()
 
         finally:
             browser.close()
