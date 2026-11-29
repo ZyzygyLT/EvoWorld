@@ -88,3 +88,17 @@ Por tanto, G.1 sigue **no aceptada**; scheduler desactivado y G.2 no iniciado.
 Ambos workflows de GitHub Actions (push run 46280726025 y PR run 46280730746) terminaron **success**. La suite funcional reportó **947 passed, 27 skipped, 1 deselected** y PostgreSQL 16 **13 passed**. La nueva prueba `test_postgresql_process_crash_after_flush_before_commit_rolls_back` ya está incluida en ese conteo y pasó. Verifica que la muerte del proceso tras flush y antes de COMMIT revierte tick y cursor; un owner sucesor incrementa fencing y emite la primera secuencia pendiente.
 
 La matriz de evidencia ahora cubre fallo diferido durante COMMIT, muerte pre-COMMIT y muerte post-COMMIT. No cubre resultado ambiguo por pérdida del ACK de COMMIT, caída del host ni multi-host. DEC19 sigue con máximo fuera del umbral en su paso no bloqueante (11.108 ms, con GC Gen2); no se toca ni se considera aprobado. G.1 no queda aceptada por esta validación aislada.
+
+
+## Estado consolidado de cobertura — HEAD de evidencia `e56098f25d2cff502c825b5ec8221e13e4b8392d`
+
+Esta sección prevalece sobre listas de pendientes anteriores cuando existe evidencia posterior:
+
+- Migración aditiva con filas legacy: hay pruebas focalizadas SQLite y PostgreSQL que preservan usuario/mundo y columnas históricas; no es una copia completa de producción ni una matriz de todas las versiones.
+- Salto/retroceso de hora DB simulada: cubierto en SQLite y PostgreSQL por `test_backward_then_forward_database_clock_preserves_and_drains_boundaries` y su equivalente PostgreSQL. No simula un cambio real del reloj del host o del servidor PostgreSQL.
+- Reinicio lógico del servicio sobre DB persistente y drenaje del backlog: cubierto en ambos dialectos; además PostgreSQL tiene pruebas de procesos OS que mueren abruptamente después del commit y después del flush/pre-COMMIT.
+- Fallo de COMMIT diferido en PostgreSQL: cubierto con constraint trigger diferido; tick y cursor revierten.
+- Append-only: triggers y pruebas SQLite/PostgreSQL ejecutados en CI anterior confirmado.
+- Coordinación multiproceso: cuatro procesos independientes compiten por una lease en un PostgreSQL del runner CI; esto no certifica multi-host ni particiones de red.
+
+Quedan abiertas: ensayo de pérdida de ACK durante COMMIT (resultado incierto para el cliente), reinicio integral del coordinador con startup/supervisión, multi-host y pérdida de conectividad/failover, restauración probada de backup, métricas/alertas operativas, revisión independiente de aislamiento/driver y las variantes históricas no cubiertas. La integración de fencing dentro de T2 pertenece a G.2. DEC19 no se toca y no se declara satisfecho su máximo. G.1 sigue pendiente de aceptación.
