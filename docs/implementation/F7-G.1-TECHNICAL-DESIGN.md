@@ -356,3 +356,17 @@ HEAD revisado y validado: `96e1a859631bd09b168c38c8f72bc28454fac64b`. Los workfl
 - El diagnóstico DEC19 no bloqueante falló su aserción de máximo en ambos jobs: push, mediana **2.985 ms**, P95 **3.135 ms**, máximo **12.876 ms** con GC Gen2 de **10.142 ms**; PR, mediana **2.882 ms**, P95 **2.947 ms**, máximo **11.352 ms** con GC Gen2 de **8.889 ms**. No se modificó DEC19 ni se considera demostrado el máximo contractual de 10 ms.
 
 La revisión no cierra los riesgos de pérdida real de ACK TCP durante COMMIT, partición de red/multi-host/failover, backup/restore, observabilidad ni supervisión externa. G.1 permanece pendiente de aceptación formal; no activar el daemon ni iniciar G.2.
+
+
+## 19. Prueba de pérdida TCP real del ACK de COMMIT — 2026-11-29
+
+Se añadió `test_postgresql_real_tcp_commit_ack_loss_retry_does_not_duplicate_tick`. La prueba utiliza un proxy TCP local de un solo uso que reenvía el mensaje PostgreSQL `COMMIT` al servidor y descarta la primera respuesta del servidor después de recibirla. La conexión cliente termina con un error DBAPI, mientras que una conexión independiente verifica que el cursor y el tick ya quedaron confirmados. El reintento con el owner/token originales devuelve lote vacío y mantiene exactamente una fila de secuencia 1.
+
+HEAD probado: `eea9fe9a6b6ce543ea6e91e43d388bdf9845c2e4`. Push [46290419139](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46290419139) y PR [46290424480](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46290424480) terminaron success:
+- Regresión funcional: **959 passed, 31 skipped, 1 deselected, 1 warning** en ambos.
+- Integración PostgreSQL: **17 passed** en ambos, incluyendo la nueva pérdida TCP real del ACK de COMMIT.
+- La prueba demuestra el caso de respuesta perdida después de que PostgreSQL procesa COMMIT y el retry no duplica. No representa por sí sola una partición de red prolongada entre múltiples hosts ni failover del servidor PostgreSQL.
+
+DEC19 permanece intacta y no bloqueante. La aserción de máximo falló en ambos jobs: push, mediana **2.901 ms**, P95 **2.976 ms**, máximo **15.233 ms** con GC Gen2 de **12.626 ms**; PR, mediana **2.891 ms**, P95 **3.026 ms**, máximo **14.449 ms** con GC Gen2 de **11.758 ms**. El límite máximo contractual de 10 ms continúa sin demostrarse.
+
+Esta prueba cierra la brecha específica de ACK real identificada en secciones anteriores, pero no la aceptación de G.1. Siguen pendientes multi-host/partición/failover, backup/restore, observabilidad, supervisión externa y validación de permisos del rol SQL de producción. No activar el daemon ni iniciar G.2.
