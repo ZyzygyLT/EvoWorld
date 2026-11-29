@@ -7,7 +7,9 @@
 
 G.1 implementa almacenamiento durable del reloj, emisión transaccional de ticks, cambio auditable de cadencia y lease con fencing. Las pruebas de CI cubren SQLite y PostgreSQL 16, concurrencia entre sesiones y procesos independientes, rollback de emisión, vencimiento/renovación y recuperación del backlog mediante un servicio nuevo.
 
-La prueba denominada `test_postgresql_service_restart_reacquires_and_drains_durable_backlog` reconstruye el servicio y vuelve a ejecutar `ensure_schema()` dentro del mismo proceso. No es un ensayo de terminación abrupta y arranque de un proceso OS nuevo. La prueba multiproceso compite por una lease, pero todos los procesos comparten el mismo runner/host y la misma base PostgreSQL.
+`test_postgresql_real_process_crash_and_restart_preserve_committed_backlog` inicia un worker OS independiente, que adquiere una lease y confirma un tick; inmediatamente después ejecuta `os._exit(0)`, evitando limpieza y apagado graceful. El proceso de pruebas verifica que el tick confirmado persiste, simula el vencimiento de la lease por downtime, crea un servicio nuevo y comprueba que el siguiente propietario obtiene fencing token 2 y emite la frontera pendiente. El resultado del worker se entrega por `Pipe` síncrono para no depender del feeder thread de `multiprocessing.Queue`.
+
+Esto demuestra caída abrupta de un worker después de un commit y recuperación durable desde otro proceso superviviente. No demuestra reinicio completo del servicio coordinador como proceso nuevo, ni caída en todos los puntos críticos (antes/durante COMMIT), ni caída del host. La prueba de contención multiproceso también comparte el mismo runner/host y la misma base PostgreSQL.
 
 ## Restricciones para despliegue
 
@@ -40,11 +42,11 @@ Antes de aceptar G.1 para operación continua deben definirse y probarse, al men
 
 ## No cubierto / no afirmar
 
-- Caída abrupta del proceso entre adquisición, emisión y confirmación.
-- Reinicio real del proceso con backlog y lease persistidos.
+- Caída abrupta antes o durante COMMIT y matriz de puntos de fallo entre adquisición, emisión y confirmación.
+- Reinicio integral del coordinador como nuevo proceso de servicio, con su ciclo de startup/supervisión.
 - Partición de red, pérdida de conectividad a DB, failover o multi-host.
 - Disponibilidad/continuidad del coordinador residente y su renovación automática.
 - Fencing global dentro de la transacción T2 del motor por mundo.
 - Scheduler por mundo, catch-up y compatibilidad de pausa/velocidad.
 
-Estos puntos permanecen como brechas; no se consideran aprobados por la suite actual.
+La prueba de caída posterior al commit sí está cubierta por CI; las brechas enumeradas permanecen abiertas y no se consideran aprobadas por la suite actual.
