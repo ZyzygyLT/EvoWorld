@@ -14,7 +14,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.orm import sessionmaker
 
 import worldsim.server.db as db
@@ -665,7 +665,7 @@ def test_postgresql_deferred_constraint_failure_at_commit_rolls_back_tick_batch(
 
 
 def test_postgresql_commit_ack_loss_retry_does_not_duplicate_tick(
-    postgres_clock_env, monkeypatch
+    postgres_clock_env
 ):
     """A committed batch with a lost client acknowledgement remains idempotent."""
     from sqlalchemy.orm import Session
@@ -690,24 +690,24 @@ def test_postgresql_commit_ack_loss_retry_does_not_duplicate_tick(
     lease = service.acquire_lease(owner, lease_seconds=120)
     assert lease is not None
 
-    original_commit = Session.commit
+    def mark_tick_flush(session, _flush_context, _instances):
+        if any(isinstance(row, SimulationClockTick) for row in session.new):
+            session.info["f7g1_tick_commit_ack_loss"] = True
 
-    def commit_then_lose_ack(session):
-        contains_tick = any(
-            isinstance(row, SimulationClockTick) for row in session.new
-        )
-        original_commit(session)
-        if contains_tick:
-            # The database has committed, but the caller observes a transport-
-            # style exception before issue_due_ticks can return its result.
+    def lose_ack_after_commit(session):
+        if session.info.pop("f7g1_tick_commit_ack_loss", False):
+            # after_commit runs only after PostgreSQL has durably committed.
+            # Raising here models the caller losing the successful ACK.
             raise RuntimeError("simulated lost COMMIT acknowledgement")
 
-    monkeypatch.setattr(Session, "commit", commit_then_lose_ack)
-    with pytest.raises(RuntimeError, match="lost COMMIT acknowledgement"):
-        service.issue_due_ticks(owner, lease.fencing_token, batch_size=1)
-
-    # Restore the normal commit method before inspecting/retrying.
-    monkeypatch.setattr(Session, "commit", original_commit)
+    event.listen(Session, "before_flush", mark_tick_flush)
+    event.listen(Session, "after_commit", lose_ack_after_commit)
+    try:
+        with pytest.raises(RuntimeError, match="lost COMMIT acknowledgement"):
+            service.issue_due_ticks(owner, lease.fencing_token, batch_size=1)
+    finally:
+        event.remove(Session, "before_flush", mark_tick_flush)
+        event.remove(Session, "after_commit", lose_ack_after_commit)
 
     with sessions() as session:
         clock = session.get(SimulationClock, 1)
