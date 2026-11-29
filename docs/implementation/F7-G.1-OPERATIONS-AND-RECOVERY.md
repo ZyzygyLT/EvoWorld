@@ -50,3 +50,11 @@ Antes de aceptar G.1 para operación continua deben definirse y probarse, al men
 - Scheduler por mundo, catch-up y compatibilidad de pausa/velocidad.
 
 La prueba de caída posterior al commit sí está cubierta por CI; las brechas enumeradas permanecen abiertas y no se consideran aprobadas por la suite actual.
+
+## Validación de caída antes de COMMIT — HEAD `e56098f25d2cff502c825b5ec8221e13e4b8392d``
+
+La prueba `test_postgresql_process_crash_after_flush_before_commit_rolls_back` pasó en ambos workflows de GitHub Actions (runs [46280726025](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280726025) y [46280730746](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280730746)); la integración PostgreSQL reportó **13 passed**.
+
+Un proceso OS separado muere con `os._exit(0)` desde `Session.after_flush`, después de que SQLAlchemy ha enviado el INSERT del tick y el UPDATE del cursor, pero antes del COMMIT. El proceso padre observa que ambas escrituras desaparecen al cerrarse la conexión, que la secuencia continúa en cero y que la frontera programada no avanza. Tras invalidar la lease abandonada, un nuevo owner adquiere fencing token incrementado y emite la secuencia 1. Esto prueba el rollback del lado de PostgreSQL ante la pérdida abrupta del cliente pre-COMMIT; no prueba una partición de red ni el resultado ambiguo de un COMMIT cuyo ACK se pierde.
+
+La evidencia de G.1 ahora incluye fallo diferido durante COMMIT, muerte del proceso antes de COMMIT y muerte después de un COMMIT confirmado. Siguen pendientes las brechas operativas descritas en esta guía; no implica aceptación formal de G.1.
