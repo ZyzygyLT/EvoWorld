@@ -104,6 +104,22 @@ class GlobalClockService:
             raise ValueError("fencing_token must be a positive integer")
 
     @staticmethod
+    def _rollback_after_error(session) -> None:
+        """Best-effort cleanup without masking the original transaction error.
+
+        A failure reported after COMMIT may arrive when SQLAlchemy has already
+        closed the transaction. In that case rollback itself raises; preserve
+        the original exception so callers can treat the outcome as ambiguous
+        and safely retry against the durable cursor.
+        """
+        try:
+            session.rollback()
+        except Exception:
+            # The transaction may already be committed or otherwise closed.
+            # Session.close() in the caller's finally block still releases it.
+            pass
+
+    @staticmethod
     def _begin_serialized(session) -> None:
         if session.get_bind().dialect.name == "sqlite":
             session.execute(text("BEGIN IMMEDIATE"))
@@ -211,7 +227,7 @@ class GlobalClockService:
             session.commit()
             return GlobalClockLease(owner, token, lease_until_us)
         except BaseException:
-            session.rollback()
+            self._rollback_after_error(session)
             raise
         finally:
             session.close()
@@ -251,7 +267,7 @@ class GlobalClockService:
             session.commit()
             return GlobalClockLease(owner, fencing_token, lease_until_us)
         except BaseException:
-            session.rollback()
+            self._rollback_after_error(session)
             raise
         finally:
             session.close()
@@ -276,7 +292,7 @@ class GlobalClockService:
             session.commit()
             return True
         except BaseException:
-            session.rollback()
+            self._rollback_after_error(session)
             raise
         finally:
             session.close()
@@ -355,7 +371,7 @@ class GlobalClockService:
             session.commit()
             return issued
         except BaseException:
-            session.rollback()
+            self._rollback_after_error(session)
             raise
         finally:
             session.close()
@@ -422,7 +438,7 @@ class GlobalClockService:
                 effective_after, effective_at, True,
             )
         except BaseException:
-            session.rollback()
+            self._rollback_after_error(session)
             raise
         finally:
             session.close()
