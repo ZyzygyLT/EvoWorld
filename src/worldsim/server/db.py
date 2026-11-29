@@ -688,6 +688,40 @@ def ensure_schema(target_engine=None) -> None:
         _replace_empty_legacy_f7d_tables(conn)
         Base.metadata.create_all(conn)
 
+        # F7-G.1 history is append-only at the database boundary, not merely
+        # by convention in GlobalClockService. TRUNCATE/DROP remain explicit
+        # administrative maintenance operations and are outside normal service
+        # permissions.
+        if dialect == "sqlite":
+            for table in ("simulation_clock_ticks", "simulation_clock_changes"):
+                trigger_base = table.replace("simulation_clock_", "")
+                conn.exec_driver_sql(
+                    f"CREATE TRIGGER IF NOT EXISTS trg_{trigger_base}_no_update "
+                    f"BEFORE UPDATE ON {table} BEGIN "
+                    "SELECT RAISE(ABORT, 'global clock history is append-only'); END"
+                )
+                conn.exec_driver_sql(
+                    f"CREATE TRIGGER IF NOT EXISTS trg_{trigger_base}_no_delete "
+                    f"BEFORE DELETE ON {table} BEGIN "
+                    "SELECT RAISE(ABORT, 'global clock history is append-only'); END"
+                )
+        else:
+            conn.exec_driver_sql(
+                "CREATE OR REPLACE FUNCTION worldsim_reject_clock_history_mutation() "
+                "RETURNS trigger LANGUAGE plpgsql AS $ BEGIN "
+                "RAISE EXCEPTION 'global clock history is append-only'; END; $"
+            )
+            for table in ("simulation_clock_ticks", "simulation_clock_changes"):
+                trigger_base = table.replace("simulation_clock_", "")
+                conn.exec_driver_sql(
+                    f"DROP TRIGGER IF EXISTS trg_{trigger_base}_append_only ON {table}"
+                )
+                conn.exec_driver_sql(
+                    f"CREATE TRIGGER trg_{trigger_base}_append_only "
+                    f"BEFORE UPDATE OR DELETE ON {table} FOR EACH ROW "
+                    "EXECUTE FUNCTION worldsim_reject_clock_history_mutation()"
+                )
+
         # F7-G.1: initialize the global clock exactly once. Existing clock
         # state is never reset by a later startup or schema migration.
         if dialect == "sqlite":
