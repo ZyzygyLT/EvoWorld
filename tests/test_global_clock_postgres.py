@@ -7,10 +7,10 @@ fencing across independent SQLAlchemy sessions.
 """
 from __future__ import annotations
 
+import multiprocessing
 import os
 import socket
 from concurrent.futures import ThreadPoolExecutor
-import multiprocessing
 from threading import Barrier, Event, Lock, Thread
 from uuid import uuid4
 
