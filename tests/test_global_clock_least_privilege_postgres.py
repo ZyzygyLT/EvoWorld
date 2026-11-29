@@ -33,7 +33,7 @@ def restricted_clock_service():
             "next_tick_at_us = :next_tick, next_tick_interval_seconds = interval_seconds, "
             "lease_owner = NULL, lease_until_us = NULL "
             "WHERE id = 1"
-        ), {"next_tick": int(now_us) + 3_600_000_000})
+        ), {"next_tick": int(now_us) - 1_000_000})
     role = f"clock_rt_{uuid4().hex[:16]}"
     password = uuid4().hex
     try:
@@ -89,7 +89,8 @@ def test_postgresql_clock_runtime_role_has_only_required_privileges(
     lease = service.acquire_lease(f"restricted-{role}", lease_seconds=60)
     assert lease is not None
     service.renew_lease(lease.owner, lease.fencing_token, lease_seconds=60)
-    service.issue_due_ticks(lease.owner, lease.fencing_token)
+    issued = service.issue_due_ticks(lease.owner, lease.fencing_token)
+    assert len(issued) == 1  # Prove INSERT works under the restricted runtime role.
     service.release_lease(lease.owner, lease.fencing_token)
 
     with admin_engine.begin() as conn:
