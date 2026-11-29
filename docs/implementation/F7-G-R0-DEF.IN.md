@@ -117,7 +117,7 @@ Cualquier modificación de contratos previos debe justificarse con evidencia, ac
 ## 9. Plan de implementación por ciclos
 
 - **F7-G.0 — Auditoría y contrato:** completar inventario de creación, startup, pausa, velocidad, persistencia, operaciones posteriores al tick y concurrencia; cerrar decisiones de compatibilidad histórica.
-- **F7-G.1 — Reloj global durable:** diseño técnico en `F7-G.1-TECHNICAL-DESIGN.md`; modelo, migración aditiva, época, secuencia, lease/fencing y pruebas de fronteras/reinicios pendientes de implementación y aceptación.
+- **F7-G.1 — Reloj global durable:** diseño en `F7-G.1-TECHNICAL-DESIGN.md`; esquema singleton, registro de ticks, lease/fencing, servicio y pruebas iniciales publicados. Ver `reports/F7-G.1-IMPLEMENTATION-2026-11-28.md`. Integración T1/T2, PostgreSQL/concurrencia, CI y aceptación siguen pendientes.
 - **F7-G.2 — Cursor por mundo e incorporación:** alta en frontera definida, cursor durable y atomicidad con T2.
 - **F7-G.3 — Scheduler justo:** un coordinador global, reparto entre mundos, procesamiento secuencial por mundo y límites de trabajo sin pérdida de backlog.
 - **F7-G.4 — Recuperación/catch-up:** reinicio con ticks pendientes, reintentos T1/T2 y supresión de broadcasts históricos.
