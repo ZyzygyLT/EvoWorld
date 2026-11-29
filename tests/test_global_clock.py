@@ -554,3 +554,40 @@ def test_cadence_change_commit_failure_rolls_back_clock_and_audit(
         assert clock.next_tick_at_us == now + 20_000_000
         assert clock.next_tick_interval_seconds == 60
         assert session.scalars(select(SimulationClockChange)).all() == []
+
+
+def test_lease_acquisition_anchors_duration_to_precommit_database_time(
+    clock_env, monkeypatch
+):
+    _engine, _sessions, service = clock_env
+    reads = iter((1_000_000, 5_000_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(reads)
+    )
+
+    lease = service.acquire_lease("slow-acquirer", lease_seconds=10)
+
+    assert lease is not None
+    assert lease.lease_until_us == 15_000_000
+
+
+def test_lease_renewal_rejects_expiry_before_commit(clock_env, monkeypatch):
+    _engine, sessions, service = clock_env
+    fake_database_time(monkeypatch, service, 1_000_000)
+    lease = service.acquire_lease("slow-renewer", lease_seconds=1)
+    assert lease is not None
+    assert lease.lease_until_us == 2_000_000
+
+    reads = iter((1_500_000, 2_000_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(reads)
+    )
+    with pytest.raises(GlobalClockLeaseLost, match="expired before renewal"):
+        service.renew_lease(
+            "slow-renewer", lease.fencing_token, lease_seconds=10
+        )
+
+    snapshot = service.snapshot()
+    assert snapshot.lease_owner == "slow-renewer"
+    assert snapshot.fencing_token == lease.fencing_token
+    assert snapshot.lease_until_us == 2_000_000
