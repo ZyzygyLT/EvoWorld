@@ -22,6 +22,18 @@ def restricted_clock_service():
 
     admin_engine = create_engine(url, pool_pre_ping=True)
     db.ensure_schema(admin_engine)
+    # Isolate this test from the durable clock state left by earlier tests.
+    # A future frontier makes cadence-change authorization deterministic.
+    with admin_engine.begin() as conn:
+        now_us = conn.exec_driver_sql(
+            "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+        ).scalar_one()
+        conn.execute(text(
+            "UPDATE simulation_clock SET "
+            "next_tick_at_us = :next_tick, next_tick_interval_seconds = interval_seconds, "
+            "lease_owner = NULL, lease_until_us = NULL "
+            "WHERE id = 1"
+        ), {"next_tick": int(now_us) + 3_600_000_000})
     role = f"clock_rt_{uuid4().hex[:16]}"
     password = uuid4().hex
     try:
