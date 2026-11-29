@@ -269,3 +269,58 @@ def test_float_environment_parser_rejects_non_finite_values(monkeypatch):
         monkeypatch.setenv("WORLDSIM_TEST_FLOAT", value)
         with pytest.raises(ValueError, match="finite and positive"):
             _positive_env_float("WORLDSIM_TEST_FLOAT", 1.0)
+
+
+def test_coordinator_recovers_from_ambiguous_committed_tick_ack():
+    """Coordinator reacquires and retries after commit success but lost ACK."""
+    async def scenario():
+        class CommitAckLostService(FakeService):
+            def __init__(self):
+                super().__init__([], [], [], [])
+                self.committed_sequences = []
+                self.lost_ack = False
+
+            def issue_due_ticks(self, owner, token, *, batch_size):
+                self.issuances.append((owner, token, batch_size))
+                if not self.lost_ack:
+                    self.lost_ack = True
+                    # Model the durable DB transaction having committed before
+                    # the client receives a transport/driver exception.
+                    self.committed_sequences.append(1)
+                    raise ConnectionError("COMMIT acknowledgement lost")
+                # The retry reads the durable cursor: sequence 1 is already
+                # committed, so there is no due work to publish again.
+                return []
+
+        service = CommitAckLostService()
+        coordinator = GlobalClockCoordinator(
+            service,
+            owner="ack-loss-daemon",
+            config=CoordinatorConfig(
+                lease_seconds=2,
+                renew_interval_seconds=0.5,
+                follower_poll_seconds=0.005,
+                idle_poll_seconds=0.005,
+                idle_poll_seconds=0.005,
+                batch_size=1,
+            ),
+        )
+        task = asyncio.create_task(coordinator.run())
+        try:
+            async def wait_for_retry():
+                while len(service.issuances) < 2:
+                    await asyncio.sleep(0.005)
+            await asyncio.wait_for(wait_for_retry(), timeout=2)
+        finally:
+            coordinator.request_stop()
+            await asyncio.wait_for(task, timeout=2)
+
+        assert service.lost_ack is True
+        assert len(service.acquisitions) >= 2
+        assert len(service.issuances) >= 2
+        assert service.issuances[0][1] == 1
+        assert service.issuances[1][1] == 2
+        assert service.committed_sequences == [1]
+        assert coordinator.state is CoordinatorState.STOPPED
+
+    asyncio.run(scenario())
