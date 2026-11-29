@@ -56,3 +56,12 @@ Los runs [46280726025](https://github.com/ZyzygyLT/EvoWorld/actions/runs/4628072
 La nueva prueba `test_postgresql_process_crash_after_flush_before_commit_rolls_back` se ejecutó y pasó: un worker OS muere tras flush y antes de COMMIT; PostgreSQL revierte el INSERT y el cursor, y un nuevo owner obtiene fencing incrementado y emite sequence 1. Combinada con la prueba de fallo diferido de COMMIT y la caída post-COMMIT, cubre las tres ventanas transaccionales ensayadas. No cubre pérdida de ACK durante COMMIT, caída de host ni multi-host.
 
 DEC19 continuó como diagnóstico no bloqueante: mediana 3.426 ms, P95 3.497 ms y máximo 11.108 ms por outlier GC Gen2. El máximo de 10 ms no se declara satisfecho y DEC19 permanece intacta. La cobertura adicional no cierra las brechas operativas ni formaliza aceptación de G.1.
+
+
+## Pérdida simulada de ACK después de COMMIT — HEAD `7dbcd1f40b1820622fc4e9caf646b3826e979f3d`
+
+El run [46282259927](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46282259927) terminó success; PostgreSQL 16 reportó **14 passed** y la suite funcional **947 passed, 28 skipped, 1 deselected**.
+
+La prueba `test_postgresql_commit_ack_loss_retry_does_not_duplicate_tick` usa el evento SQLAlchemy `after_commit` para lanzar una excepción después de que la transacción se confirmó. El cliente observa un error, pero una lectura independiente confirma que tick y cursor son durables; al reintentar, el servicio no emite otra secuencia. Es una simulación determinista de pérdida de confirmación post-COMMIT, no una partición de red real durante el protocolo COMMIT/ACK.
+
+El caso descubrió que el manejo genérico de excepciones llamaba `rollback()` incluso cuando SQLAlchemy ya había cerrado la transacción tras COMMIT; ese error secundario podía enmascarar el resultado original. Se añadió `_rollback_after_error` como cleanup best-effort y se sustituyeron los cinco handlers transaccionales para preservar la excepción original. CI verde confirma la regresión cubierta por la prueba; una revisión independiente de driver/aislamiento y una prueba con desconexión real siguen pendientes.
