@@ -96,6 +96,11 @@ class GlobalClockService:
             raise ValueError(f"{name} must be a positive integer")
 
     @staticmethod
+    def _validate_fencing_token(value: int) -> None:
+        if type(value) is not int or value <= 0:
+            raise ValueError("fencing_token must be a positive integer")
+
+    @staticmethod
     def _begin_serialized(session) -> None:
         if session.get_bind().dialect.name == "sqlite":
             session.execute(text("BEGIN IMMEDIATE"))
@@ -167,7 +172,8 @@ class GlobalClockService:
         durable fencing token. A competing live owner receives None.
         """
         self._validate_positive_int(lease_seconds, "lease_seconds")
-        owner = owner or str(uuid4())
+        if owner is None:
+            owner = str(uuid4())
         if not isinstance(owner, str) or not owner.strip() or len(owner) > 36:
             raise ValueError("owner must be a non-empty identifier of at most 36 chars")
 
@@ -210,6 +216,7 @@ class GlobalClockService:
         self, owner: str, fencing_token: int, *, lease_seconds: int = 15
     ) -> GlobalClockLease:
         self._validate_positive_int(lease_seconds, "lease_seconds")
+        self._validate_fencing_token(fencing_token)
         session = self.session_factory()
         try:
             self._begin_serialized(session)
@@ -235,6 +242,7 @@ class GlobalClockService:
 
     def release_lease(self, owner: str, fencing_token: int) -> bool:
         """Release only the exact current owner/token pair; stale release is inert."""
+        self._validate_fencing_token(fencing_token)
         session = self.session_factory()
         try:
             self._begin_serialized(session)
@@ -266,6 +274,7 @@ class GlobalClockService:
     ) -> list[IssuedGlobalTick]:
         """Materialize a bounded contiguous batch of every currently due tick."""
         self._validate_positive_int(batch_size, "batch_size")
+        self._validate_fencing_token(fencing_token)
         session = self.session_factory()
         try:
             self._begin_serialized(session)
