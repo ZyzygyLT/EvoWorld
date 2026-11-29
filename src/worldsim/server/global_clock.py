@@ -85,7 +85,8 @@ class GlobalClockService:
 
     def __init__(self, session_factory: Callable):
         self.session_factory = session_factory
-        self.default_interval_seconds = default_interval_seconds
+        # The durable singleton row is initialized by ensure_schema();
+        # cadence defaults belong to the database schema, not this service.
 
     @staticmethod
     def _validate_positive_int(value: int, name: str) -> None:
