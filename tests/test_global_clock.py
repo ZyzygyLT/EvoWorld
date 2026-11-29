@@ -556,14 +556,11 @@ def test_cadence_change_commit_failure_rolls_back_clock_and_audit(
         assert session.scalars(select(SimulationClockChange)).all() == []
 
 
-def test_lease_acquisition_anchors_duration_to_precommit_database_time(
+def test_lease_acquisition_anchors_duration_to_locked_database_time(
     clock_env, monkeypatch
 ):
     _engine, _sessions, service = clock_env
-    reads = iter((1_000_000, 5_000_000))
-    monkeypatch.setattr(
-        service, "_database_now_us", lambda _session: next(reads)
-    )
+    fake_database_time(monkeypatch, service, 5_000_000)
 
     lease = service.acquire_lease("slow-acquirer", lease_seconds=10)
 
