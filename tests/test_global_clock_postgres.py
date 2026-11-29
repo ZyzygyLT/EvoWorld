@@ -8,13 +8,15 @@ fencing across independent SQLAlchemy sessions.
 from __future__ import annotations
 
 import os
+import socket
 from concurrent.futures import ThreadPoolExecutor
 import multiprocessing
-from threading import Barrier
+from threading import Barrier, Event, Lock, Thread
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, event, func, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 import worldsim.server.db as db
@@ -723,6 +725,173 @@ def test_postgresql_commit_ack_loss_retry_does_not_duplicate_tick(
     # and must not insert the already committed sequence a second time.
     retry = service.issue_due_ticks(owner, lease.fencing_token, batch_size=1)
     assert retry == []
+    with sessions() as session:
+        assert session.scalar(
+            select(func.count()).select_from(SimulationClockTick)
+        ) == 1
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        assert clock.last_issued_sequence == 1
+
+
+
+class _CommitAckDroppingProxy:
+    """One-connection TCP proxy that drops the server response to COMMIT."""
+
+    def __init__(self, upstream_host: str, upstream_port: int):
+        self.upstream_host = upstream_host
+        self.upstream_port = upstream_port
+        self.commit_forwarded = Event()
+        self.ack_dropped = Event()
+        self.error: BaseException | None = None
+        self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._listener.bind(("127.0.0.1", 0))
+        self._listener.listen(1)
+        self.port = int(self._listener.getsockname()[1])
+        self._thread = Thread(target=self._serve, daemon=True)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, _exc_type, _exc, _traceback):
+        try:
+            self._listener.close()
+        except OSError:
+            pass
+        self._thread.join(timeout=5)
+
+    def _serve(self):
+        client = upstream = None
+        gate = Lock()
+        try:
+            self._listener.settimeout(10)
+            client, _address = self._listener.accept()
+            upstream = socket.create_connection(
+                (self.upstream_host, self.upstream_port), timeout=10
+            )
+            client.settimeout(10)
+            upstream.settimeout(10)
+
+            def client_to_server():
+                scan_tail = b""
+                while True:
+                    payload = client.recv(65536)
+                    if not payload:
+                        return
+                    scan = (scan_tail + payload).upper()
+                    # Serialize the flag with server->client forwarding. Once
+                    # COMMIT has been forwarded, no response byte can escape
+                    # before the drop flag becomes visible to the other thread.
+                    with gate:
+                        upstream.sendall(payload)
+                        if b"COMMIT" in scan:
+                            self.commit_forwarded.set()
+                    scan_tail = scan[-16:]
+
+            def server_to_client():
+                while True:
+                    payload = upstream.recv(65536)
+                    if not payload:
+                        return
+                    with gate:
+                        if self.commit_forwarded.is_set():
+                            self.ack_dropped.set()
+                            return
+                        client.sendall(payload)
+
+            sender = Thread(target=client_to_server, daemon=True)
+            receiver = Thread(target=server_to_client, daemon=True)
+            sender.start()
+            receiver.start()
+            receiver.join(timeout=15)
+            if receiver.is_alive():
+                raise TimeoutError("PostgreSQL did not respond after proxied COMMIT")
+            try:
+                client.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                upstream.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            sender.join(timeout=2)
+        except BaseException as exc:
+            self.error = exc
+            self.ack_dropped.set()
+        finally:
+            for connection in (client, upstream):
+                if connection is not None:
+                    try:
+                        connection.close()
+                    except OSError:
+                        pass
+
+
+def test_postgresql_real_tcp_commit_ack_loss_retry_does_not_duplicate_tick(
+    postgres_clock_env,
+):
+    """Drop the actual PostgreSQL COMMIT response after forwarding COMMIT."""
+    engine, sessions, service = postgres_clock_env
+    with sessions() as session:
+        now_us = service._database_now_us(session)
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.epoch_at_us = 0
+        clock.interval_seconds = 60
+        clock.next_tick_at_us = now_us - 1_000_000
+        clock.next_tick_interval_seconds = 60
+        clock.last_issued_sequence = 0
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
+        session.commit()
+
+    owner = str(uuid4())
+    lease = service.acquire_lease(owner, lease_seconds=120)
+    assert lease is not None
+
+    with _CommitAckDroppingProxy(engine.url.host or "127.0.0.1", engine.url.port or 5432) as proxy:
+        proxied_engine = create_engine(
+            engine.url.set(host="127.0.0.1", port=proxy.port),
+            connect_args={"sslmode": "disable"},
+            pool_pre_ping=False,
+        )
+        try:
+            proxied_sessions = sessionmaker(bind=proxied_engine)
+            proxied_service = GlobalClockService(proxied_sessions)
+            with pytest.raises(DBAPIError):
+                proxied_service.issue_due_ticks(
+                    owner, lease.fencing_token, batch_size=1
+                )
+            assert proxy.commit_forwarded.is_set(), (
+                "the proxy did not observe and forward PostgreSQL COMMIT"
+            )
+            assert proxy.ack_dropped.is_set(), (
+                f"the proxy did not drop the COMMIT response: {proxy.error!r}"
+            )
+            assert proxy.error is None, repr(proxy.error)
+        finally:
+            proxied_engine.dispose()
+
+    # The server's COMMIT response was dropped only after PostgreSQL had
+    # processed it. A fresh connection must see both durable writes.
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        assert clock.last_issued_sequence == 1
+        rows = session.scalars(
+            select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+        ).all()
+        assert [row.sequence for row in rows] == [1]
+
+    # Retrying with the original owner/token observes the advanced cursor and
+    # cannot publish a duplicate sequence.
+    assert service.issue_due_ticks(
+        owner, lease.fencing_token, batch_size=1
+    ) == []
     with sessions() as session:
         assert session.scalar(
             select(func.count()).select_from(SimulationClockTick)
