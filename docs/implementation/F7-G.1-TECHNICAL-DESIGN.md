@@ -370,3 +370,15 @@ HEAD probado: `eea9fe9a6b6ce543ea6e91e43d388bdf9845c2e4`. Push [46290419139](htt
 DEC19 permanece intacta y no bloqueante. La aserción de máximo falló en ambos jobs: push, mediana **2.901 ms**, P95 **2.976 ms**, máximo **15.233 ms** con GC Gen2 de **12.626 ms**; PR, mediana **2.891 ms**, P95 **3.026 ms**, máximo **14.449 ms** con GC Gen2 de **11.758 ms**. El límite máximo contractual de 10 ms continúa sin demostrarse.
 
 Esta prueba cierra la brecha específica de ACK real identificada en secciones anteriores, pero no la aceptación de G.1. Siguen pendientes multi-host/partición/failover, backup/restore, observabilidad, supervisión externa y validación de permisos del rol SQL de producción. No activar el daemon ni iniciar G.2.
+
+
+## 20. Competencia entre dos daemons reales y CI — 2026-11-29
+
+Se añadió `test_postgresql_two_real_coordinators_elect_one_leader`, que inicia dos procesos OS independientes mediante el entrypoint real del coordinador contra el mismo PostgreSQL. Ambos permanecen vivos mientras uno adquiere el lease, emite la única secuencia vencida y renueva; la prueba verifica un único owner durable, fencing token 1, cursor 1 y exactamente una fila de tick. Ambos procesos se terminan al finalizar el ensayo.
+
+HEAD: `aa186daff47791e77d203e7cf585432ddcc520c7`. Push [46291737680](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46291737680) y PR [46291742703](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46291742703) terminaron success:
+- Regresión funcional: **959 passed, 33 skipped, 1 deselected, 1 warning** en ambos.
+- El paso de integración PostgreSQL global clock terminó success en ambos, incluyendo la nueva competencia entre dos procesos daemon.
+- DEC19 diagnóstico no bloqueante: la aserción de máximo falló; push **14.225 ms** (mediana 2.887 ms, P95 2.992 ms; Gen2 11.587 ms) y PR **12.215 ms** (mediana 2.897 ms, P95 2.963 ms; Gen2 9.607 ms). No se modificó DEC19 ni su umbral.
+
+La prueba aumenta la evidencia de elección de líder en dos procesos sobre un mismo servidor PostgreSQL. No equivale a un ensayo multi-host real ni cubre partición de red prolongada, pérdida de conectividad asimétrica o failover del servidor. G.1 continúa pendiente de aceptación formal.
