@@ -7,6 +7,7 @@ import Timeline from './components/Timeline.jsx';
 import WorldBar from './components/WorldBar.jsx';
 import { DEFAULT_LANG, t } from './i18n.js';
 import { ensureIdentity, getIdentity } from './identity.js';
+import { buildWorldSocketUrl } from './worldSocket.js';
 
 /**
  * worldsim web client.
@@ -251,11 +252,7 @@ export default function App() {
             const connect = () => {
                 if (requestId !== openRequestRef.current) return;
                 const wsTok = localStorage.getItem('worldsim_token');
-                const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-                const ws = new WebSocket(
-                    `${protocol}//${location.host}/api/ws/${id}` +
-                    (wsTok ? `?token=${encodeURIComponent(wsTok)}` : '')
-                );
+                const ws = new WebSocket(buildWorldSocketUrl(location, id, wsTok));
                 wsRef.current = ws;
 
                 ws.onopen = () => {
