@@ -44,3 +44,20 @@ Resultados del job:
 DEC19 se ejecutó como paso no bloqueante y falló su aserción de máximo: mediana **2.226 ms**, P95 **2.273 ms**, máximo **13.014 ms**, coincidente con GC Gen2 de **10.996 ms**. No se altera DEC19 ni se declara satisfecho el máximo de 10 ms.
 
 Esta ejecución valida CI funcional y PostgreSQL para el HEAD indicado; no cierra por sí sola las brechas operativas restantes ni implica aceptación formal de G.1.
+
+
+## Validación posterior — HEAD `e56098f25d2cff502c825b5ec8221e13e4b8392d`
+
+GitHub Actions:
+- [Push run 46280726025](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280726025): **success**.
+- [Pull request run 46280730746](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280730746): **success**.
+
+Resultados:
+- Suite funcional: **947 passed, 27 skipped, 1 deselected, 1 warning** (156.70 s).
+- Integración PostgreSQL 16: **13 passed** (3.32 s), incluyendo `test_postgresql_process_crash_after_flush_before_commit_rolls_back`.
+- La prueba nueva termina abruptamente un proceso OS después de que SQLAlchemy ejecuta el flush que envía el INSERT del tick y el UPDATE del singleton, pero antes de COMMIT. El proceso padre confirma que PostgreSQL revierte ambas escrituras, conserva `last_issued_sequence == 0` y la frontera `next_tick_at_us`; después de expirar la lease, un propietario nuevo incrementa fencing y emite sequence 1.
+- Junto con el fallo diferido inyectado durante COMMIT y la caída después de un commit confirmado, CI cubre ahora tres resultados transaccionales distintos: rollback por fallo al confirmar, rollback por muerte antes de confirmar y durabilidad/recuperación después de confirmar.
+
+DEC19 volvió a fallar únicamente su diagnóstico no bloqueante de máximo: mediana **3.426 ms**, P95 **3.497 ms**, máximo **11.108 ms**. El log atribuye el outlier a GC Gen2. La etapa está configurada como no bloqueante; el job global terminó success. No se modifica DEC19 ni se afirma que el máximo de 10 ms esté satisfecho.
+
+La ejecución valida los tests indicados en CI; no cierra por sí sola las brechas de operación continua, supervisión, backup/restore, multi-host o integración T2. G.1 sigue pendiente de aceptación formal.
