@@ -5,7 +5,7 @@ import multiprocessing
 import os
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import sessionmaker
 
 import worldsim.server.db as db
