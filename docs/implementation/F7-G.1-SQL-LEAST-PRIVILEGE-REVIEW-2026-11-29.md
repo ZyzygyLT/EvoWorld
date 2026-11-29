@@ -1,6 +1,6 @@
 # F7-G.1 — Revisión de privilegios mínimos del rol SQL
 
-**Estado:** dictamen estático; pendiente validación con un rol PostgreSQL real.  
+**Estado:** dictamen estático y prueba automatizada añadida; pendiente resultado CI verde.  
 **Fecha:** 2026-11-29  
 **Base revisada:** rama `work/solo-world-reliability-2026-11-28`, HEAD documental `6631f44d221a0da41bdf4af4efe0777a8dd610da`.
 
@@ -14,7 +14,7 @@ El coordinador no debe ejecutar `ensure_schema()` en operación normal. La creac
 
 | Objeto | Privilegios del rol runtime | Motivo |
 |---|---|---|
-| `simulation_clock` | `SELECT, UPDATE` | Leer snapshot; adquirir/renovar/liberar lease; avanzar frontera y secuencia. |
+| `simulation_clock` | `SELECT`; `UPDATE` solo de `lease_owner`, `lease_until_us`, `fencing_token`, `updated_at_us`, `last_issued_sequence`, `next_tick_at_us`, `next_tick_interval_seconds`, `interval_seconds` | Leer snapshot y mutar únicamente lease, frontera, cadencia y secuencia; `epoch_at_us` queda inmutable para runtime. |
 | `simulation_clock_ticks` | `SELECT, INSERT` | Consultar secuencia/historial y emitir ticks inmutables. |
 | `simulation_clock_changes` | `SELECT, INSERT` | Consultar y registrar cambios auditables de cadencia. |
 | `users` | `SELECT (id, is_admin)` | Validar que el actor que solicita cambio de cadencia sea administrador. |
@@ -50,4 +50,4 @@ La prueba debe usar PostgreSQL real y registrar la identidad SQL efectiva y los 
 
 ## 5. Conclusión
 
-La matriz anterior es el mínimo esperado derivado del código actual, no una configuración ya desplegada ni una validación de permisos efectivos. Este punto de G.1 permanece **abierto** hasta implementar y ejecutar la prueba de rol restringido. No habilita producción ni inicia G.2.
+La matriz anterior es el mínimo esperado derivado del código actual, no una configuración ya desplegada. `tests/test_global_clock_least_privilege_postgres.py` crea un rol temporal, aplica grants de tabla/columna y prueba operaciones permitidas y denegadas contra PostgreSQL real. La validación permanece **abierta** hasta que CI ejecute la prueba con éxito y se revise su evidencia. No habilita producción ni inicia G.2.
