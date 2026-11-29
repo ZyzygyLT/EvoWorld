@@ -215,3 +215,19 @@ def test_cancel_during_lease_acquisition_releases_the_acquired_lease():
 def test_config_rejects_renewal_not_shorter_than_lease():
     with pytest.raises(ValueError):
         CoordinatorConfig(lease_seconds=10, renew_interval_seconds=10)
+
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_config_rejects_non_finite_poll_intervals(value):
+    with pytest.raises(ValueError, match="finite positive"):
+        CoordinatorConfig(renew_interval_seconds=value)
+
+
+def test_float_environment_parser_rejects_non_finite_values(monkeypatch):
+    from worldsim.server.global_clock_coordinator import _positive_env_float
+
+    for value in ("nan", "inf", "-inf"):
+        monkeypatch.setenv("WORLDSIM_TEST_FLOAT", value)
+        with pytest.raises(ValueError, match="finite and positive"):
+            _positive_env_float("WORLDSIM_TEST_FLOAT", 1.0)
