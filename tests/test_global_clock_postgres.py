@@ -456,3 +456,36 @@ def test_postgresql_rejects_clock_regression_inside_lease_and_tick_transactions(
     assert snapshot.lease_until_us == lease.lease_until_us
     with sessions() as session:
         assert session.scalars(select(SimulationClockTick)).all() == []
+
+
+def test_postgresql_release_expired_matching_lease_is_inert_after_takeover(
+    postgres_clock_env, monkeypatch
+):
+    _engine, sessions, service = postgres_clock_env
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.commit()
+
+    now_us = 10_000_000
+    monkeypatch.setattr(service, "_database_now_us", lambda _session: now_us)
+    expired = service.acquire_lease("pg-expired-but-current", lease_seconds=5)
+    assert expired is not None
+
+    # Matching expired owner/token may clear its row before a successor takes
+    # over. The successor receives a higher fence; the old pair is then inert.
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: expired.lease_until_us
+    )
+    assert service.release_lease("pg-expired-but-current", expired.fencing_token) is True
+
+    replacement = service.acquire_lease("pg-replacement-after-release", lease_seconds=5)
+    assert replacement is not None
+    assert replacement.fencing_token == expired.fencing_token + 1
+    assert service.release_lease("pg-expired-but-current", expired.fencing_token) is False
+    snapshot = service.snapshot()
+    assert snapshot.lease_owner == "pg-replacement-after-release"
+    assert snapshot.fencing_token == replacement.fencing_token
