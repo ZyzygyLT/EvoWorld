@@ -89,6 +89,61 @@ def test_schema_initializes_singleton_once_and_never_resets_it(clock_env):
         assert len(session.scalars(select(SimulationClock)).all()) == 1
 
 
+def test_clock_history_rejects_update_and_delete_at_database_boundary(clock_env):
+    _engine, sessions, _service = clock_env
+    with sessions() as session:
+        session.add(SimulationClockTick(
+            sequence=1,
+            scheduled_at_us=1_000_000,
+            issued_at_us=1_100_000,
+            schedule_interval_seconds=60,
+        ))
+        admin = UserRow(
+            username="clock-history-admin",
+            pw_hash="x",
+            created_at="2026-11-29 00:00:00",
+            is_admin=1,
+        )
+        session.add(admin)
+        session.flush()
+        session.add(SimulationClockChange(
+            admin_user_id=admin.id,
+            requested_at_us=1_100_000,
+            old_interval_seconds=60,
+            new_interval_seconds=30,
+            effective_after_sequence=1,
+            effective_at_us=2_000_000,
+            reason="test append-only",
+        ))
+        session.commit()
+
+    with sessions() as session:
+        with pytest.raises(Exception, match="append-only"):
+            session.execute(text(
+                "UPDATE simulation_clock_ticks SET issued_at_us = 7 WHERE sequence = 1"
+            ))
+            session.commit()
+        session.rollback()
+        with pytest.raises(Exception, match="append-only"):
+            session.execute(text(
+                "DELETE FROM simulation_clock_ticks WHERE sequence = 1"
+            ))
+            session.commit()
+        session.rollback()
+        with pytest.raises(Exception, match="append-only"):
+            session.execute(text(
+                "UPDATE simulation_clock_changes SET reason = 'tampered' WHERE reason = 'test append-only'"
+            ))
+            session.commit()
+        session.rollback()
+        with pytest.raises(Exception, match="append-only"):
+            session.execute(text(
+                "DELETE FROM simulation_clock_changes WHERE reason = 'test append-only'"
+            ))
+            session.commit()
+        session.rollback()
+
+
 def test_lease_exclusion_expiry_and_monotonic_fencing(clock_env, monkeypatch):
     _engine, _sessions, service = clock_env
     now = 1_000_000_000
