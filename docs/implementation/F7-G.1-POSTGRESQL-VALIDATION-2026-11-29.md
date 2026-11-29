@@ -1,0 +1,71 @@
+# F7-G.1 — Informe de validación inicial SQLite/PostgreSQL
+
+**Fecha:** 2026-11-29  
+**Rama:** work/solo-world-reliability-2026-11-28  
+**Commit de código validado:** 4b6001b07d0d7a7e9352932cd632017127b0557c  
+**Estado:** validación inicial satisfactoria; aceptación formal de G.1 pendiente.
+
+## 1. Evidencia CI
+
+Dos ejecuciones del workflow .github/workflows/python-tests.yml sobre el mismo commit terminaron correctamente:
+
+| Evento | Run | Job | Resultado |
+|---|---:|---:|---|
+| push | 46208398227 | 141176304991 | success |
+| pull_request | 46208405151 | 141176314433 | success |
+
+Resultados observados en los logs del job de pull request:
+
+- Suite funcional: **935 passed, 15 skipped, 1 deselected**, 1 warning, 144.99 s.
+- Integración PostgreSQL 16: **1 passed**, 0.74 s.
+- Diagnóstico DEC19: ejecutado aparte, no bloqueante; falló la aserción de máximo y el workflow conservó conclusión success por su configuración explícita continue-on-error.
+
+La prueba excluida de la suite funcional es test_dec19_capture_snapshot_full_budget, que se ejecuta en el paso diagnóstico separado. No se eliminó ni debilitó.
+
+## 2. Cobertura PostgreSQL ejecutada
+
+tests/test_global_clock_postgres.py usa el servicio PostgreSQL 16 efímero de GitHub Actions y realiza:
+
+1. Cuatro llamadas concurrentes a ensure_schema() desde conexiones independientes.
+2. Verificación de singleton, cadencia inicial de 60 segundos, secuencia cero y primera frontera a +60 segundos.
+3. Ocho sesiones independientes compitiendo simultáneamente por el lease; exactamente una obtiene liderazgo.
+4. Emisión de tres ticks vencidos, con secuencias contiguas y fronteras programadas separadas por 60 segundos.
+5. Cambio administrativo de 60 a 30 segundos, preservando el instante y el intervalo de origen de la próxima frontera ya programada.
+6. Expiración del lease, adquisición por un nuevo owner con incremento del fencing token y rechazo del líder anterior al intentar emitir.
+7. Persistencia del historial de cambio y de los ticks.
+8. Segunda ejecución de ensure_schema() sin reiniciar ni alterar el estado durable.
+
+La suite funcional SQLite incluye también test_concurrent_independent_sessions_grant_only_one_live_lease, que compite con ocho sesiones independientes y comprueba que solo una adquiere el lease vigente.
+
+## 3. Límites de la evidencia
+
+La prueba PostgreSQL es integración real contra PostgreSQL 16 en CI, pero no constituye una prueba multi-host de despliegue ni una migración de una base de producción con datos históricos. Tampoco cubre todavía toda la matriz de aceptación de la sección 10 del diseño G.1.
+
+Pendientes concretos antes de aceptar G.1:
+
+- rollback atómico de emisión de ticks e historial/configuración;
+- backlog superior a un lote y continuidad entre lotes;
+- dos emisores concurrentes intentando materializar la misma frontera;
+- recuperación/reinicio con backlog y preservación de fase;
+- pruebas de retroceso/salto del reloj de base de datos;
+- carrera donde el lease expira mientras el motor calcula y T2 intenta confirmar;
+- comprobación del fencing global en T2 (pertenece a la integración G.2; no está implementada todavía);
+- pruebas de migración sobre esquemas previos con datos preexistentes, en SQLite y PostgreSQL;
+- revisión independiente de las transacciones y semánticas de expiración de lease.
+
+Por estos límites, G.1 queda **implementada parcialmente y probada parcialmente**, no aceptada. No habilitar scheduler global, no modificar el ciclo de WorldRunner y no comenzar G.2 hasta cerrar las brechas de G.1 y revisar el contrato.
+
+## 4. Diagnóstico DEC19 conservado
+
+En el mismo job:
+
+- captura completa: mediana **3.426 ms**;
+- P95: **5.063 ms**;
+- máximo: **11.435 ms**;
+- la muestra máxima coincidió con una colección Gen2 de **8.240 ms**.
+
+El máximo contractual de 10 ms no quedó demostrado. El diagnóstico es no bloqueante por configuración explícita del workflow, pero su fallo permanece visible en los logs. No se modificó checkpoint.py, no se alteró el test y no se cambió DEC19.
+
+## 5. Conclusión
+
+La integración inicial del reloj global funciona en las pruebas ejecutadas sobre SQLite y PostgreSQL 16. Esta evidencia valida una base para continuar la auditoría de G.1, pero no demuestra todavía todas las invariantes requeridas para coordinar múltiples procesos y confirmar ticks por mundo de forma segura. El siguiente trabajo debe cerrar esas pruebas faltantes, no activar aún el scheduler.
