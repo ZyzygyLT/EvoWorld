@@ -61,3 +61,18 @@ Resultados:
 DEC19 volvió a fallar únicamente su diagnóstico no bloqueante de máximo: mediana **3.426 ms**, P95 **3.497 ms**, máximo **11.108 ms**. El log atribuye el outlier a GC Gen2. La etapa está configurada como no bloqueante; el job global terminó success. No se modifica DEC19 ni se afirma que el máximo de 10 ms esté satisfecho.
 
 La ejecución valida los tests indicados en CI; no cierra por sí sola las brechas de operación continua, supervisión, backup/restore, multi-host o integración T2. G.1 sigue pendiente de aceptación formal.
+
+
+## Validación de pérdida de ACK post-COMMIT — HEAD `7dbcd1f40b1820622fc4e9caf646b3826e979f3d`
+
+GitHub Actions [push run 46282259927](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46282259927): **success**.
+
+- Suite funcional: **947 passed, 28 skipped, 1 deselected, 1 warning** (149.19 s).
+- PostgreSQL 16: **14 passed** (3.63 s).
+- `test_postgresql_commit_ack_loss_retry_does_not_duplicate_tick` simula que el servidor confirma COMMIT y el cliente pierde el ACK mediante un listener `after_commit` que lanza una excepción. Comprueba que el tick y el cursor ya son durables y que el reintento no emite una secuencia duplicada.
+- El primer intento de esta prueba había fallado por interceptar `Session.commit` después de que SQLAlchemy vaciara `session.new`; se corrigió la inyección para observar `before_flush` y lanzar después de COMMIT.
+- La prueba reveló además que el cleanup podía intentar rollback sobre una sesión cuyo COMMIT ya terminó y ocultar la excepción original. El servicio ahora hace cleanup best-effort en los cinco handlers transaccionales, preservando el error original.
+
+**Límite de interpretación:** esto prueba el resultado ambiguo a nivel de cliente mediante inyección determinista después de COMMIT confirmado. No reproduce una desconexión TCP/DB real en mitad del intercambio COMMIT/ACK, una caída de host ni un failover. DEC19 en este run: mediana **3.475 ms**, P95 **3.567 ms**, máximo **15.222 ms**; la muestra máxima coincidió con GC Gen2 de **12.176 ms**. El paso sigue no bloqueante y el máximo de 10 ms no está demostrado. DEC19 no se modificó.
+
+La validación de código y CI es verde para este HEAD; G.1 permanece pendiente de aceptación formal por las brechas operativas y de revisión independiente indicadas en los demás informes.
