@@ -5,7 +5,7 @@ import multiprocessing
 import os
 
 import pytest
-from sqlalchemy import create_engine, delete, select, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import sessionmaker
 
 import worldsim.server.db as db
@@ -54,7 +54,7 @@ def test_postgresql_real_process_crash_and_restart_preserve_committed_backlog():
             clock.lease_owner = None
             clock.lease_until_us = None
             clock.fencing_token = 0
-            session.execute(delete(SimulationClockTick))
+            session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
             session.commit()
 
         context = multiprocessing.get_context("spawn")
