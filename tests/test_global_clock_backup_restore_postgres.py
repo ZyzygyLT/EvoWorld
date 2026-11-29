@@ -158,7 +158,7 @@ def test_postgresql_custom_dump_restore_preserves_clock_history_and_fencing():
         # The restored stale owner cannot act as leader; a new lease increments
         # the durable fencing token and leaves the restored history unchanged.
         replacement = restored_service.acquire_lease(
-            f"restored-{uuid.uuid4()}", lease_seconds=30
+            str(uuid.uuid4()), lease_seconds=30
         )
         assert replacement is not None
         assert replacement.fencing_token == source_snapshot.fencing_token + 1
