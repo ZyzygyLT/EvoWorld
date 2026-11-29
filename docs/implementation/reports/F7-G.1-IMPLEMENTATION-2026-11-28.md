@@ -60,3 +60,17 @@ Por tanto, el código actual crea y conserva el reloj durable, pero **no cambia 
 3. Revisar migración/idempotencia y casos de rollback.
 4. Integrar el fencing global en el contrato T1/T2 solo cuando el modelo de operación global de G.2 esté definido.
 5. Mantener scheduler y activación autónoma fuera hasta completar la frontera de incorporación por mundo.
+
+
+
+## 5. Actualización de verificación — 2026-11-29
+
+La implementación y los tests posteriores ampliaron la cobertura descrita arriba. En HEAD `48e9952318b4ac4908867bc61e28090c82217f40`, GitHub Actions run [46209755492](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46209755492) terminó con job `success`:
+- Suite funcional: **938 passed, 15 skipped, 1 deselected, 1 warning** (148.38 s).
+- Integración PostgreSQL 16: **1 passed** (0.60 s).
+
+Cobertura nueva confirmada: lease revalidado justo antes de COMMIT con rollback al expirar; rollback atómico al fallar COMMIT; backlog de 501 ticks en dos lotes sin saltos; y emisores concurrentes PostgreSQL sin duplicar fronteras.
+
+DEC19 se ejecutó por separado y falló su aserción de máximo: mediana **2.897 ms**, P95 **2.973 ms**, máximo **10.615 ms**, coincidente con GC Gen2 de **8.038 ms**. El workflow conserva el diagnóstico como no bloqueante. No se debilitó el test ni se modificó el contrato.
+
+**G.1 continúa parcialmente implementada y probada; no aceptada.** Pendiente: migración sobre bases preexistentes con datos en ambos dialectos; retroceso/salto de reloj; reinicio con backlog y fase; revisión independiente de transacciones/leases; ensayo multi-proceso/multi-host; y, en G.2, fencing global verificado dentro de T2 mientras el motor calcula. Scheduler y G.2 permanecen bloqueados hasta el cierre explícito de G.1.
