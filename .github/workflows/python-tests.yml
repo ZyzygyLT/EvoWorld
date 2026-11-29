@@ -43,6 +43,11 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: Install PostgreSQL client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y postgresql-client
+
       - name: Install project and test dependencies
         run: |
           python -m pip install --upgrade pip
@@ -61,6 +66,7 @@ jobs:
           python -m pytest -q -rxX
           tests/test_global_clock_postgres.py
           tests/test_global_clock_process_restart_postgres.py
+          tests/test_global_clock_backup_restore_postgres.py
 
       - name: DEC19 performance diagnostic (non-blocking; known Gen2 GC outlier)
         env:
