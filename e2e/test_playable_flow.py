@@ -34,15 +34,8 @@ def _wait_for_http(url: str, process: subprocess.Popen, timeout: float = 40.0) -
     raise TimeoutError(f"{url} did not become ready: {last_error!r}")
 
 
-@pytest.fixture
-def running_game(tmp_path):
-    db_path = tmp_path / "playable-e2e.sqlite3"
-    env = os.environ.copy()
-    env["WORLDSIM_DB"] = f"sqlite:///{db_path}"
-    env["PYTHONPATH"] = str(ROOT / "src")
-    env["PYTHONUNBUFFERED"] = "1"
-
-    api = subprocess.Popen(
+def _start_api(env: dict[str, str]) -> subprocess.Popen:
+    return subprocess.Popen(
         [
             sys.executable, "-m", "uvicorn",
             "worldsim.server.app:app",
@@ -55,6 +48,27 @@ def running_game(tmp_path):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+
+
+def _stop_process(process: subprocess.Popen) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+@pytest.fixture
+def running_game(tmp_path):
+    db_path = tmp_path / "playable-e2e.sqlite3"
+    env = os.environ.copy()
+    env["WORLDSIM_DB"] = f"sqlite:///{db_path}"
+    env["PYTHONPATH"] = str(ROOT / "src")
+    env["PYTHONUNBUFFERED"] = "1"
+
+    api = _start_api(env)
     web = subprocess.Popen(
         [
             "npm", "run", "start", "--",
@@ -70,16 +84,10 @@ def running_game(tmp_path):
     try:
         _wait_for_http(f"{API_URL}/api/meta", api)
         _wait_for_http(WEB_URL, web)
-        yield
+        yield {"api": api, "env": env}
     finally:
-        for process in (web, api):
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+        _stop_process(web)
+        _stop_process(api)
 
 
 def _register_owner() -> str:
@@ -95,7 +103,7 @@ def _register_owner() -> str:
         return json.loads(response.read())["token"]
 
 
-def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game):
+def test_create_run_leave_restart_and_recover_world(running_game):
     token = _register_owner()
     websocket_urls: list[str] = []
     observed_months: list[int] = []
@@ -173,10 +181,20 @@ def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game)
             page.wait_for_timeout(1_500)
             assert len(websocket_urls) == 1, "leaving a world must cancel its reconnect loop"
 
+            # A real process restart must recover from the same durable SQLite DB.
+            old_api = running_game["api"]
+            _stop_process(old_api)
+            new_api = _start_api(running_game["env"])
+            running_game["api"] = new_api
+            _wait_for_http(f"{API_URL}/api/meta", new_api)
+            page.wait_for_timeout(500)
+
             page.get_by_role("button", name="Playable Journey").click()
             page.locator('span[title="connected"]').wait_for()
-            assert len(websocket_urls) == 2, "reopening a saved world must create one fresh socket"
-            assert max(observed_months) >= paused_month + 3, "reopened world must retain its advanced progress"
+            assert len(websocket_urls) == 2, "recovered world must create one fresh socket"
+            assert max(observed_months) >= paused_month + 3, (
+                "server restart must recover the last confirmed checkpoint month"
+            )
             page.get_by_role("button", name="▶ run").wait_for()
 
         finally:
