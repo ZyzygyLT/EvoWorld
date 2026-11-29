@@ -297,3 +297,17 @@ Corrección de alcance a la sección 13: la revisión directa de los tests confi
 - **Salto y retroceso del reloj:** `test_backward_then_forward_database_clock_preserves_and_drains_boundaries` simula en SQLite el proveedor de hora DB: el retroceso no emite ni rebobina; el salto hacia delante emite todas las fronteras en orden. No es una prueba del reloj físico real ni una matriz equivalente PostgreSQL.
 
 Pendiente de cobertura específica: reinicio del proceso/servicio con backlog y fase preservada; escenarios adicionales de migración desde variantes reales de esquemas y datos; reloj hacia atrás/adelante en PostgreSQL; revisión independiente de transacciones/leases; ensayo multi-proceso/multi-host; y fencing global en T2 durante el cálculo (G.2). La aceptación G.1 sigue pendiente.
+
+
+## 15. Actualización de evidencia y límites — 2026-11-29
+
+La validación de HEAD `e56098f25d2cff502c825b5ec8221e13e4b8392d` terminó success en los workflows push y pull request:
+- Suite funcional: **947 passed, 27 skipped, 1 deselected**.
+- PostgreSQL 16: **13 passed**.
+- PostgreSQL incluye la prueba de caída de proceso tras flush y antes de COMMIT, que confirma rollback de tick y cursor, seguida de takeover con fencing incrementado y emisión de secuencia 1.
+- También están validados el fallo diferido durante COMMIT y la caída abrupta posterior a un commit confirmado.
+- El salto/retroceso del proveedor de hora DB está probado en ambos dialectos mediante inyección del valor de hora; no equivale a cambiar el reloj físico del host.
+
+DEC19 sigue intacta. En esta ejecución su paso diagnóstico no bloqueante registró mediana **3.426 ms**, P95 **3.497 ms** y máximo **11.108 ms**; el máximo contractual de 10 ms no se considera demostrado.
+
+G.1 aún no satisface todos los criterios de aceptación: falta evidencia de pérdida de ACK/resultado incierto durante COMMIT, reinicio integral del coordinador y supervisión, multi-host/partición/failover, backup/restore ensayado, observabilidad operacional y revisión independiente del aislamiento/driver. El fencing global durante T2 se reserva a G.2 y no debe presentarse como parte implementada de G.1. No activar scheduler ni iniciar G.2 antes de la aceptación formal.
