@@ -26,6 +26,7 @@ from worldsim.server.db import (
 from worldsim.server.global_clock import (
     GlobalClockLeaseLost,
     GlobalClockService,
+    GlobalClockTimeRegression,
 )
 
 
@@ -407,3 +408,51 @@ def test_postgresql_service_restart_reacquires_and_drains_durable_backlog(
             select(SimulationClockTick).order_by(SimulationClockTick.sequence)
         ).all()
         assert [row.sequence for row in rows] == [1, 2, 3]
+
+
+def test_postgresql_rejects_clock_regression_inside_lease_and_tick_transactions(
+    postgres_clock_env, monkeypatch
+):
+    _engine, sessions, service = postgres_clock_env
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.epoch_at_us = 0
+        clock.interval_seconds = 1
+        clock.next_tick_at_us = 1_000_000
+        clock.next_tick_interval_seconds = 1
+        clock.last_issued_sequence = 0
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.execute(delete(SimulationClockTick))
+        session.commit()
+
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: 3_500_000
+    )
+    lease = service.acquire_lease("pg-regressing-clock", lease_seconds=10)
+    assert lease is not None
+
+    issue_reads = iter((3_500_000, 1_500_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(issue_reads)
+    )
+    with pytest.raises(GlobalClockTimeRegression):
+        service.issue_due_ticks("pg-regressing-clock", lease.fencing_token)
+
+    renewal_reads = iter((2_000_000, 1_500_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(renewal_reads)
+    )
+    with pytest.raises(GlobalClockTimeRegression):
+        service.renew_lease(
+            "pg-regressing-clock", lease.fencing_token, lease_seconds=10
+        )
+
+    snapshot = service.snapshot()
+    assert snapshot.last_issued_sequence == 0
+    assert snapshot.next_tick_at_us == 1_000_000
+    assert snapshot.lease_until_us == lease.lease_until_us
+    with sessions() as session:
+        assert session.scalars(select(SimulationClockTick)).all() == []
