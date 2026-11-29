@@ -83,7 +83,7 @@ def running_game(tmp_path):
 
 
 def _register_owner() -> str:
-    payload = json.dumps({"username": "playable-e2e-owner", "password": "pass1234"}).encode()
+    payload = json.dumps({"username": "playablee2eowner", "password": "pass1234"}).encode()
     request = Request(
         f"{API_URL}/api/auth/register",
         data=payload,
@@ -101,34 +101,36 @@ def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game)
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        page: Page = browser.new_page()
-        page.set_default_timeout(20_000)
-        page.add_init_script(
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
             "localStorage.setItem('worldsim_token', "
             + json.dumps(token)
             + "); localStorage.setItem('worldsim_lang', 'en');"
         )
-        page.on("websocket", lambda socket: websocket_urls.append(socket.url))
+            page.on("websocket", lambda socket: websocket_urls.append(socket.url))
 
-        page.goto(WEB_URL, wait_until="networkidle")
-        page.get_by_role("button", name="my worlds").wait_for()
-        page.get_by_role("button", name="my worlds").click()
+            page.goto(WEB_URL, wait_until="networkidle")
+            page.get_by_role("button", name="my worlds").wait_for()
+            page.get_by_role("button", name="my worlds").click()
 
-        page.get_by_placeholder("e.g. The Shattered Vale").fill("Playable Journey")
-        page.get_by_label("Map size").select_option("small")
-        page.get_by_role("button", name="🌍 generate & observe").click()
+            page.get_by_placeholder("e.g. The Shattered Vale").fill("Playable Journey")
+            page.get_by_label("Map size").select_option("small")
+            page.get_by_role("button", name="🌍 generate & observe").click()
 
-        page.locator('span[title="connected"]').wait_for()
-        page.locator("canvas").first.wait_for()
-        assert len(websocket_urls) == 1
+            page.locator('span[title="connected"]').wait_for()
+            page.locator("canvas").first.wait_for()
+            assert len(websocket_urls) == 1
 
-        page.get_by_role("button", name="‹ worlds").click()
-        page.get_by_role("button", name="🌍 generate & observe").wait_for()
-        page.wait_for_timeout(1_500)
-        assert len(websocket_urls) == 1, "leaving a world must cancel its reconnect loop"
+            page.get_by_role("button", name="‹ worlds").click()
+            page.get_by_role("button", name="🌍 generate & observe").wait_for()
+            page.wait_for_timeout(1_500)
+            assert len(websocket_urls) == 1, "leaving a world must cancel its reconnect loop"
 
-        page.get_by_role("button", name="Playable Journey").click()
-        page.locator('span[title="connected"]').wait_for()
-        assert len(websocket_urls) == 2, "reopening a saved world must create one fresh socket"
+            page.get_by_role("button", name="Playable Journey").click()
+            page.locator('span[title="connected"]').wait_for()
+            assert len(websocket_urls) == 2, "reopening a saved world must create one fresh socket"
 
-        browser.close()
+        finally:
+            browser.close()
