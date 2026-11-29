@@ -1,6 +1,6 @@
 # F7-G.1 — Diseño técnico del reloj global durable
 
-**Estado:** diseño técnico propuesto; implementación inicial de esquema/servicio publicada; aceptación formal pendiente.  
+**Estado:** diseño técnico implementado parcialmente y validado en CI sobre SQLite y PostgreSQL 16; aceptación formal de G.1 pendiente.  
 **Fecha:** 2026-11-28  
 **Rama:** `work/solo-world-reliability-2026-11-28`  
 **Contrato:** `F7-G-R0-DEF.IN.md`  
@@ -10,7 +10,7 @@
 
 Definir una única autoridad temporal durable que emita ticks globales, conserve cada frontera temporal durante reinicios y permita ajustar administrativamente la cadencia sin borrar, fusionar, duplicar ni reordenar ticks.
 
-Este documento diseña F7-G.1. La implementación inicial de esquema, singleton, lease, emisión de ticks y cambio de cadencia está en `db.py` y `global_clock.py`; su verificación está pendiente. No implementa el scheduler por mundo, la incorporación/cursor por mundo, el catch-up ni los endpoints administrativos. Esos trabajos pertenecen a G.2–G.6.
+Este documento define F7-G.1. La implementación inicial de esquema, singleton, lease, emisión de ticks y cambio de cadencia está en `db.py` y `global_clock.py`. La cobertura inicial de ambos dialectos está en `tests/test_global_clock.py` y `tests/test_global_clock_postgres.py`; los resultados verificables se registran en `F7-G.1-POSTGRESQL-VALIDATION-2026-11-29.md`. No implementa el scheduler por mundo, la incorporación/cursor por mundo, el catch-up ni los endpoints administrativos. Esos trabajos pertenecen a G.2–G.6.
 
 Decisiones de producto vinculantes:
 - 60 segundos reales por tick global como valor inicial.
@@ -216,7 +216,19 @@ Si el token global ya no es vigente, el resultado calculado por el proceso obsol
 21. Usuario no administrador recibe 403; anónimo recibe 401; motivo/intervalo inválidos reciben 400.
 22. No se pueden editar/eliminar registros históricos mediante la API.
 
-Las pruebas de concurrencia deben ejecutarse con sesiones/conexiones independientes. La matriz de integración debe cubrir SQLite y PostgreSQL; no simular exclusión entre procesos con un único `asyncio.Lock`.
+Las pruebas de concurrencia deben ejecutarse con sesiones/conexiones independientes. La matriz de integración debe cubrir SQLite y PostgreSQL; no simular exclusión entre procesos con un único `asyncio.Lock`. La cobertura implementada actualmente es parcial: no sustituye todos los casos enumerados en esta sección.
+
+## 10.1 Evidencia ejecutada en CI (2026-11-29)
+
+- Commit validado: `4b6001b` (SHA completo registrado en GitHub).
+- GitHub Actions push: run `46208398227`, job `141176304991`, conclusión `success`.
+- GitHub Actions pull request: run `46208405151`, job `141176314433`, conclusión `success`.
+- Suite funcional: **935 passed, 15 skipped, 1 deselected**.
+- Integración PostgreSQL 16: **1 passed** en `tests/test_global_clock_postgres.py`. El test cubre cuatro inicializaciones concurrentes del esquema, ocho sesiones independientes compitiendo por el lease, emisión de tres ticks vencidos, cambio de cadencia conservando la próxima frontera, adquisición tras expiración con incremento de fencing, rechazo del líder obsoleto y reinicialización idempotente.
+- La prueba SQLite de ocho sesiones independientes compitiendo por un lease está incluida en la suite funcional.
+- El test PostgreSQL usa una base efímera del servicio CI. No acredita migración de datos de producción ni pruebas multi-host reales.
+- El diagnóstico DEC19 no bloqueante falló su aserción de máximo: mediana **3.426 ms**, P95 **5.063 ms**, máximo **11.435 ms**; la muestra máxima coincidió con una colección Gen2 de **8.240 ms**. No se modificó checkpoint.py ni se relajó el test. El máximo contractual de 10 ms sigue sin demostrarse.
+- Warning de regresión: StarletteDeprecationWarning deprecación relacionada con httpx/TestClient; no bloqueó la suite.
 
 ## 11. Criterios de aceptación de G.1
 
