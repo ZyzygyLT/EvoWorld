@@ -32,6 +32,10 @@ class GlobalClockLeaseLost(GlobalClockError):
     """The caller no longer owns the current durable coordinator lease."""
 
 
+class GlobalClockTimeRegression(GlobalClockError):
+    """The database clock moved backwards during a time-sensitive transaction."""
+
+
 class GlobalClockBacklogPending(GlobalClockError):
     """A cadence change cannot pass unmaterialized boundaries."""
 
@@ -233,6 +237,10 @@ class GlobalClockService:
             # immediately before commit. Never revive an expired lease with
             # the same fencing token after a slow transaction.
             commit_now_us = self._database_now_us(session)
+            if commit_now_us < now_us:
+                raise GlobalClockTimeRegression(
+                    "database clock moved backwards during lease renewal"
+                )
             if int(clock.lease_until_us) <= commit_now_us:
                 raise GlobalClockLeaseLost(
                     "lease expired before renewal could commit"
@@ -330,6 +338,10 @@ class GlobalClockService:
                 # Recheck DB time immediately before commit so a long batch
                 # cannot publish ticks after its leadership lease expired.
                 commit_now_us = self._database_now_us(session)
+                if commit_now_us < now_us:
+                    raise GlobalClockTimeRegression(
+                        "database clock moved backwards during tick issuance"
+                    )
                 if (
                     clock.lease_owner != owner
                     or int(clock.fencing_token) != fencing_token
