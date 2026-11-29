@@ -81,3 +81,10 @@ DEC19: mediana **2.226 ms**, P95 **2.273 ms**, máximo **13.014 ms**, con GC Gen
 La CI nueva cierra las brechas de ejecución de los triggers y de la prueba de caída abrupta señaladas en las secciones anteriores. También acredita rollback ante una excepción diferida real al COMMIT. No acredita todavía: caída por pérdida de conexión durante COMMIT y resultado incierto para el cliente; fallos inyectados en todos los puntos de adquisición/renovación/liberación; reinicio integral del coordinador y supervisión como proceso nuevo; multi-host/partición de red; matriz completa de saltos y retrocesos de reloj y migraciones históricas; backups/restauración y observabilidad operacional; auditoría externa del aislamiento/driver. El fencing global dentro de T2 sigue reservado a G.2.
 
 Por tanto, G.1 sigue **no aceptada**; scheduler desactivado y G.2 no iniciado.
+
+
+## Confirmación de caída pre-COMMIT en CI — HEAD `e56098f25d2cff502c825b5ec8221e13e4b8392d`
+
+Ambos workflows de GitHub Actions (push run 46280726025 y PR run 46280730746) terminaron **success**. La suite funcional reportó **947 passed, 27 skipped, 1 deselected** y PostgreSQL 16 **13 passed**. La nueva prueba `test_postgresql_process_crash_after_flush_before_commit_rolls_back` ya está incluida en ese conteo y pasó. Verifica que la muerte del proceso tras flush y antes de COMMIT revierte tick y cursor; un owner sucesor incrementa fencing y emite la primera secuencia pendiente.
+
+La matriz de evidencia ahora cubre fallo diferido durante COMMIT, muerte pre-COMMIT y muerte post-COMMIT. No cubre resultado ambiguo por pérdida del ACK de COMMIT, caída del host ni multi-host. DEC19 sigue con máximo fuera del umbral en su paso no bloqueante (11.108 ms, con GC Gen2); no se toca ni se considera aprobado. G.1 no queda aceptada por esta validación aislada.
