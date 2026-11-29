@@ -273,3 +273,38 @@ def test_postgresql_legacy_world_rows_survive_additive_migration(
         migration_engine.dispose()
         with engine.begin() as connection:
             connection.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
+
+
+def test_postgresql_lease_acquire_and_renewal_revalidate_commit_time(
+    postgres_clock_env, monkeypatch
+):
+    _engine, sessions, service = postgres_clock_env
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.commit()
+
+    acquisition_times = iter((1_000_000, 5_000_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(acquisition_times)
+    )
+    lease = service.acquire_lease("pg-slow-acquirer", lease_seconds=10)
+    assert lease is not None
+    assert lease.lease_until_us == 15_000_000
+
+    renewal_times = iter((14_000_000, 15_000_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(renewal_times)
+    )
+    with pytest.raises(GlobalClockLeaseLost, match="expired before renewal"):
+        service.renew_lease(
+            "pg-slow-acquirer", lease.fencing_token, lease_seconds=10
+        )
+
+    snapshot = service.snapshot()
+    assert snapshot.lease_owner == "pg-slow-acquirer"
+    assert snapshot.fencing_token == lease.fencing_token
+    assert snapshot.lease_until_us == 15_000_000
