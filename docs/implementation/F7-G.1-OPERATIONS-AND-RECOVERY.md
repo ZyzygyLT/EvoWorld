@@ -98,3 +98,18 @@ G.1 continúa pendiente de aceptación formal. No se activa el daemon en producc
 ### Nota de precisión — diagnóstico DEC19 del commit documental `5c65cff`
 
 El workflow del commit `5c65cff` terminó con conclusión global `success`, porque el paso DEC19 está configurado como diagnóstico no bloqueante. Su ejecución de `test_dec19_capture_snapshot_full_budget` terminó, sin embargo, con **1 failed**: máximo de captura **11.060 ms** frente al presupuesto de 10 ms; mediana **2.835 ms** y P95 **2.923 ms**. La pausa Gen2 atribuida a la muestra más lenta fue **8.554 ms**. La suite funcional (957 passed) y la suite PostgreSQL (16 passed) sí pasaron. Por tanto, el resultado de CI es verde para los checks bloqueantes, pero DEC19 sigue sin demostrar el límite máximo y su diagnóstico no debe interpretarse como un test aprobado.
+
+
+## Validación de revalidación de lease y fallo de liberación — 2026-11-29
+
+HEAD `35c59164769f4b38e2e85b66c9f1cefcd66d2ffd`; GitHub Actions push [46288553779](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46288553779) y PR [46288560548](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46288560548), ambos con conclusión global `success`:
+- Regresión funcional: **959 passed, 30 skipped, 1 deselected, 1 warning**.
+- Integración PostgreSQL: **16 passed**.
+
+La adquisición ahora vuelve a consultar la hora de DB inmediatamente antes de mutar la fila. Una regresión entre muestras aborta sin adquirir ni incrementar fencing; la muestra final gobierna la vigencia y el vencimiento. Si la lease previa vence durante la adquisición, el nuevo owner no queda calculado con la primera hora obsoleta. La prueba PostgreSQL de adquisición/renovación verifica también el rollback y que se conserva el vencimiento durable original.
+
+El coordinador ya no oculta un error ordinario de liberación de lease durante SIGTERM: marca FAILED y propaga el fallo. La excepción es cuando ya se está propagando una cancelación, que conserva prioridad. Esta prueba unitaria complementa la prueba de proceso SIGTERM que demuestra liberación exitosa.
+
+DEC19 se ejecutó como paso diagnóstico no bloqueante y su aserción de máximo falló: mediana **2.775 ms**, P95 **2.888 ms**, máximo **11.215 ms**; la muestra máxima coincidió con una colección Gen2 de **8.747 ms**. El job global permanece success porque ese diagnóstico tiene `continue-on-error`; no debe describirse como DEC19 aprobado. No se modificó DEC19 ni su implementación.
+
+G.1 permanece pendiente de aceptación formal. No habilitar el daemon en producción ni iniciar G.2.
