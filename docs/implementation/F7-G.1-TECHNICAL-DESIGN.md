@@ -254,3 +254,35 @@ G.1 no se acepta hasta demostrar:
 - Cambios a rankings, desafíos, historias o privacidad.
 
 **Conclusión:** el reloj global es una secuencia durable de fronteras UTC, no un temporizador en memoria. El intervalo inicial es 60 segundos; la fase y la secuencia sobreviven reinicios; los cambios administrativos se aplican en una frontera futura definida; y un lease con fencing impide que dos procesos actúen como autoridad simultáneamente.
+
+
+
+## 13. Estado actualizado tras hardening y CI (2026-11-29)
+
+Esta sección prevalece sobre cualquier estado provisional anterior de las secciones 10–11 y de los informes enlazados.
+
+CI sobre HEAD `48e9952318b4ac4908867bc61e28090c82217f40`, run [46209755492](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46209755492), job `141180590080`:
+- Suite funcional: **938 passed, 15 skipped, 1 deselected, 1 warning** (148.38 s).
+- PostgreSQL 16: **1 passed** (0.60 s).
+- El job terminó `success`. DEC19 se ejecutó como diagnóstico separado con `continue-on-error`; su aserción de máximo falló y no debe interpretarse como aprobada.
+
+Hardening ahora cubierto por pruebas:
+- Revalidación de owner, fencing token y expiración del lease con hora DB inmediatamente antes de COMMIT; la tanda se revierte si el lease expira durante la emisión.
+- Rollback de emisión cuando falla COMMIT: no persiste ticks ni se adelanta el singleton.
+- Backlog de 501 ticks procesado en dos lotes, con continuidad de secuencia y fronteras.
+- Emisores concurrentes PostgreSQL intentando materializar las mismas fronteras: exclusión y ausencia de duplicados.
+
+**Brechas todavía abiertas; G.1 no se acepta:**
+1. Migración real desde esquemas previos con datos preexistentes en SQLite y PostgreSQL, incluyendo preservación integral de tablas y filas ajenas al reloj.
+2. Pruebas explícitas de retroceso y salto del reloj de base de datos, además de reinicio del proceso con backlog y fase preservada.
+3. Revisión independiente de transacciones, aislamiento, bloqueos, leases y recuperación ante caída en cada punto de commit.
+4. Prueba multi-proceso/multi-host de despliegue (la integración PostgreSQL de CI no equivale a un ensayo multi-host).
+5. La carrera de expiración mientras el motor calcula y el rechazo en T2 requiere integración con fencing global en G.2; no está implementada y no se debe fingir que G.1 la cubre.
+
+No activar scheduler, no integrar reloj en RecoveryCoordinator y no iniciar G.2 hasta resolver la frontera de aceptación de G.1. Mantener DEC19 intacta.
+
+### Diagnóstico DEC19 en esta ejecución
+
+- Captura completa: mediana **2.897 ms**, P95 **2.973 ms**, máximo **10.615 ms**.
+- La muestra máxima (#7) coincidió con una colección GC Gen2 de **8.038 ms**.
+- La aserción de máximo ≤ 10 ms falló. El paso es no bloqueante y el job global terminó success; el requisito de máximo no está demostrado. No se alteraron checkpoint.py, el test ni DEC19.
