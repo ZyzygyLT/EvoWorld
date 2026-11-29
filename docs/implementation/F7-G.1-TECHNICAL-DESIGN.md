@@ -391,3 +391,17 @@ La prueba PostgreSQL `test_postgresql_real_network_partition_fences_old_coordina
 GitHub Actions push [46293265510](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46293265510) y PR [46293269937](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46293269937) terminaron con conclusión global success. La integración PostgreSQL reportó **20 passed** en ambos workflows, incluyendo la prueba de partición. El error inicial del test por colisión del nombre `select` fue corregido usando el alias explícito `socket_select`; el HEAD final de CI es `63e95f0e086eb5e6c9b89be05b1ead0e64abc09b`.
 
 DEC19 se ejecutó como diagnóstico no bloqueante y su aserción de máximo volvió a fallar: push **12.987 ms** (mediana 2.212 ms, P95 2.268 ms) y PR **15.057 ms** (mediana 3.955 ms, P95 4.097 ms). En ambos casos el máximo coincidió con una pausa Gen2. El job global success no significa que DEC19 cumpla el máximo de 10 ms; DEC19 permanece intacta.
+
+
+## Backup lógico PostgreSQL 16 y restauración en base aislada — HEAD `15ad39f9e6ac90605ba577e59b3cb29379e2418c`
+
+Se añadió `tests/test_global_clock_backup_restore_postgres.py::test_postgresql_custom_dump_restore_preserves_clock_history_and_fencing`. La prueba crea bases PostgreSQL independientes de origen y destino, prepara tres ticks globales y una lease expirada, ejecuta `pg_dump --format=custom --no-owner --no-acl` y `pg_restore --exit-on-error --no-owner --no-acl`, y compara el estado del singleton y el historial restaurado. También comprueba que los triggers de inmutabilidad de las tablas históricas están presentes tras la restauración, que un nuevo propietario adquiere fencing token anterior + 1 y que la secuencia restaurada continúa en [1, 2, 3] sin duplicar ni perder ticks.
+
+Los workflows usan herramientas cliente PostgreSQL **16.16**, ejecutadas desde contenedores `postgres:16`, para evitar incompatibilidad de `pg_restore` con el servidor PostgreSQL 16. En el commit `15ad39f9e6ac90605ba577e59b3cb29379e2418c`, push [46295765100](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46295765100) y PR [46295768922](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46295768922) terminaron success:
+- Regresión funcional: **959 passed, 35 skipped, 1 deselected, 1 warning** en ambos.
+- Integración PostgreSQL global clock: **21 passed** en ambos, incluyendo backup/restore, partición TCP, reinicio y competencia de coordinadores.
+- Los pasos de configuración informaron `pg_dump (PostgreSQL) 16.16` y `pg_restore (PostgreSQL) 16.16`.
+
+La prueba demuestra restauración lógica custom-format dentro del entorno PostgreSQL 16 de CI y continuidad de datos/fencing. No demuestra restauración de un backup de producción, recuperación PITR/WAL, backup físico, failover, compatibilidad entre versiones mayores distintas, ni permisos/roles SQL de producción. DEC19 continúa sin cambios: su diagnóstico no bloqueante tuvo una aserción fallida de máximo **10.571 ms** en push y **10.843 ms** en PR, coincidente con pausa Gen2; no se considera un fallo de la regresión ni de la suite PostgreSQL.
+
+G.1 sigue pendiente de aceptación formal. No activar el daemon ni iniciar G.2.
