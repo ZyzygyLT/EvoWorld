@@ -423,3 +423,77 @@ def test_postgresql_coordinator_sigterm_releases_lease_cleanly():
             process.kill()
             process.wait(timeout=10)
         engine.dispose()
+
+
+def test_postgresql_two_real_coordinators_elect_one_leader():
+    """Two independent daemon processes must share one durable leadership slot."""
+    url = os.environ.get("WORLDSIM_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("WORLDSIM_TEST_POSTGRES_URL is not configured")
+
+    engine = create_engine(url, pool_pre_ping=True)
+    first = second = None
+    try:
+        db.ensure_schema(engine)
+        sessions = sessionmaker(bind=engine)
+        with sessions() as session:
+            now_us = int(session.scalar(text(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+            )))
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            clock.epoch_at_us = 0
+            clock.interval_seconds = 60
+            clock.next_tick_at_us = now_us - 1_000_000
+            clock.next_tick_interval_seconds = 60
+            clock.last_issued_sequence = 0
+            clock.lease_owner = None
+            clock.lease_until_us = None
+            clock.fencing_token = 0
+            session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
+            session.commit()
+
+        child_env = os.environ.copy()
+        child_env["WORLDSIM_DB"] = engine.url.render_as_string(hide_password=False)
+        child_env["WORLDSIM_CLOCK_LEASE_SECONDS"] = "3"
+        child_env["WORLDSIM_CLOCK_RENEW_SECONDS"] = "0.5"
+        child_env["WORLDSIM_CLOCK_FOLLOWER_POLL_SECONDS"] = "0.05"
+        child_env["WORLDSIM_CLOCK_IDLE_POLL_SECONDS"] = "0.05"
+        child_env["WORLDSIM_CLOCK_BATCH_SIZE"] = "1"
+
+        command = [
+            sys.executable, "-m", "worldsim.server.global_clock_coordinator"
+        ]
+        first = subprocess.Popen(
+            command, env=child_env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        second = subprocess.Popen(
+            command, env=child_env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+
+        assert _wait_for_tick_sequence(sessions, 1), (
+            "neither daemon issued the first due tick"
+        )
+        # Keep both processes alive across several follower polls and a lease
+        # renewal. The singleton must retain one owner/token and one tick.
+        time.sleep(1.0)
+        assert first.poll() is None
+        assert second.poll() is None
+        with sessions() as session:
+            clock = session.get(SimulationClock, 1)
+            rows = session.scalars(
+                select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+            ).all()
+            assert clock is not None
+            assert clock.lease_owner
+            assert clock.fencing_token == 1
+            assert clock.last_issued_sequence == 1
+            assert [row.sequence for row in rows] == [1]
+    finally:
+        for process in (first, second):
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+        engine.dispose()
