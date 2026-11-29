@@ -1,0 +1,108 @@
+"""Least-privilege PostgreSQL role integration test for the global clock."""
+from __future__ import annotations
+
+import os
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import sessionmaker
+
+from worldsim.server import db
+from worldsim.server.db import UserRow
+from worldsim.server.global_clock import GlobalClockService
+
+
+@pytest.fixture
+def restricted_clock_service():
+    url = os.environ.get("WORLDSIM_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("WORLDSIM_TEST_POSTGRES_URL is not configured")
+
+    admin_engine = create_engine(url, pool_pre_ping=True)
+    db.ensure_schema(admin_engine)
+    role = f"clock_rt_{uuid4().hex[:16]}"
+    password = uuid4().hex
+    try:
+        with admin_engine.begin() as conn:
+            conn.exec_driver_sql(f'CREATE ROLE "{role}" LOGIN PASSWORD \'{password}\'')
+            conn.exec_driver_sql(f'GRANT CONNECT ON DATABASE "{conn.exec_driver_sql("SELECT current_database()").scalar_one()}" TO "{role}"')
+            conn.exec_driver_sql(f'GRANT USAGE ON SCHEMA public TO "{role}"')
+            conn.exec_driver_sql(f'GRANT SELECT, UPDATE ON TABLE simulation_clock TO "{role}"')
+            conn.exec_driver_sql(f'GRANT SELECT, INSERT ON TABLE simulation_clock_ticks TO "{role}"')
+            conn.exec_driver_sql(f'GRANT SELECT, INSERT ON TABLE simulation_clock_changes TO "{role}"')
+            conn.exec_driver_sql(f'GRANT SELECT (id, is_admin) ON TABLE users TO "{role}"')
+
+        runtime_url = make_url(url).set(username=role, password=password)
+        runtime_engine = create_engine(runtime_url, pool_pre_ping=True)
+        sessions = sessionmaker(bind=runtime_engine)
+        yield admin_engine, runtime_engine, sessions, role
+        runtime_engine.dispose()
+    finally:
+        with admin_engine.begin() as conn:
+            conn.exec_driver_sql(f'DROP OWNED BY "{role}"')
+            conn.exec_driver_sql(f'DROP ROLE IF EXISTS "{role}"')
+        admin_engine.dispose()
+
+
+def test_postgresql_clock_runtime_role_has_only_required_privileges(
+    restricted_clock_service,
+):
+    admin_engine, runtime_engine, sessions, role = restricted_clock_service
+    service = GlobalClockService(sessions)
+
+    # Runtime path: snapshot, lease operations and durable tick insertion.
+    service.snapshot()
+    lease = service.acquire_lease(f"restricted-{role}", lease_seconds=60)
+    assert lease is not None
+    service.renew_lease(lease.owner, lease.fencing_token, lease_seconds=60)
+    service.issue_due_ticks(lease.owner, lease.fencing_token)
+    service.release_lease(lease.owner, lease.fencing_token)
+
+    with admin_engine.begin() as conn:
+        admin = UserRow(
+            username=f"restricted-admin-{uuid4()}",
+            pw_hash="test-only",
+            created_at="2026-11-29T00:00:00Z",
+            is_admin=1,
+        )
+        # ORM insertion through a privileged session.
+        from sqlalchemy.orm import Session
+        with Session(bind=conn) as session:
+            session.add(admin)
+            session.flush()
+            admin_id = admin.id
+            session.commit()
+
+    assert service.change_interval(
+        admin_user_id=admin_id,
+        new_interval_seconds=61,
+        reason="least privilege integration",
+    ).changed
+
+    forbidden = (
+        "UPDATE simulation_clock_ticks SET issued_at_us = issued_at_us WHERE sequence = 1",
+        "DELETE FROM simulation_clock_ticks",
+        "UPDATE simulation_clock_changes SET reason = reason",
+        "DELETE FROM simulation_clock_changes",
+        "TRUNCATE simulation_clock_ticks",
+        "CREATE TABLE forbidden_runtime_ddl (id INTEGER)",
+        "UPDATE users SET is_admin = 0",
+        "SELECT pw_hash FROM users LIMIT 1",
+    )
+    with sessions() as session:
+        for statement in forbidden:
+            with pytest.raises(Exception):
+                session.execute(text(statement))
+                session.rollback()
+
+    with sessions() as session:
+        grants = session.execute(text(
+            "SELECT has_table_privilege(current_user, 'simulation_clock', 'UPDATE'), "
+            "has_table_privilege(current_user, 'simulation_clock_ticks', 'DELETE'), "
+            "has_table_privilege(current_user, 'simulation_clock_ticks', 'TRUNCATE'), "
+            "has_table_privilege(current_user, 'simulation_clock_changes', 'UPDATE'), "
+            "has_table_privilege(current_user, 'users', 'UPDATE')"
+        )).one()
+        assert grants == (True, False, False, False, False)
