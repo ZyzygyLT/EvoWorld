@@ -1,6 +1,6 @@
 # F7-G.1 — Diseño técnico del reloj global durable
 
-**Estado:** diseño técnico propuesto; no implementado ni aceptado formalmente.  
+**Estado:** diseño técnico propuesto; implementación inicial de esquema/servicio publicada; aceptación formal pendiente.  
 **Fecha:** 2026-11-28  
 **Rama:** `work/solo-world-reliability-2026-11-28`  
 **Contrato:** `F7-G-R0-DEF.IN.md`  
@@ -10,7 +10,7 @@
 
 Definir una única autoridad temporal durable que emita ticks globales, conserve cada frontera temporal durante reinicios y permita ajustar administrativamente la cadencia sin borrar, fusionar, duplicar ni reordenar ticks.
 
-Este documento diseña F7-G.1. No implementa el scheduler por mundo, la incorporación/cursor por mundo, el catch-up ni los endpoints administrativos. Esos trabajos pertenecen a G.2–G.6.
+Este documento diseña F7-G.1. La implementación inicial de esquema, singleton, lease, emisión de ticks y cambio de cadencia está en `db.py` y `global_clock.py`; su verificación está pendiente. No implementa el scheduler por mundo, la incorporación/cursor por mundo, el catch-up ni los endpoints administrativos. Esos trabajos pertenecen a G.2–G.6.
 
 Decisiones de producto vinculantes:
 - 60 segundos reales por tick global como valor inicial.
