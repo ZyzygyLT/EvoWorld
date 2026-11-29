@@ -226,3 +226,18 @@ Rama aislada: `work/solo-world-reliability-2026-11-28`.
 - El catch-up, la persistencia de velocidad y el límite por propietario requieren un diseño separado que preserve T1/T2, determinismo, fencing y recuperación. No se deben simular con ticks desde WebSocket ni alterar los contratos DEC01/DEC09/DEC19.
 
 Esta reconciliación no declara aceptación de F7-F I2 ni de la rama de fiabilidad. La aceptación dependerá de pruebas ejecutadas, revisión del diff y evidencia de recuperación.
+
+
+
+## Actualización autoritativa F7-G.1 — 2026-11-29
+
+Esta actualización prevalece sobre las notas provisionales anteriores de F7-G.1 dentro de este archivo.
+
+- HEAD de evidencia: `48e9952318b4ac4908867bc61e28090c82217f40`.
+- GitHub Actions [run 46209755492](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46209755492): job `success`.
+- Suite funcional: **938 passed, 15 skipped, 1 deselected, 1 warning**.
+- PostgreSQL 16: **1 passed**.
+- Cobertura confirmada: expiración del lease durante emisión con revalidación justo antes de COMMIT y rollback; rollback ante fallo de COMMIT; backlog de 501 ticks procesado en dos lotes sin saltos; emisores concurrentes PostgreSQL sin duplicados.
+- DEC19: mediana **2.897 ms**, P95 **2.973 ms**, máximo **10.615 ms**; la muestra máxima coincidió con GC Gen2 **8.038 ms**. Su paso diagnóstico es no bloqueante; el máximo de 10 ms sigue sin demostrarse y no se debilitó el test.
+
+**Estado:** F7-G.1 parcialmente implementada y probada; **no aceptada**. Pendiente: migración desde esquemas previos con datos reales de SQLite y PostgreSQL; retroceso/salto del reloj DB; reinicio con backlog y preservación de fase; revisión independiente de transacciones/leases; prueba multi-proceso/multi-host; y el fencing global en T2 durante cálculo del motor, que pertenece a la integración G.2. El scheduler permanece desactivado y G.2 no está autorizado por el estado técnico actual hasta cerrar G.1.
