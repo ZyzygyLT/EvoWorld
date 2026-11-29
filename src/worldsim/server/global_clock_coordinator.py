@@ -134,6 +134,7 @@ class GlobalClockCoordinator:
         self.state = CoordinatorState.STARTING
         loop = asyncio.get_running_loop()
         renew_at = 0.0
+        cancellation_pending = False
         try:
             while not self._stop_event.is_set():
                 if self._lease is None:
@@ -222,6 +223,7 @@ class GlobalClockCoordinator:
                     self.state = CoordinatorState.FOLLOWER
                     await self._wait_or_stop(self.config.follower_poll_seconds)
         except asyncio.CancelledError:
+            cancellation_pending = True
             self._stop_event.set()
             raise
         except BaseException:
@@ -254,7 +256,11 @@ class GlobalClockCoordinator:
                 self._lease = None
                 self.state = CoordinatorState.FAILED
                 logger.exception("global clock coordinator shutdown was incomplete")
-                if not self._stop_event.is_set():
+                # A graceful stop request must not turn failed lease
+                # release into a successful process exit. Preserve an already
+                # propagating task cancellation, but surface ordinary shutdown
+                # failures so an external supervisor can detect them.
+                if not cancellation_pending:
                     raise
 
 
