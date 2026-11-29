@@ -221,7 +221,7 @@ def test_postgresql_legacy_world_rows_survive_additive_migration(
         connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
 
     migration_engine = create_engine(
-        str(engine.url),
+        engine.url,
         connect_args={"options": f"-csearch_path={schema}"},
     )
     try:
