@@ -708,8 +708,8 @@ def ensure_schema(target_engine=None) -> None:
         else:
             conn.exec_driver_sql(
                 "CREATE OR REPLACE FUNCTION worldsim_reject_clock_history_mutation() "
-                "RETURNS trigger LANGUAGE plpgsql AS $ BEGIN "
-                "RAISE EXCEPTION 'global clock history is append-only'; END; $"
+                "RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                "RAISE EXCEPTION 'global clock history is append-only'; END; $$"
             )
             for table in ("simulation_clock_ticks", "simulation_clock_changes"):
                 trigger_base = table.replace("simulation_clock_", "")
