@@ -180,28 +180,25 @@ class GlobalClockService:
         try:
             self._begin_serialized(session)
             clock = self._locked_clock(session)
-            now_us = self._database_now_us(session)
-            live_other_owner = (
-                clock.lease_owner is not None
-                and clock.lease_owner != owner
-                and clock.lease_until_us is not None
-                and int(clock.lease_until_us) > now_us
+            # Read DB time only after obtaining the singleton row lock. This
+            # is the acquisition decision point: a backward/forward wall-clock
+            # adjustment before the lock must not produce a stale lease grant.
+            commit_now_us = self._database_now_us(session)
+            old_owner = clock.lease_owner
+            old_lease_until = (
+                int(clock.lease_until_us)
+                if clock.lease_until_us is not None else None
             )
-            if live_other_owner:
+            old_lease_is_live = (
+                old_owner is not None
+                and old_lease_until is not None
+                and old_lease_until > commit_now_us
+            )
+            if old_lease_is_live and old_owner != owner:
                 session.rollback()
                 return None
-
-            same_live_owner = (
-                clock.lease_owner == owner
-                and clock.lease_until_us is not None
-                and int(clock.lease_until_us) > now_us
-            )
-            if not same_live_owner:
+            if not (old_lease_is_live and old_owner == owner):
                 clock.fencing_token = int(clock.fencing_token) + 1
-            # Start the lease duration from a fresh DB-time read immediately
-            # before commit. A slow acquisition must not return an already
-            # expired lease merely because its first timestamp was stale.
-            commit_now_us = self._database_now_us(session)
             clock.lease_owner = owner
             clock.lease_until_us = commit_now_us + lease_seconds * 1_000_000
             clock.updated_at_us = commit_now_us
