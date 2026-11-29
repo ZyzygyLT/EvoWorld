@@ -384,7 +384,7 @@ def test_postgresql_clock_backward_forward_jumps_preserve_boundaries(
         clock.lease_owner = None
         clock.lease_until_us = None
         clock.fencing_token = 0
-        session.execute(delete(SimulationClockTick))
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
         session.commit()
 
     monkeypatch.setattr(
@@ -425,7 +425,7 @@ def test_postgresql_service_restart_reacquires_and_drains_durable_backlog(
         clock.lease_owner = None
         clock.lease_until_us = None
         clock.fencing_token = 0
-        session.execute(delete(SimulationClockTick))
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
         session.commit()
 
     monkeypatch.setattr(
@@ -483,7 +483,7 @@ def test_postgresql_rejects_clock_regression_inside_lease_and_tick_transactions(
         clock.lease_owner = None
         clock.lease_until_us = None
         clock.fencing_token = 0
-        session.execute(delete(SimulationClockTick))
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
         session.commit()
 
     monkeypatch.setattr(
