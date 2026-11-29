@@ -661,3 +661,72 @@ def test_postgresql_deferred_constraint_failure_at_commit_rolls_back_tick_batch(
             ))
             session.execute(text(f"DROP FUNCTION IF EXISTS {function_name}()"))
             session.commit()
+
+
+
+def test_postgresql_commit_ack_loss_retry_does_not_duplicate_tick(
+    postgres_clock_env, monkeypatch
+):
+    """A committed batch with a lost client acknowledgement remains idempotent."""
+    from sqlalchemy.orm import Session
+
+    _engine, sessions, service = postgres_clock_env
+    with sessions() as session:
+        now_us = service._database_now_us(session)
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        clock.epoch_at_us = 0
+        clock.interval_seconds = 60
+        clock.next_tick_at_us = now_us - 1_000_000
+        clock.next_tick_interval_seconds = 60
+        clock.last_issued_sequence = 0
+        clock.lease_owner = None
+        clock.lease_until_us = None
+        clock.fencing_token = 0
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
+        session.commit()
+
+    owner = str(uuid4())
+    lease = service.acquire_lease(owner, lease_seconds=120)
+    assert lease is not None
+
+    original_commit = Session.commit
+
+    def commit_then_lose_ack(session):
+        contains_tick = any(
+            isinstance(row, SimulationClockTick) for row in session.new
+        )
+        original_commit(session)
+        if contains_tick:
+            # The database has committed, but the caller observes a transport-
+            # style exception before issue_due_ticks can return its result.
+            raise RuntimeError("simulated lost COMMIT acknowledgement")
+
+    monkeypatch.setattr(Session, "commit", commit_then_lose_ack)
+    with pytest.raises(RuntimeError, match="lost COMMIT acknowledgement"):
+        service.issue_due_ticks(owner, lease.fencing_token, batch_size=1)
+
+    # Restore the normal commit method before inspecting/retrying.
+    monkeypatch.setattr(Session, "commit", original_commit)
+
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        assert clock.last_issued_sequence == 1
+        assert clock.next_tick_at_us > now_us
+        rows = session.scalars(
+            select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+        ).all()
+        assert [row.sequence for row in rows] == [1]
+
+    # Retrying after an ambiguous client result must observe the durable cursor
+    # and must not insert the already committed sequence a second time.
+    retry = service.issue_due_ticks(owner, lease.fencing_token, batch_size=1)
+    assert retry == []
+    with sessions() as session:
+        assert session.scalar(
+            select(func.count()).select_from(SimulationClockTick)
+        ) == 1
+        clock = session.get(SimulationClock, 1)
+        assert clock is not None
+        assert clock.last_issued_sequence == 1
