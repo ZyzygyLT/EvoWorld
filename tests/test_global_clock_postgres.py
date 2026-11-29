@@ -187,6 +187,48 @@ def test_postgresql_schema_lease_ticks_cadence_and_fencing(postgres_clock_env):
 
 
 
+def test_postgresql_clock_history_rejects_update_and_delete(postgres_clock_env):
+    _engine, sessions, _service = postgres_clock_env
+    with sessions() as session:
+        session.execute(text("TRUNCATE TABLE simulation_clock_ticks, simulation_clock_changes"))
+        admin = UserRow(
+            username=f"clock-history-{uuid4()}",
+            pw_hash="test-only",
+            created_at="2026-11-29T00:00:00Z",
+            is_admin=1,
+        )
+        session.add(admin)
+        session.flush()
+        session.add(SimulationClockTick(
+            sequence=1,
+            scheduled_at_us=1_000_000,
+            issued_at_us=1_100_000,
+            schedule_interval_seconds=60,
+        ))
+        session.add(SimulationClockChange(
+            admin_user_id=admin.id,
+            requested_at_us=1_100_000,
+            old_interval_seconds=60,
+            new_interval_seconds=30,
+            effective_after_sequence=1,
+            effective_at_us=2_000_000,
+            reason="test append-only",
+        ))
+        session.commit()
+
+    statements = (
+        "UPDATE simulation_clock_ticks SET issued_at_us = 7 WHERE sequence = 1",
+        "DELETE FROM simulation_clock_ticks WHERE sequence = 1",
+        "UPDATE simulation_clock_changes SET reason = 'tampered' WHERE reason = 'test append-only'",
+        "DELETE FROM simulation_clock_changes WHERE reason = 'test append-only'",
+    )
+    for statement in statements:
+        with sessions() as session:
+            with pytest.raises(Exception, match="append-only"):
+                session.execute(text(statement))
+                session.commit()
+
+
 def test_postgresql_expired_lease_rolls_back_tick_batch(
     postgres_clock_env, monkeypatch
 ):
