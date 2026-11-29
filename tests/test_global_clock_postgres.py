@@ -189,7 +189,7 @@ def test_postgresql_expired_lease_rolls_back_tick_batch(
         session.execute(delete(SimulationClockTick))
         session.commit()
 
-    reads = iter((now_us, now_us, now_us + 1_000_000))
+    reads = iter((now_us, now_us, now_us, now_us + 1_000_000))
     monkeypatch.setattr(
         service, "_database_now_us", lambda _session: next(reads)
     )
