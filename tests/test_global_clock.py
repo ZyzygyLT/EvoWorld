@@ -285,6 +285,31 @@ def test_cadence_change_requires_persisted_admin_and_valid_inputs(
         )
 
 
+
+def test_concurrent_independent_sessions_grant_only_one_live_lease(clock_env):
+    """Separate connections racing for the same SQLite lease have one winner."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    _engine, _sessions, service = clock_env
+    contenders = 8
+    barrier = Barrier(contenders)
+
+    def acquire(index):
+        barrier.wait(timeout=5)
+        return service.acquire_lease(f"process-{index}", lease_seconds=30)
+
+    with ThreadPoolExecutor(max_workers=contenders) as pool:
+        results = list(pool.map(acquire, range(contenders)))
+
+    winners = [lease for lease in results if lease is not None]
+    assert len(winners) == 1
+    snapshot = service.snapshot()
+    assert snapshot.lease_owner == winners[0].owner
+    assert snapshot.fencing_token == winners[0].fencing_token
+    assert snapshot.lease_until_us == winners[0].lease_until_us
+
+
 def test_stale_or_invalid_fencing_tokens_cannot_mutate_clock(clock_env, monkeypatch):
     _engine, _sessions, service = clock_env
     fake_database_time(monkeypatch, service, 40_000_000_000)
