@@ -105,10 +105,10 @@ def test_create_run_leave_and_reopen_world_without_stale_reconnect(running_game)
             page: Page = browser.new_page()
             page.set_default_timeout(20_000)
             page.add_init_script(
-            "localStorage.setItem('worldsim_token', "
-            + json.dumps(token)
-            + "); localStorage.setItem('worldsim_lang', 'en');"
-        )
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'en');"
+            )
             page.on("websocket", lambda socket: websocket_urls.append(socket.url))
 
             page.goto(WEB_URL, wait_until="networkidle")
