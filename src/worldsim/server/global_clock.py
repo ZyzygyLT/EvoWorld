@@ -405,8 +405,12 @@ class GlobalClockService:
         try:
             self._begin_serialized(session)
             clock = self._locked_clock(session)
-            admin = session.get(UserRow, admin_user_id)
-            if admin is None or not bool(admin.is_admin):
+            # Keep the runtime role's column-level grant minimal: loading the
+            # full ORM entity would SELECT password and profile columns too.
+            is_admin = session.execute(
+                select(UserRow.is_admin).where(UserRow.id == admin_user_id)
+            ).scalar_one_or_none()
+            if is_admin is None or not bool(is_admin):
                 raise GlobalClockNotAdministrator("administrator privileges required")
 
             now_us = self._database_now_us(session)
