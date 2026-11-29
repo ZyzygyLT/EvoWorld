@@ -162,3 +162,12 @@ Push [46293265510](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46293265510
 DEC19 fue un paso diagnóstico no bloqueante y su aserción de máximo falló en ambas ejecuciones: push máximo **12.987 ms** (mediana 2.212 ms, P95 2.268 ms) y PR máximo **15.057 ms** (mediana 3.955 ms, P95 4.097 ms), coincidentes con pausas Gen2. La conclusión global success refleja que DEC19 usa `continue-on-error`; no acredita el límite máximo de 10 ms. No se modificó DEC19.
 
 Esta prueba cierra la brecha de partición TCP local descrita en las notas anteriores, pero no las brechas multi-host, failover/restore, backup/restore, observabilidad, supervisión externa ni validación de permisos SQL del entorno productivo. G.1 permanece pendiente de aceptación formal; no activar el daemon ni iniciar G.2.
+
+
+## Backup lógico y restauración PostgreSQL 16 — evidencia CI 2026-11-29
+
+La prueba `test_postgresql_custom_dump_restore_preserves_clock_history_and_fencing` ejecuta backup custom-format real con `pg_dump` y restauración real con `pg_restore` entre dos bases PostgreSQL aisladas. Verifica equivalencia del singleton del reloj y del historial de tres ticks, persistencia de triggers append-only y adquisición posterior de lease con fencing token incrementado, manteniendo la secuencia [1, 2, 3].
+
+Los workflows ejecutaron cliente PostgreSQL **16.16** mediante contenedores `postgres:16`. Push [46295765100](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46295765100) y PR [46295768922](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46295768922) terminaron success; ambos registraron **959 passed** en regresión funcional y **21 passed** en integración PostgreSQL global clock.
+
+Alcance: valida un backup/restauración lógica en CI con PostgreSQL 16. No acredita backup/restore de producción, PITR/WAL, backup físico, failover ni permisos del rol SQL productivo. DEC19 sigue siendo diagnóstico no bloqueante e intacto; su aserción de máximo reportó 10.571 ms en push y 10.843 ms en PR por encima de 10 ms, coincidente con pausa Gen2. G.1 continúa sin aceptación formal; no activar el daemon ni iniciar G.2.
