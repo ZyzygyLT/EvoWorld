@@ -151,3 +151,14 @@ Push [46291737680](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46291737680
 - DEC19 no bloqueante: máximo **14.225 ms** en push (mediana 2.887 ms, P95 2.992 ms; Gen2 11.587 ms) y **12.215 ms** en PR (mediana 2.897 ms, P95 2.963 ms; Gen2 9.607 ms). La aserción del máximo falló; no se modificó DEC19.
 
 G.1 sigue sin aceptación formal. Continúan pendientes el ensayo multi-host/partición/failover, backup/restore, observabilidad, supervisión externa y validación de permisos del rol SQL de producción. No activar el daemon ni iniciar G.2.
+
+
+## Partición TCP real, takeover y rechazo del fencing antiguo — HEAD `63e95f0e086eb5e6c9b89be05b1ead0e64abc09b`
+
+La prueba `test_postgresql_real_network_partition_fences_old_coordinator` usa un proxy TCP local conectado al PostgreSQL real. El daemon A corre como proceso independiente a través del proxy y confirma el primer tick; el proxy corta las conexiones y bloquea nuevas conexiones del daemon A. Después del vencimiento de la lease, el daemon B se conecta directamente a PostgreSQL, toma liderazgo con propietario distinto y fencing token incrementado, y confirma el siguiente tick. La prueba restaura la conectividad y verifica que una operación del servicio con el token previo de A lanza `GlobalClockLeaseLost`; la secuencia durable permanece exactamente en `[1, 2]`. Por tanto, la prueba valida la partición de conectividad TCP, takeover y rechazo por fencing en PostgreSQL real. Ambos procesos se ejecutan en el mismo host de CI; no debe describirse como ensayo multi-host, partición asimétrica entre hosts, ni failover del servidor PostgreSQL.
+
+Push [46293265510](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46293265510) y PR [46293269937](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46293269937) terminaron success. La integración PostgreSQL global clock reportó **20 passed** en ambos workflows. El primer intento del test falló por una colisión de nombre en el módulo de prueba (`select.select`); la corrección usa `import select as socket_select` y `socket_select.select`. El HEAD verificado es `63e95f0e086eb5e6c9b89be05b1ead0e64abc09b`.
+
+DEC19 fue un paso diagnóstico no bloqueante y su aserción de máximo falló en ambas ejecuciones: push máximo **12.987 ms** (mediana 2.212 ms, P95 2.268 ms) y PR máximo **15.057 ms** (mediana 3.955 ms, P95 4.097 ms), coincidentes con pausas Gen2. La conclusión global success refleja que DEC19 usa `continue-on-error`; no acredita el límite máximo de 10 ms. No se modificó DEC19.
+
+Esta prueba cierra la brecha de partición TCP local descrita en las notas anteriores, pero no las brechas multi-host, failover/restore, backup/restore, observabilidad, supervisión externa ni validación de permisos SQL del entorno productivo. G.1 permanece pendiente de aceptación formal; no activar el daemon ni iniciar G.2.
