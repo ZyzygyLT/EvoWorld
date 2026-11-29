@@ -1,26 +1,28 @@
 # F7-G.1 — Revisión de cobertura y brechas (2026-11-29)
 
-## CI más reciente
+## CI más reciente confirmado
 
 HEAD de prueba: `e90ae522b852c37fc6a3240cbcab8a3f30383618`.
 
 GitHub Actions [run 46275916569](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46275916569), job `141387050534`: **success**.
 
 - Suite funcional: **946 passed, 24 skipped, 1 deselected, 1 warning**.
-- Integración PostgreSQL 16: **9 passed**, incluida la prueba de caída abrupta del worker.
+- Integración PostgreSQL 16: **9 passed** desde `tests/test_global_clock_postgres.py`.
 - DEC19: diagnóstico no bloqueante; la aserción del máximo falló. Mediana **1.939 ms**, P95 **2.044 ms**, máximo **14.762 ms**. La muestra máxima coincidió con GC Gen2 de **13.049 ms**. El límite de máximo de 10 ms no está demostrado.
+
+**Corrección de cobertura:** el workflow anterior no ejecutaba `tests/test_global_clock_process_restart_postgres.py`; la suite funcional lo omitía porque no tenía `WORLDSIM_TEST_POSTGRES_URL`. Se corrigió el comando PostgreSQL en commit `80d699568b09669a55a2affa7a5a77555fa36574` para ejecutar explícitamente ambos archivos. Hasta que ese commit tenga un run PostgreSQL exitoso, la prueba de caída abrupta no se cuenta como validada por CI.
 
 ## Caída abrupta de worker y recuperación durable
 
 `test_postgresql_real_process_crash_and_restart_preserve_committed_backlog` ejecuta un worker mediante `spawn`. El worker adquiere la lease, confirma la primera frontera y termina mediante `os._exit(0)`, sin `finally`, `engine.dispose()` ni apagado graceful. El proceso de pruebas confirma que el tick 1 persiste, simula la expiración de la lease tras downtime, crea un servicio nuevo y emite el tick 2 con fencing token 2. El handoff del resultado usa un `Pipe` síncrono para evitar pérdida de datos por el feeder thread de `multiprocessing.Queue`.
 
-Esto prueba caída abrupta después de un commit y recuperación de estado durable desde un proceso superviviente. No prueba reinicio integral del coordinador como proceso nuevo, caída antes/durante COMMIT, caída de host ni recuperación multi-host.
+El diseño de la prueba cubre caída abrupta después de un commit y recuperación de estado durable desde un proceso superviviente; sin embargo, aún no se cuenta como evidencia CI porque el workflow previo no ejecutaba ese archivo. No prueba reinicio integral del coordinador como proceso nuevo, caída antes/durante COMMIT, caída de host ni recuperación multi-host.
 
 ## Cobertura de coordinación multiproceso añadida
 
 `test_postgresql_independent_processes_contend_for_one_durable_lease` usa cuatro procesos `spawn`, cada uno con engine, sesiones y servicio propios. Compiten mediante barrera por una lease en PostgreSQL.
 
-Aprobó: los cuatro procesos terminan sin error y exactamente uno obtiene lease/token; el singleton conserva el owner ganador y fencing token 1. Esto cubre contención de adquisición entre procesos OS independientes en un servidor PostgreSQL. No equivale a multi-host, partición de red, caída abrupta del líder ni recuperación de operaciones en curso.
+Aprobó en el run anterior: los cuatro procesos terminan sin error y exactamente uno obtiene lease/token; el singleton conserva el owner ganador y fencing token 1. Esto cubre contención de adquisición entre procesos OS independientes en un servidor PostgreSQL. No equivale a multi-host, partición de red ni recuperación de operaciones en curso.
 
 ## Cobertura ya existente inspeccionada
 
@@ -52,8 +54,9 @@ La revisión estática no sustituye una auditoría independiente de aislamiento/
 
 ## Brechas restantes antes de aceptar G.1
 
-1. Auditoría independiente de transacciones, aislamiento, bloqueos y semántica de commit/rollback para SQLite y PostgreSQL.
-2. Ensayos de caída antes/durante COMMIT y en otros puntos de adquisición/emisión/liberación; reinicio integral del coordinador como proceso nuevo con su ciclo de startup/supervisión. La caída después del commit y recuperación desde otro proceso superviviente ya está cubierta.
+1. Auditoría externa/independiente de transacciones, aislamiento, bloqueos y semántica de commit/rollback para SQLite y PostgreSQL; la revisión estática actual no sustituye ese control.
+2. Resolver el gap de inmutabilidad: decidir e implementar protección de UPDATE/DELETE para ticks e historial de cambios en ambos dialectos, o ajustar explícitamente el contrato a inmutabilidad por servicio.
+2. Ejecutar CI con el archivo de caída abrupta incluido (workflow corregido, pendiente de run), luego ensayos de caída antes/durante COMMIT y en otros puntos de adquisición/emisión/liberación; reinicio integral del coordinador como proceso nuevo con su ciclo de startup/supervisión.
 3. Prueba de operación multi-host PostgreSQL, incluyendo pérdida de conectividad y recuperación; la prueba actual solo demuestra cuatro procesos en un mismo runner CI.
 4. Matriz completa de saltos/retrocesos de hora y variantes de migración legacy en ambos dialectos.
 5. Documentación operacional: topología soportada, backups, recuperación, métricas, duración/renovación de lease y límites de SQLite/PostgreSQL.
