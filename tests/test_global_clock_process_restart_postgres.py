@@ -64,6 +64,7 @@ def test_postgresql_real_process_crash_and_restart_preserve_committed_backlog():
             args=(engine.url.render_as_string(hide_password=False), send_result),
         )
         process.start()
+        send_result.close()
         process.join(timeout=30)
         if process.is_alive():
             process.terminate()
