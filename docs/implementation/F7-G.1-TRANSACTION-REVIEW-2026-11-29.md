@@ -47,3 +47,12 @@ La prueba `test_postgresql_deferred_constraint_failure_at_commit_rolls_back_tick
 En GitHub Actions runs [46280101144](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280101144) y [46280096047](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280096047), PostgreSQL 16 terminó con **12 passed**. Los logs del servidor confirman que `injected deferred commit failure` fue lanzado por el constraint trigger diferido al ejecutar `COMMIT`, no durante el INSERT. El test verificó después que `last_issued_sequence == 0`, `next_tick_at_us` conservó su valor anterior y `simulation_clock_ticks` permaneció vacío.
 
 Esto aporta evidencia conductual de rollback ante un error real diferido de PostgreSQL al confirmar la transacción. No sustituye pruebas de desconexión de red/servidor durante COMMIT, incertidumbre del resultado vista por el cliente ni ensayo multi-host. G.1 permanece pendiente de cerrar el resto de brechas.
+
+
+## Validación CI adicional — HEAD `e56098f25d2cff502c825b5ec8221e13e4b8392d`
+
+Los runs [46280726025](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280726025) (push) y [46280730746](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280730746) (PR) terminaron **success**. La suite funcional reportó **947 passed, 27 skipped, 1 deselected**; PostgreSQL 16 reportó **13 passed**.
+
+La nueva prueba `test_postgresql_process_crash_after_flush_before_commit_rolls_back` se ejecutó y pasó: un worker OS muere tras flush y antes de COMMIT; PostgreSQL revierte el INSERT y el cursor, y un nuevo owner obtiene fencing incrementado y emite sequence 1. Combinada con la prueba de fallo diferido de COMMIT y la caída post-COMMIT, cubre las tres ventanas transaccionales ensayadas. No cubre pérdida de ACK durante COMMIT, caída de host ni multi-host.
+
+DEC19 continuó como diagnóstico no bloqueante: mediana 3.426 ms, P95 3.497 ms y máximo 11.108 ms por outlier GC Gen2. El máximo de 10 ms no se declara satisfecho y DEC19 permanece intacta. La cobertura adicional no cierra las brechas operativas ni formaliza aceptación de G.1.
