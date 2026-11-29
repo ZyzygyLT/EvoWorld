@@ -69,3 +69,11 @@ El máximo contractual de 10 ms no quedó demostrado. El diagnóstico es no bloq
 ## 5. Conclusión
 
 La integración inicial del reloj global funciona en las pruebas ejecutadas sobre SQLite y PostgreSQL 16. Esta evidencia valida una base para continuar la auditoría de G.1, pero no demuestra todavía todas las invariantes requeridas para coordinar múltiples procesos y confirmar ticks por mundo de forma segura. El siguiente trabajo debe cerrar esas pruebas faltantes, no activar aún el scheduler.
+
+## 6. Hardening posterior a la primera matriz CI
+
+La revisión de código posterior detectó que validar el lease solo al inicio de la transacción no bastaba: una tanda podría superar su duración de lease y alcanzar COMMIT sin una segunda lectura temporal. Se añadió una comprobación de owner, fencing token y expiración según reloj DB inmediatamente antes de confirmar. Si el lease ya expiró, la transacción revierte los ticks y la actualización del singleton.
+
+- Código: src/worldsim/server/global_clock.py, commit 93caa1c.
+- Regresión: tests/test_global_clock.py::test_lease_expiring_during_tick_issuance_rolls_back, commit 2d43e86.
+- **Estado de esta corrección:** pendiente de resultado CI; no se cuenta todavía como prueba aprobada.
