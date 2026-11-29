@@ -113,3 +113,16 @@ El coordinador ya no oculta un error ordinario de liberación de lease durante S
 DEC19 se ejecutó como paso diagnóstico no bloqueante y su aserción de máximo falló: mediana **2.775 ms**, P95 **2.888 ms**, máximo **11.215 ms**; la muestra máxima coincidió con una colección Gen2 de **8.747 ms**. El job global permanece success porque ese diagnóstico tiene `continue-on-error`; no debe describirse como DEC19 aprobado. No se modificó DEC19 ni su implementación.
 
 G.1 permanece pendiente de aceptación formal. No habilitar el daemon en producción ni iniciar G.2.
+
+
+## Revalidación CI y revisión de aislamiento — HEAD `96e1a859631bd09b168c38c8f72bc28454fac64b`
+
+Los workflows push [46289029080](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46289029080) y PR [46289032842](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46289032842) terminaron con conclusión global success. En ambos:
+- Regresión funcional: **959 passed, 30 skipped, 1 deselected, 1 warning**.
+- Integración PostgreSQL global clock: **16 passed**.
+
+La revisión estática de los métodos transaccionales confirma el bloqueo del singleton con `BEGIN IMMEDIATE` en SQLite y `SELECT FOR UPDATE` en PostgreSQL; revalidación de vigencia/fencing antes de publicar lotes; cursor y ticks en la misma transacción; y liberación explícita de lease en el apagado graceful. No se encontró un defecto concreto en esa revisión focalizada. No equivale a probar el aislamiento bajo una partición de red, a verificar permisos de producción del rol SQL ni a demostrar el comportamiento de todos los drivers/configuraciones.
+
+DEC19 fue ejecutada como paso no bloqueante y su aserción de máximo falló en ambos jobs: push **12.876 ms** (mediana 2.985 ms, P95 3.135 ms; Gen2 10.142 ms) y PR **11.352 ms** (mediana 2.882 ms, P95 2.947 ms; Gen2 8.889 ms). La suite global queda success porque el diagnóstico usa `continue-on-error`; DEC19 no se considera aprobada y permanece intacta.
+
+G.1 continúa pendiente: pérdida real de ACK TCP durante COMMIT, multi-host/partición/failover, backup/restore, observabilidad y supervisión externa siguen sin evidencia suficiente. No desplegar/activar el daemon ni iniciar G.2 antes de la aceptación formal.
