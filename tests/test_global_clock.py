@@ -1,0 +1,299 @@
+"""F7-G.1 durable global clock contract tests."""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+import worldsim.server.db as db
+from worldsim.server.global_clock import (
+    GlobalClockBacklogPending,
+    GlobalClockLeaseLost,
+    GlobalClockNotAdministrator,
+    GlobalClockService,
+)
+from worldsim.server.db import (
+    SimulationClock,
+    SimulationClockChange,
+    SimulationClockTick,
+    UserRow,
+)
+
+
+@pytest.fixture
+def clock_env(tmp_path):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'global-clock.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    db.ensure_schema(engine)
+    sessions = sessionmaker(bind=engine)
+    service = GlobalClockService(sessions)
+    try:
+        yield engine, sessions, service
+    finally:
+        engine.dispose()
+
+
+def set_clock(sessions, **values):
+    with sessions() as session:
+        clock = session.get(SimulationClock, 1)
+        for key, value in values.items():
+            setattr(clock, key, value)
+        session.commit()
+
+
+def add_admin(sessions, *, is_admin=True):
+    with sessions() as session:
+        row = UserRow(
+            username=f"clock-admin-{int(is_admin)}",
+            pw_hash="x",
+            created_at="2026-11-28 00:00:00",
+            is_admin=int(is_admin),
+        )
+        session.add(row)
+        session.commit()
+        return int(row.id)
+
+
+def fake_database_time(monkeypatch, service, now_us):
+    monkeypatch.setattr(service, "_database_now_us", lambda _session: now_us)
+
+
+def test_schema_initializes_singleton_once_and_never_resets_it(clock_env):
+    engine, sessions, service = clock_env
+    first = service.snapshot()
+    assert first.interval_seconds == 60
+    assert first.next_tick_interval_seconds == 60
+    assert first.last_issued_sequence == 0
+    assert first.next_tick_at_us == first.epoch_at_us + 60_000_000
+
+    set_clock(
+        sessions,
+        interval_seconds=45,
+        next_tick_at_us=first.next_tick_at_us + 123,
+        last_issued_sequence=9,
+        fencing_token=7,
+    )
+    db.ensure_schema(engine)
+    second = service.snapshot()
+    assert second.interval_seconds == 45
+    assert second.next_tick_at_us == first.next_tick_at_us + 123
+    assert second.last_issued_sequence == 9
+    assert second.fencing_token == 7
+
+    with sessions() as session:
+        assert session.scalar(select(SimulationClock.id)) == 1
+        assert len(session.scalars(select(SimulationClock)).all()) == 1
+
+
+def test_lease_exclusion_expiry_and_monotonic_fencing(clock_env, monkeypatch):
+    _engine, _sessions, service = clock_env
+    now = 1_000_000_000
+    fake_database_time(monkeypatch, service, now)
+
+    first = service.acquire_lease("process-a", lease_seconds=10)
+    assert first is not None
+    assert first.fencing_token == 1
+    assert first.lease_until_us == now + 10_000_000
+    assert service.acquire_lease("process-b", lease_seconds=10) is None
+
+    # Expiration is evaluated by database time; takeover increments fencing.
+    fake_database_time(monkeypatch, service, first.lease_until_us)
+    second = service.acquire_lease("process-b", lease_seconds=10)
+    assert second is not None
+    assert second.fencing_token == 2
+    assert service.release_lease("process-a", first.fencing_token) is False
+
+    with pytest.raises(GlobalClockLeaseLost):
+        service.renew_lease("process-a", first.fencing_token, lease_seconds=10)
+
+
+def test_same_live_owner_renews_without_changing_fence(clock_env, monkeypatch):
+    _engine, _sessions, service = clock_env
+    fake_database_time(monkeypatch, service, 5_000_000_000)
+    first = service.acquire_lease("stable-process", lease_seconds=10)
+    assert first is not None
+    renewed = service.acquire_lease("stable-process", lease_seconds=20)
+    assert renewed is not None
+    assert renewed.fencing_token == first.fencing_token
+    assert renewed.lease_until_us == 5_000_000_000 + 20_000_000
+
+
+def test_due_ticks_are_contiguous_bounded_and_keep_original_boundaries(
+    clock_env, monkeypatch
+):
+    _engine, sessions, service = clock_env
+    now = 121_000_000
+    fake_database_time(monkeypatch, service, now)
+    set_clock(
+        sessions,
+        epoch_at_us=0,
+        interval_seconds=60,
+        next_tick_at_us=1_000_000,
+        next_tick_interval_seconds=60,
+        last_issued_sequence=0,
+    )
+    lease = service.acquire_lease("leader", lease_seconds=1000)
+    assert lease is not None
+
+    first_batch = service.issue_due_ticks(
+        "leader", lease.fencing_token, batch_size=2
+    )
+    second_batch = service.issue_due_ticks(
+        "leader", lease.fencing_token, batch_size=2
+    )
+    assert [tick.sequence for tick in first_batch] == [1, 2]
+    assert [tick.sequence for tick in second_batch] == [3]
+    assert [tick.scheduled_at_us for tick in first_batch + second_batch] == [
+        1_000_000, 61_000_000, 121_000_000
+    ]
+    assert all(tick.schedule_interval_seconds == 60
+               for tick in first_batch + second_batch)
+
+    snapshot = service.snapshot()
+    assert snapshot.last_issued_sequence == 3
+    assert snapshot.next_tick_at_us == 181_000_000
+    assert service.issue_due_ticks("leader", lease.fencing_token) == []
+
+    with sessions() as session:
+        rows = session.scalars(
+            select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+        ).all()
+        assert [row.sequence for row in rows] == [1, 2, 3]
+
+
+def test_cadence_change_preserves_next_boundary_then_uses_new_interval(
+    clock_env, monkeypatch
+):
+    _engine, sessions, service = clock_env
+    now = 10_000_000_000
+    next_boundary = now + 20_000_000
+    fake_database_time(monkeypatch, service, now)
+    admin_id = add_admin(sessions)
+    set_clock(
+        sessions,
+        epoch_at_us=0,
+        interval_seconds=60,
+        next_tick_at_us=next_boundary,
+        next_tick_interval_seconds=60,
+        last_issued_sequence=5,
+    )
+
+    change = service.change_interval(
+        admin_user_id=admin_id,
+        new_interval_seconds=30,
+        reason="reduce processing delay",
+    )
+    assert change.changed is True
+    assert change.old_interval_seconds == 60
+    assert change.new_interval_seconds == 30
+    assert change.effective_after_sequence == 6
+    assert change.effective_at_us == next_boundary
+
+    after_change = service.snapshot()
+    assert after_change.interval_seconds == 30
+    assert after_change.next_tick_at_us == next_boundary
+    assert after_change.next_tick_interval_seconds == 60
+
+    lease = service.acquire_lease("leader", lease_seconds=100)
+    assert lease is not None
+    fake_database_time(monkeypatch, service, next_boundary)
+    tick = service.issue_due_ticks("leader", lease.fencing_token)
+    assert len(tick) == 1
+    assert tick[0].sequence == 6
+    assert tick[0].scheduled_at_us == next_boundary
+    assert tick[0].schedule_interval_seconds == 60
+
+    after_tick = service.snapshot()
+    assert after_tick.next_tick_at_us == next_boundary + 30_000_000
+    assert after_tick.next_tick_interval_seconds == 30
+
+    with sessions() as session:
+        history = session.scalars(select(SimulationClockChange)).all()
+        assert len(history) == 1
+        assert history[0].admin_user_id == admin_id
+        assert history[0].old_interval_seconds == 60
+        assert history[0].new_interval_seconds == 30
+        assert history[0].effective_after_sequence == 6
+        assert history[0].effective_at_us == next_boundary
+        assert history[0].reason == "reduce processing delay"
+
+
+def test_cadence_change_refuses_unmaterialized_due_boundaries_without_mutation(
+    clock_env, monkeypatch
+):
+    _engine, sessions, service = clock_env
+    now = 20_000_000_000
+    fake_database_time(monkeypatch, service, now)
+    admin_id = add_admin(sessions)
+    set_clock(
+        sessions,
+        interval_seconds=60,
+        next_tick_at_us=now,
+        next_tick_interval_seconds=60,
+        last_issued_sequence=3,
+    )
+
+    with pytest.raises(GlobalClockBacklogPending):
+        service.change_interval(
+            admin_user_id=admin_id,
+            new_interval_seconds=20,
+            reason="too early",
+        )
+
+    snapshot = service.snapshot()
+    assert snapshot.interval_seconds == 60
+    assert snapshot.last_issued_sequence == 3
+    with sessions() as session:
+        assert session.scalar(select(SimulationClockChange.id)) is None
+
+
+def test_cadence_change_requires_persisted_admin_and_valid_inputs(
+    clock_env, monkeypatch
+):
+    _engine, sessions, service = clock_env
+    now = 30_000_000_000
+    fake_database_time(monkeypatch, service, now)
+    non_admin_id = add_admin(sessions, is_admin=False)
+    admin_id = add_admin(sessions, is_admin=True)
+
+    with pytest.raises(GlobalClockNotAdministrator):
+        service.change_interval(
+            admin_user_id=non_admin_id,
+            new_interval_seconds=30,
+            reason="not allowed",
+        )
+    with pytest.raises(ValueError):
+        service.change_interval(
+            admin_user_id=admin_id,
+            new_interval_seconds=True,
+            reason="bool is not an integer cadence",
+        )
+    with pytest.raises(ValueError):
+        service.change_interval(
+            admin_user_id=admin_id,
+            new_interval_seconds=0,
+            reason="zero is invalid",
+        )
+    with pytest.raises(ValueError):
+        service.change_interval(
+            admin_user_id=admin_id,
+            new_interval_seconds=30,
+            reason="   ",
+        )
+
+
+def test_stale_or_invalid_fencing_tokens_cannot_mutate_clock(clock_env, monkeypatch):
+    _engine, _sessions, service = clock_env
+    fake_database_time(monkeypatch, service, 40_000_000_000)
+    lease = service.acquire_lease("current", lease_seconds=100)
+    assert lease is not None
+
+    with pytest.raises(ValueError):
+        service.issue_due_ticks("current", True)
+    with pytest.raises(GlobalClockLeaseLost):
+        service.issue_due_ticks("stale", lease.fencing_token)
+    assert service.release_lease("current", lease.fencing_token) is True
+    assert service.snapshot().lease_owner is None
