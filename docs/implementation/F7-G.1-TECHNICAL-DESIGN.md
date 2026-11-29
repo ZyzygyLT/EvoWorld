@@ -322,3 +322,18 @@ La cobertura de PostgreSQL incluye ahora un resultado ambiguo simulado después 
 DEC19 no se modifica. En esa ejecución: mediana **3.475 ms**, P95 **3.567 ms**, máximo **15.222 ms** con GC Gen2 de **12.176 ms**; el máximo de 10 ms sigue sin demostrarse.
 
 Esta evidencia no cambia el estado de aceptación: G.1 sigue pendiente de revisión independiente, reinicio integral del coordinador/supervisión, ensayo multi-host/partición/failover, backup/restore y observabilidad. No activar scheduler ni comenzar G.2 antes de aceptación formal.
+
+
+## 17. Revalidación de adquisición de lease y evidencia CI — 2026-11-29
+
+La adquisición de lease toma una segunda muestra del reloj de base de datos después de la primera decisión temporal y justo antes de mutar la fila. Si esta segunda muestra es menor que la primera, aborta con `GlobalClockTimeRegression`; si no, usa la segunda muestra para decidir si el lease anterior sigue vigente y calcular el nuevo vencimiento. Esto evita renovar bajo el token anterior un lease que expiró mientras la operación avanzaba. La muestra es pre-escritura; no se describe como una lectura literalmente simultánea al COMMIT.
+
+El apagado graceful propaga un fallo ordinario al liberar el lease y deja el coordinador en estado FAILED. Si ya se está propagando una cancelación, el fallo de liberación no reemplaza esa cancelación.
+
+HEAD validado: `35c59164769f4b38e2e85b66c9f1cefcd66d2ffd`. GitHub Actions push [46288553779](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46288553779) y PR [46288560548](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46288560548) terminaron success:
+- Suite funcional: **959 passed, 30 skipped, 1 deselected, 1 warning**.
+- Integración PostgreSQL global clock: **16 passed**.
+- Incluye la adquisición con dos muestras, rechazo del retroceso entre muestras, la expiración durante la adquisición/renovación y el error de liberación durante apagado graceful.
+- DEC19 no bloqueante: **1 failed** en la aserción de máximo; mediana **2.775 ms**, P95 **2.888 ms**, máximo **11.215 ms**. La muestra máxima coincidió con GC Gen2 de **8.747 ms**. No se modificó DEC19, checkpoint.py ni su umbral; el máximo contractual de 10 ms sigue sin demostrarse.
+
+Esta evidencia no cambia el estado de aceptación: G.1 sigue pendiente de revisión independiente, ensayo multi-host/partición/failover, backup/restore y observabilidad operacional. No activar el daemon ni iniciar G.2 antes de aceptación formal.
