@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import subprocess
+import sys
+import time
 
 import pytest
 from sqlalchemy import create_engine, func, select, text
@@ -216,4 +219,130 @@ def test_postgresql_process_crash_after_flush_before_commit_rolls_back():
         assert [tick.sequence for tick in issued] == [1]
         assert service.snapshot().last_issued_sequence == 1
     finally:
+        engine.dispose()
+
+
+
+def _wait_for_tick_sequence(sessions, sequence: int, timeout: float = 15.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with sessions() as session:
+            current = session.scalar(
+                select(func.count()).select_from(SimulationClockTick)
+                .where(SimulationClockTick.sequence >= sequence)
+            )
+        if current:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_postgresql_real_coordinator_process_crash_and_fresh_daemon_restart():
+    """Exercise the installed daemon entrypoint across an abrupt OS-process death."""
+    url = os.environ.get("WORLDSIM_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("WORLDSIM_TEST_POSTGRES_URL is not configured")
+
+    engine = create_engine(url, pool_pre_ping=True)
+    first = second = None
+    try:
+        db.ensure_schema(engine)
+        sessions = sessionmaker(bind=engine)
+        with sessions() as session:
+            now_us = int(session.scalar(text(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+            )))
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            clock.epoch_at_us = 0
+            clock.interval_seconds = 60
+            clock.next_tick_at_us = now_us - 1_000_000
+            clock.next_tick_interval_seconds = 60
+            clock.last_issued_sequence = 0
+            clock.lease_owner = None
+            clock.lease_until_us = None
+            clock.fencing_token = 0
+            session.execute(text("TRUNCATE TABLE simulation_clock_ticks"))
+            session.commit()
+
+        child_env = os.environ.copy()
+        child_env["WORLDSIM_DB"] = engine.url.render_as_string(hide_password=False)
+        child_env["WORLDSIM_CLOCK_LEASE_SECONDS"] = "2"
+        child_env["WORLDSIM_CLOCK_RENEW_SECONDS"] = "0.4"
+        child_env["WORLDSIM_CLOCK_FOLLOWER_POLL_SECONDS"] = "0.05"
+        child_env["WORLDSIM_CLOCK_IDLE_POLL_SECONDS"] = "0.05"
+        child_env["WORLDSIM_CLOCK_BATCH_SIZE"] = "1"
+
+        first = subprocess.Popen(
+            [sys.executable, "-m", "worldsim.server.global_clock_coordinator"],
+            env=child_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        assert _wait_for_tick_sequence(sessions, 1), (
+            "first daemon did not issue the first durable tick"
+        )
+        with sessions() as session:
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            first_owner = clock.lease_owner
+            first_token = clock.fencing_token
+            assert first_owner
+            assert first_token == 1
+
+        # SIGKILL bypasses the daemon's graceful release path. The durable
+        # lease must expire before a fresh OS process can become leader.
+        first.kill()
+        first.wait(timeout=10)
+        with sessions() as session:
+            now_us = int(session.scalar(text(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+            )))
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            assert clock.lease_until_us is not None
+            remaining_us = max(0, clock.lease_until_us - now_us)
+
+        if remaining_us:
+            time.sleep(remaining_us / 1_000_000 + 0.1)
+
+        # Simulate that one more scheduled boundary elapsed while the daemon
+        # was down. Keep the expired owner/token intact to exercise real
+        # fencing-token takeover by the restarted process.
+        with sessions() as session:
+            now_us = int(session.scalar(text(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+            )))
+            clock = session.get(SimulationClock, 1)
+            assert clock is not None
+            assert clock.lease_owner == first_owner
+            assert clock.fencing_token == first_token
+            clock.next_tick_at_us = now_us - 1
+            session.commit()
+
+        second = subprocess.Popen(
+            [sys.executable, "-m", "worldsim.server.global_clock_coordinator"],
+            env=child_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        assert _wait_for_tick_sequence(sessions, 2), (
+            "restarted daemon did not issue the next durable tick"
+        )
+        with sessions() as session:
+            clock = session.get(SimulationClock, 1)
+            rows = session.scalars(
+                select(SimulationClockTick).order_by(SimulationClockTick.sequence)
+            ).all()
+            assert clock is not None
+            assert [row.sequence for row in rows] == [1, 2]
+            assert clock.last_issued_sequence == 2
+            assert clock.fencing_token == first_token + 1
+            assert clock.lease_owner
+            assert clock.lease_owner != first_owner
+    finally:
+        for process in (first, second):
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
         engine.dispose()
