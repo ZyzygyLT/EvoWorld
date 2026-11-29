@@ -38,3 +38,12 @@ Esta protección evita mutaciones SQL ordinarias. Un superusuario con permisos s
 ## Límites de la revisión
 
 Esta es una revisión estática del código actual, no una auditoría externa independiente de aislamiento/driver. Tampoco sustituye pruebas de caída antes/durante commit, reinicio integral del coordinador, ni ensayo multi-host. No valida el futuro T2 con fencing global; eso pertenece a G.2. G.1 permanece pendiente. DEC19 permanece intacta y su máximo de 10 ms no está demostrado.
+
+
+## Validación de fallo diferido durante COMMIT — HEAD `4b0e01252dd51c3e9fddc46a769afd8f9f43ca0e`
+
+La prueba `test_postgresql_deferred_constraint_failure_at_commit_rolls_back_tick_batch` fue corregida para usar un UUID como lease owner dentro del límite contractual de longitud. No se modificó el servicio ni se relajó su validación.
+
+En GitHub Actions runs [46280101144](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280101144) y [46280096047](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280096047), PostgreSQL 16 terminó con **12 passed**. Los logs del servidor confirman que `injected deferred commit failure` fue lanzado por el constraint trigger diferido al ejecutar `COMMIT`, no durante el INSERT. El test verificó después que `last_issued_sequence == 0`, `next_tick_at_us` conservó su valor anterior y `simulation_clock_ticks` permaneció vacío.
+
+Esto aporta evidencia conductual de rollback ante un error real diferido de PostgreSQL al confirmar la transacción. No sustituye pruebas de desconexión de red/servidor durante COMMIT, incertidumbre del resultado vista por el cliente ni ensayo multi-host. G.1 permanece pendiente de cerrar el resto de brechas.
