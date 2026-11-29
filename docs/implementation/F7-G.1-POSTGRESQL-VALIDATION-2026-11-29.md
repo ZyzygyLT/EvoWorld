@@ -77,3 +77,26 @@ La revisión de código posterior detectó que validar el lease solo al inicio d
 - Código: src/worldsim/server/global_clock.py, commit 93caa1c.
 - Regresión: tests/test_global_clock.py::test_lease_expiring_during_tick_issuance_rolls_back, commit 2d43e86.
 - **Estado de esta corrección:** pendiente de resultado CI; no se cuenta todavía como prueba aprobada.
+
+
+
+## 7. Segunda ronda de hardening — CI confirmada
+
+HEAD validado: `48e9952318b4ac4908867bc61e28090c82217f40`.
+GitHub Actions: [run 46209755492](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46209755492), job `141180590080`, conclusión `success`.
+
+- Suite funcional: **938 passed, 15 skipped, 1 deselected, 1 warning** (148.38 s).
+- PostgreSQL 16: **1 passed** (0.60 s).
+- Hardening validado: revalidación del lease inmediatamente antes de COMMIT; rollback si expira durante la emisión; rollback completo ante fallo de COMMIT; backlog de 501 ticks procesado en dos lotes sin saltos; emisores concurrentes PostgreSQL sin duplicar ticks.
+
+La integración PostgreSQL usa un servicio efímero de CI. No demuestra despliegue multi-host real ni migración de una base de producción con datos históricos.
+
+### DEC19 en el mismo run
+
+- mediana **2.897 ms**, P95 **2.973 ms**, máximo **10.615 ms**.
+- La muestra máxima coincidió con GC Gen2 de **8.038 ms**.
+- La aserción máxima ≤ 10 ms falló; el paso está configurado explícitamente como no bloqueante, por eso el job global terminó success. DEC19 sigue sin demostrar el máximo contractual. No se tocó checkpoint.py ni se relajó la prueba.
+
+### Estado y bloqueos restantes
+
+G.1 sigue **no aceptada**. Aún se requiere: migración desde esquemas previos con datos preexistentes en SQLite y PostgreSQL; pruebas de retroceso/salto de reloj; reinicio con backlog y fase; revisión independiente de transacciones y semántica de lease; prueba real multi-proceso/multi-host; y definición/integración posterior del fencing global en T2 durante el cálculo del motor (G.2). No activar scheduler ni iniciar G.2 antes de resolver las brechas que corresponden a G.1.
