@@ -139,3 +139,15 @@ Push [46290419139](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46290419139
 DEC19 sigue sin cambios. Su diagnóstico no bloqueante falló en el máximo: push **15.233 ms** (mediana 2.901 ms, P95 2.976 ms; Gen2 12.626 ms) y PR **14.449 ms** (mediana 2.891 ms, P95 3.026 ms; Gen2 11.758 ms). El resultado global success no significa que DEC19 cumpla 10 ms.
 
 La pérdida de ACK posterior al COMMIT queda ahora cubierta con tráfico TCP real. Esto no prueba partición prolongada multi-host, failover/restore PostgreSQL, backup/restore, supervisión externa, observabilidad ni permisos del rol SQL de producción. G.1 permanece pendiente de aceptación formal; no activar el daemon ni iniciar G.2.
+
+
+## Competencia de dos coordinadores y validación CI — HEAD `aa186daff47791e77d203e7cf585432ddcc520c7`
+
+Se ejecutó el entrypoint real del coordinador en dos subprocesses simultáneos contra PostgreSQL. La prueba `test_postgresql_two_real_coordinators_elect_one_leader` verifica que ambos procesos sobreviven, pero solo existe un owner durable, fencing token 1, cursor 1 y una fila de tick. Esto cubre competencia entre dos daemons en el host de CI; no es un ensayo multi-host ni una partición de red real.
+
+Push [46291737680](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46291737680) y PR [46291742703](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46291742703) terminaron success:
+- Regresión funcional: **959 passed, 33 skipped, 1 deselected, 1 warning**.
+- Integración PostgreSQL global clock: paso aprobado en ambos workflows, incluida la prueba de dos daemons concurrentes.
+- DEC19 no bloqueante: máximo **14.225 ms** en push (mediana 2.887 ms, P95 2.992 ms; Gen2 11.587 ms) y **12.215 ms** en PR (mediana 2.897 ms, P95 2.963 ms; Gen2 9.607 ms). La aserción del máximo falló; no se modificó DEC19.
+
+G.1 sigue sin aceptación formal. Continúan pendientes el ensayo multi-host/partición/failover, backup/restore, observabilidad, supervisión externa y validación de permisos del rol SQL de producción. No activar el daemon ni iniciar G.2.
