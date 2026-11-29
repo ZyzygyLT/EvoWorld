@@ -311,3 +311,14 @@ La validación de HEAD `e56098f25d2cff502c825b5ec8221e13e4b8392d` terminó succe
 DEC19 sigue intacta. En esta ejecución su paso diagnóstico no bloqueante registró mediana **3.426 ms**, P95 **3.497 ms** y máximo **11.108 ms**; el máximo contractual de 10 ms no se considera demostrado.
 
 G.1 aún no satisface todos los criterios de aceptación: falta evidencia de pérdida de ACK/resultado incierto durante COMMIT, reinicio integral del coordinador y supervisión, multi-host/partición/failover, backup/restore ensayado, observabilidad operacional y revisión independiente del aislamiento/driver. El fencing global durante T2 se reserva a G.2 y no debe presentarse como parte implementada de G.1. No activar scheduler ni iniciar G.2 antes de la aceptación formal.
+
+
+## 16. Evidencia transaccional posterior — 2026-11-29
+
+En HEAD `7dbcd1f40b1820622fc4e9caf646b3826e979f3d`, GitHub Actions [run 46282259927](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46282259927) terminó success: suite funcional **947 passed, 28 skipped, 1 deselected, 1 warning**; PostgreSQL 16 **14 passed**.
+
+La cobertura de PostgreSQL incluye ahora un resultado ambiguo simulado después de COMMIT: un listener `after_commit` lanza una excepción al cliente después de que la transacción quedó confirmada. La prueba verifica que tick y cursor persisten y que el reintento no duplica la secuencia. No simula una desconexión TCP real durante el intercambio COMMIT/ACK. El manejo de excepciones usa rollback best-effort para no ocultar el error original cuando la sesión ya terminó su COMMIT.
+
+DEC19 no se modifica. En esa ejecución: mediana **3.475 ms**, P95 **3.567 ms**, máximo **15.222 ms** con GC Gen2 de **12.176 ms**; el máximo de 10 ms sigue sin demostrarse.
+
+Esta evidencia no cambia el estado de aceptación: G.1 sigue pendiente de revisión independiente, reinicio integral del coordinador/supervisión, ensayo multi-host/partición/failover, backup/restore y observabilidad. No activar scheduler ni comenzar G.2 antes de aceptación formal.
