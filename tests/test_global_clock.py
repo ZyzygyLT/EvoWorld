@@ -12,6 +12,7 @@ from worldsim.server.global_clock import (
     GlobalClockLeaseLost,
     GlobalClockNotAdministrator,
     GlobalClockService,
+    GlobalClockTimeRegression,
 )
 from worldsim.server.db import (
     SimulationClock,
@@ -588,3 +589,50 @@ def test_lease_renewal_rejects_expiry_before_commit(clock_env, monkeypatch):
     assert snapshot.lease_owner == "slow-renewer"
     assert snapshot.fencing_token == lease.fencing_token
     assert snapshot.lease_until_us == 2_000_000
+
+
+def test_tick_issuance_rolls_back_if_database_clock_regresses_before_commit(
+    clock_env, monkeypatch
+):
+    _engine, sessions, service = clock_env
+    initial_now = 3_500_000
+    set_clock(
+        sessions,
+        epoch_at_us=0,
+        interval_seconds=1,
+        next_tick_at_us=1_000_000,
+        next_tick_interval_seconds=1,
+        last_issued_sequence=0,
+    )
+    fake_database_time(monkeypatch, service, initial_now)
+    lease = service.acquire_lease("regressing-clock-leader", lease_seconds=10)
+    assert lease is not None
+
+    reads = iter((3_500_000, 1_500_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(reads)
+    )
+    with pytest.raises(GlobalClockTimeRegression):
+        service.issue_due_ticks("regressing-clock-leader", lease.fencing_token)
+
+    snapshot = service.snapshot()
+    assert snapshot.last_issued_sequence == 0
+    assert snapshot.next_tick_at_us == 1_000_000
+    with sessions() as session:
+        assert session.scalars(select(SimulationClockTick)).all() == []
+
+
+def test_lease_renewal_rejects_database_clock_regression(clock_env, monkeypatch):
+    _engine, _sessions, service = clock_env
+    fake_database_time(monkeypatch, service, 1_000_000)
+    lease = service.acquire_lease("regressing-clock-renewer", lease_seconds=10)
+    assert lease is not None
+
+    reads = iter((2_000_000, 1_500_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(reads)
+    )
+    with pytest.raises(GlobalClockTimeRegression):
+        service.renew_lease(
+            "regressing-clock-renewer", lease.fencing_token, lease_seconds=10
+        )
