@@ -77,8 +77,9 @@ def test_postgresql_custom_dump_restore_preserves_clock_history_and_fencing():
                 "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
             )))
             conn.execute(
-                text("UPDATE simulation_clock SET next_tick_at_us = :due WHERE id = 1"),
-                {"due": now_us - 120_000_001},
+                text("UPDATE simulation_clock SET epoch_at_us = :epoch, "
+                     "next_tick_at_us = :due WHERE id = 1"),
+                {"epoch": now_us - 180_000_001, "due": now_us - 120_000_001},
             )
         old_lease = source_service.acquire_lease("pre-backup-owner", lease_seconds=60)
         assert old_lease is not None
