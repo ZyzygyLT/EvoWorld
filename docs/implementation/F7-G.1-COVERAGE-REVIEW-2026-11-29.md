@@ -102,3 +102,16 @@ Esta sección prevalece sobre listas de pendientes anteriores cuando existe evid
 - Coordinación multiproceso: cuatro procesos independientes compiten por una lease en un PostgreSQL del runner CI; esto no certifica multi-host ni particiones de red.
 
 Quedan abiertas: ensayo de pérdida de ACK durante COMMIT (resultado incierto para el cliente), reinicio integral del coordinador con startup/supervisión, multi-host y pérdida de conectividad/failover, restauración probada de backup, métricas/alertas operativas, revisión independiente de aislamiento/driver y las variantes históricas no cubiertas. La integración de fencing dentro de T2 pertenece a G.2. DEC19 no se toca y no se declara satisfecho su máximo. G.1 sigue pendiente de aceptación.
+
+
+## Estado consolidado posterior a pérdida simulada de ACK — HEAD `7dbcd1f40b1820622fc4e9caf646b3826e979f3d`
+
+CI [run 46282259927](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46282259927) terminó success: **947 passed, 28 skipped, 1 deselected, 1 warning** en la suite funcional y **14 passed** en PostgreSQL 16.
+
+Nueva cobertura: `test_postgresql_commit_ack_loss_retry_does_not_duplicate_tick` confirma el caso de COMMIT durable cuyo ACK se pierde para el cliente mediante excepción inyectada en `after_commit`; verifica persistencia de tick/cursor y reintento sin duplicación. No debe describirse ya como ausencia total de prueba de ACK. La prueba no simula caída de red real en mitad del protocolo COMMIT/ACK.
+
+La matriz transaccional automatizada ahora incluye: (1) fallo diferido durante COMMIT con rollback; (2) proceso muerto después de flush y antes de COMMIT con rollback; (3) proceso muerto después de COMMIT con datos durables; (4) excepción post-COMMIT que representa ACK perdido, con retry idempotente. Estos son escenarios distintos y no equivalen a ensayo de host/partición.
+
+Brechas restantes: reinicio integral del coordinador con startup y supervisión; multi-host con pérdida de conectividad/partición/failover; backup y restauración ensayados; métricas/alertas operativas; revisión externa independiente de aislamiento y driver; matriz histórica completa de migraciones/clock-skew. La integración del fencing global en T2 pertenece a G.2. DEC19 continúa intacta: en este run mediana 3.475 ms, P95 3.567 ms, máximo 15.222 ms por GC Gen2; no se satisface el máximo contractual de 10 ms.
+
+**G.1 continúa no aceptada formalmente**; scheduler desactivado y G.2 no iniciado.
