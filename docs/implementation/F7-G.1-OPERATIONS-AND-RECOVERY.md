@@ -126,3 +126,16 @@ La revisión estática de los métodos transaccionales confirma el bloqueo del s
 DEC19 fue ejecutada como paso no bloqueante y su aserción de máximo falló en ambos jobs: push **12.876 ms** (mediana 2.985 ms, P95 3.135 ms; Gen2 10.142 ms) y PR **11.352 ms** (mediana 2.882 ms, P95 2.947 ms; Gen2 8.889 ms). La suite global queda success porque el diagnóstico usa `continue-on-error`; DEC19 no se considera aprobada y permanece intacta.
 
 G.1 continúa pendiente: pérdida real de ACK TCP durante COMMIT, multi-host/partición/failover, backup/restore, observabilidad y supervisión externa siguen sin evidencia suficiente. No desplegar/activar el daemon ni iniciar G.2 antes de la aceptación formal.
+
+
+## Ensayo de pérdida TCP real de ACK y CI — HEAD `eea9fe9a6b6ce543ea6e91e43d388bdf9845c2e4`
+
+La prueba PostgreSQL `test_postgresql_real_tcp_commit_ack_loss_retry_does_not_duplicate_tick` usa un proxy TCP local: reenvía COMMIT al PostgreSQL real, descarta la respuesta posterior del servidor y provoca un error DBAPI en el cliente. Una conexión nueva confirma que tick y cursor quedaron persistidos; el reintento no crea una segunda fila ni avanza otra vez la secuencia.
+
+Push [46290419139](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46290419139) y PR [46290424480](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46290424480) terminaron success:
+- Regresión funcional: **959 passed, 31 skipped, 1 deselected, 1 warning**.
+- Integración PostgreSQL: **17 passed**, incluida la prueba TCP descrita.
+
+DEC19 sigue sin cambios. Su diagnóstico no bloqueante falló en el máximo: push **15.233 ms** (mediana 2.901 ms, P95 2.976 ms; Gen2 12.626 ms) y PR **14.449 ms** (mediana 2.891 ms, P95 3.026 ms; Gen2 11.758 ms). El resultado global success no significa que DEC19 cumpla 10 ms.
+
+La pérdida de ACK posterior al COMMIT queda ahora cubierta con tráfico TCP real. Esto no prueba partición prolongada multi-host, failover/restore PostgreSQL, backup/restore, supervisión externa, observabilidad ni permisos del rol SQL de producción. G.1 permanece pendiente de aceptación formal; no activar el daemon ni iniciar G.2.
