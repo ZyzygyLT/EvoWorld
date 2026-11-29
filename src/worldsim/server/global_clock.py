@@ -198,9 +198,13 @@ class GlobalClockService:
             )
             if not same_live_owner:
                 clock.fencing_token = int(clock.fencing_token) + 1
+            # Start the lease duration from a fresh DB-time read immediately
+            # before commit. A slow acquisition must not return an already
+            # expired lease merely because its first timestamp was stale.
+            commit_now_us = self._database_now_us(session)
             clock.lease_owner = owner
-            clock.lease_until_us = now_us + lease_seconds * 1_000_000
-            clock.updated_at_us = now_us
+            clock.lease_until_us = commit_now_us + lease_seconds * 1_000_000
+            clock.updated_at_us = commit_now_us
             token = int(clock.fencing_token)
             lease_until_us = int(clock.lease_until_us)
             session.commit()
@@ -228,8 +232,16 @@ class GlobalClockService:
                 or int(clock.lease_until_us) <= now_us
             ):
                 raise GlobalClockLeaseLost("cannot renew an expired or superseded lease")
-            clock.lease_until_us = now_us + lease_seconds * 1_000_000
-            clock.updated_at_us = now_us
+            # Renewal is valid only if the existing lease is still live
+            # immediately before commit. Never revive an expired lease with
+            # the same fencing token after a slow transaction.
+            commit_now_us = self._database_now_us(session)
+            if int(clock.lease_until_us) <= commit_now_us:
+                raise GlobalClockLeaseLost(
+                    "lease expired before renewal could commit"
+                )
+            clock.lease_until_us = commit_now_us + lease_seconds * 1_000_000
+            clock.updated_at_us = commit_now_us
             lease_until_us = int(clock.lease_until_us)
             session.commit()
             return GlobalClockLease(owner, fencing_token, lease_until_us)
