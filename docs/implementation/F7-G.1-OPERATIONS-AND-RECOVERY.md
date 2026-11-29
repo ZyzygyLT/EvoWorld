@@ -93,3 +93,8 @@ Junto con la prueba previa de `SIGKILL`, la evidencia distingue dos rutas: SIGTE
 DEC19 permanece sin cambios. En el workflow PR de este HEAD, el diagnóstico no bloqueante registró mediana **2.296 ms**, P95 **2.423 ms** y máximo **15.763 ms**, con una colección Gen2 de **13.520 ms** dentro de la muestra más lenta. La mediana y P95 cumplen 10 ms; el máximo no. No se afirma cumplimiento del presupuesto máximo de DEC19.
 
 G.1 continúa pendiente de aceptación formal. No se activa el daemon en producción ni se inicia G.2.
+
+
+### Nota de precisión — diagnóstico DEC19 del commit documental `5c65cff`
+
+El workflow del commit `5c65cff` terminó con conclusión global `success`, porque el paso DEC19 está configurado como diagnóstico no bloqueante. Su ejecución de `test_dec19_capture_snapshot_full_budget` terminó, sin embargo, con **1 failed**: máximo de captura **11.060 ms** frente al presupuesto de 10 ms; mediana **2.835 ms** y P95 **2.923 ms**. La pausa Gen2 atribuida a la muestra más lenta fue **8.554 ms**. La suite funcional (957 passed) y la suite PostgreSQL (16 passed) sí pasaron. Por tanto, el resultado de CI es verde para los checks bloqueantes, pero DEC19 sigue sin demostrar el límite máximo y su diagnóstico no debe interpretarse como un test aprobado.
