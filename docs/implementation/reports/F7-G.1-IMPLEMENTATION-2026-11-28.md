@@ -74,3 +74,14 @@ Cobertura nueva confirmada: lease revalidado justo antes de COMMIT con rollback 
 DEC19 se ejecutó por separado y falló su aserción de máximo: mediana **2.897 ms**, P95 **2.973 ms**, máximo **10.615 ms**, coincidente con GC Gen2 de **8.038 ms**. El workflow conserva el diagnóstico como no bloqueante. No se debilitó el test ni se modificó el contrato.
 
 **G.1 continúa parcialmente implementada y probada; no aceptada.** Pendiente: migración sobre bases preexistentes con datos en ambos dialectos; retroceso/salto de reloj; reinicio con backlog y fase; revisión independiente de transacciones/leases; ensayo multi-proceso/multi-host; y, en G.2, fencing global verificado dentro de T2 mientras el motor calcula. Scheduler y G.2 permanecen bloqueados hasta el cierre explícito de G.1.
+
+
+
+### Precisión de cobertura de migración y reloj
+
+La inspección directa de la suite confirma que ya existen y pasan:
+- `test_legacy_sqlite_world_rows_survive_clock_and_additive_migration` (SQLite): fila legacy de usuario/mundo preservada durante migración aditiva.
+- `test_postgresql_legacy_world_rows_survive_additive_migration` (PostgreSQL 16): fila legacy preservada y singleton inicializado.
+- `test_backward_then_forward_database_clock_preserves_and_drains_boundaries` (SQLite): simula retroceso y salto de hora DB; no rebobina la fase y drena las fronteras vencidas.
+
+No se debe describir migración legacy en ambos dialectos ni el comportamiento básico de salto/retroceso como pruebas ausentes. Aún falta cubrir reinicio del proceso con backlog y fase, ampliar variantes de migración representativas de producción, repetir la matriz de saltos de reloj en PostgreSQL y realizar revisión independiente/multi-host. La integración de fencing global en T2 sigue siendo G.2.
