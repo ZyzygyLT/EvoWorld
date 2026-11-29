@@ -215,6 +215,7 @@ export default function App() {
 
         worldPopRef.current = [];
         setWsStatus('disconnected');
+        setGalleryError(null);
         setState(null);
         setTick(null);
         setHistory([]);
@@ -227,7 +228,10 @@ export default function App() {
             ]);
             if (!worldResponse.ok) {
                 const detail = await worldResponse.json().catch(() => ({}));
-                throw new Error(detail.detail || `Unable to open world (HTTP ${worldResponse.status})`);
+                const message = typeof detail.detail === 'string'
+                    ? detail.detail
+                    : `Unable to open world (HTTP ${worldResponse.status})`;
+                throw new Error(message);
             }
             const snapshot = await worldResponse.json();
             let page = null;
