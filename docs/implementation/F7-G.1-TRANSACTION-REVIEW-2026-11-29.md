@@ -14,9 +14,11 @@ Inspección de `src/worldsim/server/global_clock.py`:
 - Cambio de cadencia bloquea la misma fila, verifica administrador y backlog, preserva la frontera ya programada y persiste historial junto con el cambio.
 - No se observó un lock en memoria utilizado como autoridad.
 
-## Observación a resolver antes de aceptación
+## Semántica de liberación de leases
 
-`release_lease` verifica owner y fencing token, pero no exige que el lease siga vigente según la hora de DB. Un dueño cuyo lease ya expiró, y cuyo token todavía no fue reemplazado, puede limpiar ese lease expirado. Esto no permite emitir ticks ni renovar el lease; aun así, conviene decidir y probar explícitamente la semántica de liberación expirada para evitar ambigüedad de contrato. La revisión recomienda que release sea idempotente para el par owner/token vigente incluso expirado, o que rechace lease expirado; la elección debe quedar documentada y testeada.
+Se fija el contrato: `release_lease(owner, fencing_token)` puede limpiar una lease expirada si la fila todavía conserva exactamente ese owner/token. La expiración impide renovar o emitir ticks, pero no convierte la fila en propiedad de otro proceso por sí sola; por eso permitir la limpieza es una operación idempotente y segura. Cuando otro coordinador adquiere la lease, el fencing token aumenta y cualquier liberación tardía del par anterior devuelve `False` sin modificar al sucesor.
+
+La semántica queda cubierta por pruebas SQLite y PostgreSQL: liberación del par coincidente después de expirar, takeover con token incrementado y rechazo de liberación obsoleta tras el takeover.
 
 ## Límites de la revisión
 
