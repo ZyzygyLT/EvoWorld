@@ -49,9 +49,9 @@ Antes de aceptar G.1 para operación continua deben definirse y probarse, al men
 - Fencing global dentro de la transacción T2 del motor por mundo.
 - Scheduler por mundo, catch-up y compatibilidad de pausa/velocidad.
 
-La prueba de caída posterior al commit sí está cubierta por CI; las brechas enumeradas permanecen abiertas y no se consideran aprobadas por la suite actual.
+La caída posterior al commit y la caída pre-COMMIT descritas arriba están cubiertas por CI; también existe una prueba de fallo diferido durante COMMIT. Las brechas enumeradas permanecen abiertas y no se consideran aprobadas por la suite actual.
 
-## Validación de caída antes de COMMIT — HEAD `e56098f25d2cff502c825b5ec8221e13e4b8392d``
+## Validación de caída antes de COMMIT — HEAD `e56098f25d2cff502c825b5ec8221e13e4b8392d`
 
 La prueba `test_postgresql_process_crash_after_flush_before_commit_rolls_back` pasó en ambos workflows de GitHub Actions (runs [46280726025](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280726025) y [46280730746](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46280730746)); la integración PostgreSQL reportó **13 passed**.
 
