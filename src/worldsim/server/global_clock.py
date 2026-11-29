@@ -200,10 +200,16 @@ class GlobalClockService:
         try:
             self._begin_serialized(session)
             clock = self._locked_clock(session)
-            # Read DB time only after obtaining the singleton row lock. This
-            # is the acquisition decision point: a backward/forward wall-clock
-            # adjustment before the lock must not produce a stale lease grant.
+            # Anchor the decision to DB time only after obtaining the
+            # singleton row lock. Re-read immediately before mutating the row:
+            # lock waits or transaction work must not let us renew an owner
+            # whose lease expired while this acquisition was in progress.
+            decision_now_us = self._database_now_us(session)
             commit_now_us = self._database_now_us(session)
+            if commit_now_us < decision_now_us:
+                raise GlobalClockTimeRegression(
+                    "database clock moved backwards during lease acquisition"
+                )
             old_owner = clock.lease_owner
             old_lease_until = (
                 int(clock.lease_until_us)
