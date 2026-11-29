@@ -1,8 +1,8 @@
 # F7-G.1 — Revisión de privilegios mínimos del rol SQL
 
-**Estado:** dictamen estático y prueba automatizada añadida; pendiente resultado CI verde.  
+**Estado:** grants mínimos ejercitados con rol PostgreSQL temporal en CI; revisión de despliegue/roles heredados aún pendiente.  
 **Fecha:** 2026-11-29  
-**Base revisada:** rama `work/solo-world-reliability-2026-11-28`, HEAD documental `6631f44d221a0da41bdf4af4efe0777a8dd610da`.
+**Base revisada:** rama `work/solo-world-reliability-2026-11-28`; prueba validada en commit `dfbfc92e71ae4e8da0f9a7ed987988bc26ef2113`.
 
 ## 1. Hallazgo
 
