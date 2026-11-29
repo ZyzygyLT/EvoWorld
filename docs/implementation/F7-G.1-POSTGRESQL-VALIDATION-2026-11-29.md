@@ -137,3 +137,18 @@ Por tanto, migración legacy focalizada en ambos dialectos y clock-jump funciona
 DEC19 no se modificó. Su diagnóstico no bloqueante tuvo máximo 10.571 ms (push) y 10.843 ms (PR), ambos por encima de 10 ms y asociados a pausa Gen2. No debe interpretarse la conclusión global success como cumplimiento del máximo DEC19.
 
 **Conclusión:** la brecha específica de backup/restore lógico PostgreSQL 16 queda cubierta en CI. G.1 aún no está formalmente aceptada; no activar el daemon ni iniciar G.2.
+
+## CI consolidada del PR #5 — 2026-11-29
+
+**Commit de la rama:** `901c1bdbf275e7952d155069fdd4f4aa20dcf0b1`.  
+**Pull request:** [run 46314022475](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46314022475), job `141506675957`, conclusión `success`.  
+**Push de rama:** [run 46314017393](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46314017393), conclusión `success`.
+
+Resultados extraídos del log del job del PR:
+- Suite funcional: **959 passed, 36 skipped, 1 deselected, 1 warning**.
+- Integración PostgreSQL 16: **22 passed**.
+- El conjunto PostgreSQL incluye `test_postgresql_real_tcp_commit_ack_loss_retry_does_not_duplicate_tick`: un proxy TCP reenvía el `COMMIT` al servidor y descarta su respuesta; una conexión nueva verifica que el tick y el cursor quedaron confirmados, y el reintento no duplica la secuencia.
+- También se ejecuta `test_postgresql_commit_ack_loss_retry_does_not_duplicate_tick`, que modela el ACK perdido después de `after_commit`; y la prueba de error real diferido al COMMIT, que verifica rollback completo.
+- El workflow terminó en verde porque el diagnóstico DEC19 está configurado como no bloqueante. En esta ejecución, su aserción de máximo **falló**: máximo **12.421 ms**, coincidente con una colección Gen2 de **10.548 ms**. No se modificó DEC19 ni se considera demostrado el límite máximo de 10 ms.
+
+**Alcance:** estas pruebas cierran en CI la incertidumbre de ACK perdido tras COMMIT para la emisión del reloj global en PostgreSQL 16. No equivalen a una prueba de failover multi-host real, ni a despliegue productivo, backup físico/PITR o validación de credenciales del entorno de destino. G.1 sigue pendiente de aceptación formal.
