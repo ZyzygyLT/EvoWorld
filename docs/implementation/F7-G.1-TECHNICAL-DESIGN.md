@@ -382,3 +382,12 @@ HEAD: `aa186daff47791e77d203e7cf585432ddcc520c7`. Push [46291737680](https://git
 - DEC19 diagnóstico no bloqueante: la aserción de máximo falló; push **14.225 ms** (mediana 2.887 ms, P95 2.992 ms; Gen2 11.587 ms) y PR **12.215 ms** (mediana 2.897 ms, P95 2.963 ms; Gen2 9.607 ms). No se modificó DEC19 ni su umbral.
 
 La prueba aumenta la evidencia de elección de líder en dos procesos sobre un mismo servidor PostgreSQL. No equivale a un ensayo multi-host real ni cubre partición de red prolongada, pérdida de conectividad asimétrica o failover del servidor. G.1 continúa pendiente de aceptación formal.
+
+
+## Partición TCP y fencing del coordinador anterior — HEAD `63e95f0e086eb5e6c9b89be05b1ead0e64abc09b`
+
+La prueba PostgreSQL `test_postgresql_real_network_partition_fences_old_coordinator` introduce una partición TCP real entre un daemon coordinador ejecutado como subprocess OS y PostgreSQL, mediante un proxy TCP local que corta las conexiones existentes y bloquea las nuevas. Mientras A queda aislado, B arranca contra el mismo PostgreSQL; tras expirar la lease, B obtiene un propietario distinto y un fencing token mayor, y emite el siguiente tick durable. Al restaurar la conectividad, una operación que presenta el token antiguo es rechazada por `GlobalClockLeaseLost`, sin alterar el historial durable. Esto demuestra pérdida de liderazgo y fencing bajo una partición TCP reproducida en el host de CI; no equivale a un ensayo multi-host ni cubre particiones asimétricas entre hosts, failover del servidor o pérdida de quorum.
+
+GitHub Actions push [46293265510](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46293265510) y PR [46293269937](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46293269937) terminaron con conclusión global success. La integración PostgreSQL reportó **20 passed** en ambos workflows, incluyendo la prueba de partición. El error inicial del test por colisión del nombre `select` fue corregido usando el alias explícito `socket_select`; el HEAD final de CI es `63e95f0e086eb5e6c9b89be05b1ead0e64abc09b`.
+
+DEC19 se ejecutó como diagnóstico no bloqueante y su aserción de máximo volvió a fallar: push **12.987 ms** (mediana 2.212 ms, P95 2.268 ms) y PR **15.057 ms** (mediana 3.955 ms, P95 4.097 ms). En ambos casos el máximo coincidió con una pausa Gen2. El job global success no significa que DEC19 cumpla el máximo de 10 ms; DEC19 permanece intacta.
