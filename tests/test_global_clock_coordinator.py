@@ -74,6 +74,44 @@ def test_coordinator_acquires_renews_issues_and_releases():
     asyncio.run(scenario())
 
 
+def test_graceful_shutdown_surfaces_lease_release_failure():
+    async def scenario():
+        class FailingReleaseService(FakeService):
+            def release_lease(self, owner, token):
+                self.releases.append((owner, token))
+                raise RuntimeError("database unavailable during lease release")
+
+        service = FailingReleaseService([], [], [], [])
+        coordinator = GlobalClockCoordinator(
+            service,
+            owner="release-failure-daemon",
+            config=CoordinatorConfig(
+                lease_seconds=2,
+                renew_interval_seconds=0.5,
+                follower_poll_seconds=0.01,
+                idle_poll_seconds=0.01,
+                batch_size=10,
+            ),
+        )
+        task = asyncio.create_task(coordinator.run())
+        for _ in range(100):
+            if service.issuances:
+                break
+            await asyncio.sleep(0.005)
+        assert service.issuances
+        coordinator.request_stop()
+
+        with pytest.raises(
+            RuntimeError, match="database unavailable during lease release"
+        ):
+            await asyncio.wait_for(task, timeout=2)
+
+        assert service.releases == [("release-failure-daemon", 1)]
+        assert coordinator.state is CoordinatorState.FAILED
+
+    asyncio.run(scenario())
+
+
 def test_follower_retries_until_leader_then_stops_cleanly():
     async def scenario():
         class ContendedService(FakeService):
