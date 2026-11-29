@@ -346,15 +346,15 @@ def test_postgresql_lease_acquire_and_renewal_revalidate_commit_time(
         clock.fencing_token = 0
         session.commit()
 
-    acquisition_times = iter((5_000_000,))
+    acquisition_times = iter((5_000_000, 7_000_000))
     monkeypatch.setattr(
         service, "_database_now_us", lambda _session: next(acquisition_times)
     )
     lease = service.acquire_lease("pg-slow-acquirer", lease_seconds=10)
     assert lease is not None
-    assert lease.lease_until_us == 15_000_000
+    assert lease.lease_until_us == 17_000_000
 
-    renewal_times = iter((14_000_000, 15_000_000))
+    renewal_times = iter((16_000_000, 17_000_000))
     monkeypatch.setattr(
         service, "_database_now_us", lambda _session: next(renewal_times)
     )
