@@ -4,7 +4,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import subprocess
-import select
+import select as socket_select
 import socket
 import socketserver
 import threading
@@ -532,7 +532,7 @@ class _PostgresTcpPartitionProxy:
                     client.setblocking(True)
                     upstream.setblocking(True)
                     while not proxy._blocked.is_set():
-                        readable, _, _ = select.select(
+                        readable, _, _ = socket_select.select(
                             (client, upstream), (), (), 0.1
                         )
                         for source in readable:
