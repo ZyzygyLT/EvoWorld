@@ -612,16 +612,32 @@ def test_cadence_change_commit_failure_rolls_back_clock_and_audit(
         assert session.scalars(select(SimulationClockChange)).all() == []
 
 
-def test_lease_acquisition_anchors_duration_to_locked_database_time(
-    clock_env, monkeypatch
-):
+def test_lease_acquisition_revalidates_time_before_commit(clock_env, monkeypatch):
     _engine, _sessions, service = clock_env
-    fake_database_time(monkeypatch, service, 5_000_000)
+    reads = iter((5_000_000, 7_000_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(reads)
+    )
 
     lease = service.acquire_lease("slow-acquirer", lease_seconds=10)
 
     assert lease is not None
-    assert lease.lease_until_us == 15_000_000
+    assert lease.lease_until_us == 17_000_000
+
+
+def test_lease_acquisition_rejects_database_clock_regression(clock_env, monkeypatch):
+    _engine, _sessions, service = clock_env
+    reads = iter((5_000_000, 4_000_000))
+    monkeypatch.setattr(
+        service, "_database_now_us", lambda _session: next(reads)
+    )
+
+    with pytest.raises(GlobalClockTimeRegression, match="lease acquisition"):
+        service.acquire_lease("regressing-acquirer", lease_seconds=10)
+
+    snapshot = service.snapshot()
+    assert snapshot.lease_owner is None
+    assert snapshot.fencing_token == 0
 
 
 def test_lease_renewal_rejects_expiry_before_commit(clock_env, monkeypatch):
