@@ -88,8 +88,6 @@ def _insert_challenge_direct(eng, challenge_id: int = 1, state: str = "enrollmen
             duration_ticks=30,
             state=state,
             created_at=_now_str(),
-            client_idempotency_key="idem:direct",
-            request_hash=_request_hash(challenge_id),
         )
         s.add(challenge)
         s.commit()
@@ -102,8 +100,8 @@ def _insert_participant_direct(eng, challenge_id: int, user_id: int, world_id: i
         s.execute(
             text(
                 "INSERT INTO challenge_participants "
-                "(challenge_id, user_id, world_id, public_alias, result_json, result_status, result_verified, state) "
-                "VALUES (:c, :u, :w, :p, :r, :st, :sv, :stt)"
+                "(challenge_id, user_id, world_id, public_alias, result_json, result_status, result_verified, state, joined_at) "
+                "VALUES (:c, :u, :w, :p, :r, :st, :sv, :stt, :joined)"
             ),
             {
                 "c": challenge_id,
@@ -114,6 +112,7 @@ def _insert_participant_direct(eng, challenge_id: int, user_id: int, world_id: i
                 "st": "persisted",
                 "sv": 0,
                 "stt": "inscrito",
+                "joined": _now_str(),
             },
         )
         s.commit()
@@ -121,7 +120,7 @@ def _insert_participant_direct(eng, challenge_id: int, user_id: int, world_id: i
 
 def _close_enrollment_direct(eng, challenge_id: int):
     with Session(eng, expire_on_commit=False) as s:
-        s.execute(text("UPDATE challenge_participants SET state = 'enrollment_closed' WHERE challenge_id = :c"), {"c": challenge_id})
+        s.execute(text("UPDATE challenges SET state = 'enrollment_closed' WHERE id = :c"), {"c": challenge_id})
         s.commit()
 
 

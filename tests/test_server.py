@@ -108,6 +108,67 @@ def test_server_rest(tmp_path, monkeypatch):
     assert len(r.json()["worlds"]) == 0
 
 
+def test_create_world_persists_initial_recovery_checkpoint(
+    tmp_path, monkeypatch
+):
+    """A newly committed world is recoverable even before its first tick."""
+    c = _fresh_app(monkeypatch, tmp_path)
+    headers = _owner(c)
+    response = c.post(
+        "/api/worlds",
+        json={"seed": 314, "width": 40, "height": 32, "months": 3},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    world_id = response.json()["id"]
+
+    with appmod.db.SessionLocal() as session:
+        checkpoints = (
+            session.query(appmod.WorldCheckpoint)
+            .filter_by(world_id=world_id, is_valid=1)
+            .all()
+        )
+        assert len(checkpoints) == 1
+        assert checkpoints[0].checkpoint_type == "pre_tick"
+        assert checkpoints[0].month == 3
+
+    from worldsim.server.recovery_manager import RecoveryManager
+
+    result = RecoveryManager(
+        session_factory=appmod.db.SessionLocal
+    ).recover(world_id)
+    assert result.status == "ok"
+    assert result.engine is not None
+    assert result.engine.month == 3
+
+
+def test_create_world_checkpoint_failure_rolls_back_world_row(
+    tmp_path, monkeypatch
+):
+    """World row and initial checkpoint commit or roll back together."""
+    c = _fresh_app(monkeypatch, tmp_path)
+    headers = _owner(c)
+
+    def fail_checkpoint(*args, **kwargs):
+        raise RuntimeError("injected initial checkpoint failure")
+
+    monkeypatch.setattr(
+        appmod.CheckpointRepository, "save_checkpoint", fail_checkpoint
+    )
+    from fastapi.testclient import TestClient
+
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    response = client.post(
+        "/api/worlds",
+        json={"seed": 315, "width": 40, "height": 32, "months": 0},
+        headers=headers,
+    )
+    assert response.status_code == 500
+
+    with appmod.db.SessionLocal() as session:
+        assert session.query(appmod.WorldRow).count() == 0
+        assert session.query(appmod.WorldCheckpoint).count() == 0
+
 def test_server_ws_snapshot_handshake(tmp_path, monkeypatch):
     """Connecting yields an immediate tick snapshot of the shared engine.
 

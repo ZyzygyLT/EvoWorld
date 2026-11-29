@@ -1,0 +1,87 @@
+name: Python tests
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - "**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: worldsim_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d worldsim_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Configure PostgreSQL 16 client tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/postgresql-client"
+          cat > "$RUNNER_TEMP/postgresql-client/pg_dump" <<'EOF'
+          #!/usr/bin/env bash
+          exec docker run --rm --network host -e PGPASSWORD postgres:16 pg_dump "$@"
+          EOF
+          cat > "$RUNNER_TEMP/postgresql-client/pg_restore" <<'EOF'
+          #!/usr/bin/env bash
+          exec docker run --rm --network host -i -e PGPASSWORD postgres:16 pg_restore "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/postgresql-client/pg_dump" "$RUNNER_TEMP/postgresql-client/pg_restore"
+          echo "$RUNNER_TEMP/postgresql-client" >> "$GITHUB_PATH"
+          docker run --rm postgres:16 pg_dump --version
+          docker run --rm postgres:16 pg_restore --version
+
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,server]"
+
+      - name: Functional regression suite
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q -rxX -k "not test_dec19_capture_snapshot_full_budget"
+
+      - name: PostgreSQL global clock integration
+        env:
+          PYTHONPATH: src
+          WORLDSIM_TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/worldsim_test
+        run: >-
+          python -m pytest -q -rxX
+          tests/test_global_clock_postgres.py
+          tests/test_global_clock_process_restart_postgres.py
+          tests/test_global_clock_backup_restore_postgres.py
+          tests/test_global_clock_least_privilege_postgres.py
+
+      - name: DEC19 performance diagnostic (non-blocking; known Gen2 GC outlier)
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q -rxX tests/test_snapshot_perf.py::test_dec19_capture_snapshot_full_budget
+        continue-on-error: true

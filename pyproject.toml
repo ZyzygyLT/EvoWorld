@@ -29,6 +29,7 @@ server = [
 
 [project.scripts]
 worldsim = "worldsim.cli:main"
+worldsim-global-clock = "worldsim.server.global_clock_coordinator:main"
 
 [build-system]
 requires = ["hatchling"]

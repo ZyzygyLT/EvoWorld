@@ -27,6 +27,7 @@ import worldsim.server.db as dbmod
 from worldsim.server.challenge_service import ChallengeService, ChallengeError
 from worldsim.server.db import Base, WorldRow, ChallengeRow, ChallengeParticipantRow
 from worldsim.server.challenge_service import WorldNotFoundForParticipant
+from worldsim.server.repository import ChallengeParticipantRepository, ChallengeRepository
 
 
 def _build_fresh_db(path) -> None:
@@ -94,8 +95,6 @@ def _insert_challenge(eng, organizer_user_id=1, name="Test",
             duration_ticks=30,
             state="draft",
             created_at=_now(),
-            client_idempotency_key=client_idempotency_key,
-            request_hash=request_hash,
         )
         s.add(challenge)
         s.commit()
@@ -111,8 +110,8 @@ def _insert_participant(eng, challenge_id, user_id, world_id=0, state="inscrito"
         s.execute(
             text(
                 "INSERT INTO challenge_participants "
-                "(challenge_id, user_id, world_id, public_alias, result_json, result_status, result_verified, state) "
-                "VALUES (:c, :u, :w, :p, :r, :st, :sv, :stt)"
+                "(challenge_id, user_id, world_id, public_alias, result_json, result_status, result_verified, state, joined_at) "
+                "VALUES (:c, :u, :w, :p, :r, :st, :sv, :stt, :joined)"
             ),
             {
                 "c": challenge_id,
@@ -123,6 +122,7 @@ def _insert_participant(eng, challenge_id, user_id, world_id=0, state="inscrito"
                 "st": "persisted",
                 "sv": 0,
                 "stt": state,
+                "joined": _now(),
             },
         )
         s.commit()
@@ -132,12 +132,18 @@ def _insert_participant(eng, challenge_id, user_id, world_id=0, state="inscrito"
 def _ensure_enrollment_closed(eng, challenge_id, user_ids):
     """Marca los participantes como enrollment_closed mediante SQL directo."""
     with Session(eng, expire_on_commit=False) as s:
-        for uid in user_ids:
-            s.execute(
-                text("UPDATE challenge_participants SET state = 'enrollment_closed' "
-                     "WHERE challenge_id = :c AND user_id = :u"),
-                {"c": challenge_id, "u": uid},
-            )
+        s.execute(
+            text("UPDATE challenges SET state = 'enrollment_closed' WHERE id = :c"),
+            {"c": challenge_id},
+        )
+        s.commit()
+
+def _set_challenge_state(eng, challenge_id, state):
+    with Session(eng, expire_on_commit=False) as s:
+        s.execute(
+            text("UPDATE challenges SET state = :state WHERE id = :c"),
+            {"c": challenge_id, "state": state},
+        )
         s.commit()
 
 
@@ -170,7 +176,7 @@ def test_b35_fix2_caso_A_inscripcion_sentinel_preparacion(tmp_path):
 
     assert result.challenge.state == "preparing"
     with Session(eng, expire_on_commit=False) as s:
-        repo = dbmod.ChallengeParticipantRepository(s)
+        repo = ChallengeParticipantRepository(s)
         p = repo.get_participant(challenge_id, 1)
         # world_id debe haber cambiado de 0 a un ID positivo
         assert p.world_id > 0, f"world_id debía reemplazarse de 0 a positivo, got {p.world_id}"
@@ -226,7 +232,7 @@ def test_b35_fix2_caso_B_mundo_activo_idempotente(tmp_path):
 
     assert result.challenge.state == "preparing"
     with Session(eng, expire_on_commit=False) as s:
-        repo = dbmod.ChallengeParticipantRepository(s)
+        repo = ChallengeParticipantRepository(s)
         p = repo.get_participant(challenge_id, 1)
         # world_id debe persistir en 1 (idempotente)
         assert p.world_id == 1
@@ -250,6 +256,7 @@ def test_b35_fix2_caso_E_start_challenge_world_id_0_rechazado(tmp_path):
 
     # Cerrar inscripciones
     _ensure_enrollment_closed(eng, challenge_id, [1])
+    _set_challenge_state(eng, challenge_id, "preparing")
 
     # start_challenge debe lanzar error (world_id=0 significa "sin mundo")
     with pytest.raises(ChallengeError, match="no tiene mundo preparado"):
@@ -262,11 +269,11 @@ def test_b35_fix2_caso_E_start_challenge_world_id_0_rechazado(tmp_path):
 
     # Verificar que el desafío no pasó a running (persistencia desde sesión nueva)
     with Session(eng, expire_on_commit=False) as s:
-        repo = dbmod.ChallengeParticipantRepository(s)
+        repo = ChallengeParticipantRepository(s)
         p = repo.get_participant(challenge_id, 1)
-        # state debe seguir siendo enrollment_closed o similar, no running
+        # state debe seguir siendo preparing, no running
         # El challenge state también debe no ser running
-        ch = dbmod.ChallengeRepository(s).get_challenge(challenge_id)
+        ch = ChallengeRepository(s).get_challenge(challenge_id)
         assert ch.state != "running", "Desafío no debía pasar a running"
 
 
@@ -289,6 +296,7 @@ def test_b35_fix2_caso_F_start_challenge_ids_positivos(tmp_path):
 
     # Cerrar inscripciones
     _ensure_enrollment_closed(eng, challenge_id, [1])
+    _set_challenge_state(eng, challenge_id, "preparing")
 
     # INSERTAR un mundo activo con ID 1
     with Session(eng, expire_on_commit=False) as s:
@@ -326,8 +334,7 @@ def test_b35_fix2_caso_F_start_challenge_ids_positivos(tmp_path):
 
 def test_b35_fix2_caso_F_start_challenge_world_id_0_no_running_2(tmp_path):
     """Caso F (segunda variante): start_challenge con world_id=0 debe
-    rechazarse rotundamente; el desafío debe permanecer en estado anterior
-    (enrollment_closed) y no debe persistirse running."""
+    rechazarse rotundamente; el desafío debe permanecer en preparing y no debe persistirse running."""
     eng = _fresh_engine(tmp_path)
     service = _make_service(eng)
 
@@ -339,6 +346,7 @@ def test_b35_fix2_caso_F_start_challenge_world_id_0_no_running_2(tmp_path):
 
     # Cerrar inscripciones
     _ensure_enrollment_closed(eng, challenge_id, [1])
+    _set_challenge_state(eng, challenge_id, "preparing")
 
     # start_challenge debe lanzar ChallengeError antes de cualquier transición durable
     with pytest.raises(ChallengeError, match="no tiene mundo preparado"):
@@ -351,5 +359,5 @@ def test_b35_fix2_caso_F_start_challenge_world_id_0_no_running_2(tmp_path):
 
     # Verificar persistencia: el challenge state no debió cambiar a running
     with Session(eng, expire_on_commit=False) as s:
-        ch = dbmod.ChallengeRepository(s).get_challenge(challenge_id)
+        ch = ChallengeRepository(s).get_challenge(challenge_id)
         assert ch.state != "running", "Desafío no debió persistirse en running state"

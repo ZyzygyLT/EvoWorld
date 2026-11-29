@@ -6,11 +6,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
-from sqlalchemy import (CheckConstraint, Column, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, event, inspect, text)
+from sqlalchemy import (BigInteger, CheckConstraint, Column, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, String, Text, UniqueConstraint, create_engine, event, inspect, text)
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
+
+_schema_logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -38,7 +42,6 @@ class WorldRow(Base):
     status = Column(String(20), nullable=False, default="running", server_default="running")
     last_checkpoint_at = Column(String, nullable=True)
     checkpoint_count = Column(Integer, nullable=False, default=0, server_default="0")
-    checkpoint_version = Column(Integer, nullable=True)
     visibility = Column(String(7), nullable=False, default="private", server_default="private")
     next_operation_sequence = Column(Integer, nullable=False, default=1, server_default="1")
     deleted_at = Column(DateTime, nullable=True)  # NULL: mundo activo; timestamp: eliminado lógicamente
@@ -314,6 +317,84 @@ class WorldCheckpoint(Base):
     created_at = Column(String, nullable=False)
     is_valid = Column(Integer, nullable=False, default=1, server_default="1")
     checkpoint_version = Column(Integer, nullable=False, default=2, server_default="2")
+
+
+class SimulationClock(Base):
+    """Durable singleton authority for global simulation time (F7-G.1)."""
+
+    __tablename__ = "simulation_clock"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_simulation_clock_singleton"),
+        CheckConstraint("interval_seconds > 0", name="ck_simulation_clock_interval"),
+        CheckConstraint(
+            "next_tick_interval_seconds > 0",
+            name="ck_simulation_clock_next_interval",
+        ),
+        CheckConstraint(
+            "last_issued_sequence >= 0",
+            name="ck_simulation_clock_sequence",
+        ),
+        CheckConstraint("fencing_token >= 0", name="ck_simulation_clock_fence"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    epoch_at_us = Column(BigInteger, nullable=False)
+    interval_seconds = Column(Integer, nullable=False)
+    next_tick_at_us = Column(BigInteger, nullable=False)
+    next_tick_interval_seconds = Column(Integer, nullable=False)
+    last_issued_sequence = Column(BigInteger, nullable=False, default=0, server_default="0")
+    lease_owner = Column(String(36), nullable=True)
+    lease_until_us = Column(BigInteger, nullable=True)
+    fencing_token = Column(BigInteger, nullable=False, default=0, server_default="0")
+    updated_at_us = Column(BigInteger, nullable=False)
+
+
+class SimulationClockTick(Base):
+    """Immutable record of one issued global boundary."""
+
+    __tablename__ = "simulation_clock_ticks"
+    __table_args__ = (
+        UniqueConstraint("scheduled_at_us", name="uq_simulation_clock_tick_boundary"),
+        CheckConstraint("sequence > 0", name="ck_simulation_clock_tick_sequence"),
+        CheckConstraint(
+            "schedule_interval_seconds > 0",
+            name="ck_simulation_clock_tick_interval",
+        ),
+    )
+
+    sequence = Column(BigInteger, primary_key=True)
+    scheduled_at_us = Column(BigInteger, nullable=False)
+    issued_at_us = Column(BigInteger, nullable=False)
+    schedule_interval_seconds = Column(Integer, nullable=False)
+
+
+class SimulationClockChange(Base):
+    """Append-only audit record for an administrative cadence change."""
+
+    __tablename__ = "simulation_clock_changes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["admin_user_id"], ["users.id"],
+            name="fk_simulation_clock_change_admin",
+        ),
+        CheckConstraint(
+            "old_interval_seconds > 0 AND new_interval_seconds > 0",
+            name="ck_simulation_clock_change_intervals",
+        ),
+        CheckConstraint(
+            "effective_after_sequence >= 0",
+            name="ck_simulation_clock_change_sequence",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    admin_user_id = Column(Integer, nullable=False)
+    requested_at_us = Column(BigInteger, nullable=False)
+    old_interval_seconds = Column(Integer, nullable=False)
+    new_interval_seconds = Column(Integer, nullable=False)
+    effective_after_sequence = Column(BigInteger, nullable=False)
+    effective_at_us = Column(BigInteger, nullable=False)
+    reason = Column(Text, nullable=False)
 
 
 class WorldHighlight(Base):
@@ -607,6 +688,63 @@ def ensure_schema(target_engine=None) -> None:
         _replace_empty_legacy_f7d_tables(conn)
         Base.metadata.create_all(conn)
 
+        # F7-G.1 history is append-only at the database boundary, not merely
+        # by convention in GlobalClockService. TRUNCATE/DROP remain explicit
+        # administrative maintenance operations and are outside normal service
+        # permissions.
+        if dialect == "sqlite":
+            for table in ("simulation_clock_ticks", "simulation_clock_changes"):
+                trigger_base = table.replace("simulation_clock_", "")
+                conn.exec_driver_sql(
+                    f"CREATE TRIGGER IF NOT EXISTS trg_{trigger_base}_no_update "
+                    f"BEFORE UPDATE ON {table} BEGIN "
+                    "SELECT RAISE(ABORT, 'global clock history is append-only'); END"
+                )
+                conn.exec_driver_sql(
+                    f"CREATE TRIGGER IF NOT EXISTS trg_{trigger_base}_no_delete "
+                    f"BEFORE DELETE ON {table} BEGIN "
+                    "SELECT RAISE(ABORT, 'global clock history is append-only'); END"
+                )
+        else:
+            conn.exec_driver_sql(
+                "CREATE OR REPLACE FUNCTION worldsim_reject_clock_history_mutation() "
+                "RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                "RAISE EXCEPTION 'global clock history is append-only'; END; $$"
+            )
+            for table in ("simulation_clock_ticks", "simulation_clock_changes"):
+                trigger_base = table.replace("simulation_clock_", "")
+                conn.exec_driver_sql(
+                    f"DROP TRIGGER IF EXISTS trg_{trigger_base}_append_only ON {table}"
+                )
+                conn.exec_driver_sql(
+                    f"CREATE TRIGGER trg_{trigger_base}_append_only "
+                    f"BEFORE UPDATE OR DELETE ON {table} FOR EACH ROW "
+                    "EXECUTE FUNCTION worldsim_reject_clock_history_mutation()"
+                )
+
+        # F7-G.1: initialize the global clock exactly once. Existing clock
+        # state is never reset by a later startup or schema migration.
+        if dialect == "sqlite":
+            clock_now_us = conn.scalar(text(
+                "SELECT CAST(strftime('%s', 'now') AS BIGINT) * 1000000 + "
+                "CAST(substr(strftime('%f', 'now'), 4, 3) AS BIGINT) * 1000"
+            ))
+        else:
+            clock_now_us = conn.scalar(text(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::BIGINT"
+            ))
+        conn.execute(text(
+            "INSERT INTO simulation_clock ("
+            "id, epoch_at_us, interval_seconds, next_tick_at_us, "
+            "next_tick_interval_seconds, last_issued_sequence, lease_owner, "
+            "lease_until_us, fencing_token, updated_at_us"
+            ") VALUES (1, :now_us, 60, :first_tick_us, 60, 0, NULL, NULL, 0, :now_us) "
+            "ON CONFLICT (id) DO NOTHING"
+        ), {
+            "now_us": int(clock_now_us),
+            "first_tick_us": int(clock_now_us) + 60_000_000,
+        })
+
         user_columns = {
             c["name"]: c for c in inspect(conn).get_columns("users")
         }
@@ -618,6 +756,75 @@ def ensure_schema(target_engine=None) -> None:
         columns = {
             c["name"]: c for c in inspect(conn).get_columns("worlds")
         }
+
+        # create_all creates missing tables but does not alter existing ones,
+        # so additive WorldRow migrations must be explicit here.
+        if "owner_user_id" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN owner_user_id "
+                "INTEGER REFERENCES users(id)"
+            ))
+            columns["owner_user_id"] = {"name": "owner_user_id"}
+
+        if "sea_level" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN sea_level FLOAT DEFAULT 0.2"
+            ))
+            columns["sea_level"] = {"name": "sea_level"}
+
+        if "status" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN status "
+                "VARCHAR(20) NOT NULL DEFAULT 'running'"
+            ))
+            # Existing worlds predate durable status semantics. Keep them
+            # explicitly legacy; the DDL default applies only to new rows.
+            conn.execute(text("UPDATE worlds SET status = 'legacy'"))
+            columns["status"] = {"name": "status"}
+        else:
+            conn.execute(text(
+                "UPDATE worlds SET status = 'legacy' WHERE status IS NULL"
+            ))
+
+        if "last_checkpoint_at" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN last_checkpoint_at VARCHAR"
+            ))
+            columns["last_checkpoint_at"] = {"name": "last_checkpoint_at"}
+
+        if "checkpoint_count" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN checkpoint_count "
+                "INTEGER NOT NULL DEFAULT 0"
+            ))
+            columns["checkpoint_count"] = {"name": "checkpoint_count"}
+        conn.execute(text(
+            "UPDATE worlds SET checkpoint_count = 0 "
+            "WHERE checkpoint_count IS NULL"
+        ))
+
+        if "visibility" not in columns:
+            conn.execute(text(
+                "ALTER TABLE worlds ADD COLUMN visibility VARCHAR(7) "
+                "NOT NULL DEFAULT 'private' "
+                "CHECK (visibility IN ('private', 'public'))"
+            ))
+            # Existing worlds retain the pre-DEC20 public gallery; new rows
+            # receive the private DDL default.
+            conn.execute(text("UPDATE worlds SET visibility = 'public'"))
+            columns["visibility"] = {"name": "visibility"}
+        else:
+            # Repair nullable legacy variants without ever failing open.
+            repaired = conn.execute(text(
+                "UPDATE worlds SET visibility = 'private' "
+                "WHERE visibility IS NULL"
+            ))
+            if repaired.rowcount:
+                _schema_logger.error(
+                    "worlds.visibility: repaired %s NULL value(s) to private (fail-closed)",
+                    repaired.rowcount,
+                )
+
         if "deleted_at" not in columns:
             timestamp_type = (
                 "DATETIME" if dialect == "sqlite"
@@ -626,15 +833,16 @@ def ensure_schema(target_engine=None) -> None:
             conn.execute(text(
                 f"ALTER TABLE worlds ADD COLUMN deleted_at {timestamp_type}"
             ))
-            columns = {
-                c["name"]: c for c in inspect(conn).get_columns("worlds")
-            }
+            columns["deleted_at"] = {"name": "deleted_at"}
 
         if "next_operation_sequence" not in columns:
             conn.execute(text(
                 "ALTER TABLE worlds ADD COLUMN "
                 "next_operation_sequence INTEGER NOT NULL DEFAULT 1"
             ))
+            columns["next_operation_sequence"] = {
+                "name": "next_operation_sequence"
+            }
         elif columns["next_operation_sequence"]["nullable"]:
             raise RuntimeError(
                 "worlds.next_operation_sequence exists but is nullable; "

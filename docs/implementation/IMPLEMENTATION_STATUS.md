@@ -188,3 +188,67 @@ Esta actualización define el contrato. No acredita implementación, pruebas ni 
 ### Cierre F7-E — 2026-11-24
 
 F7-E queda cerrada documentalmente. F7-E.1 (modelo e historial de destacados), F7-E.2-I (eliminación lógica), F7-E.3 (autoridad y elegibilidad administrativa) y F7-E.4 (integración en galería pública) permanecen aceptadas; F7-E.5 no introduce funcionalidad adicional y se limita al cierre documental. La aceptación no afirma que la regresión global esté limpia: se conservan explícitamente los límites y resultados de validación consignados en los informes de cada subetapa. No quedan tareas funcionales pendientes dentro del alcance F7-E aprobado. Cualquier ampliación futura —incluidos rankings globales, F7-D Nivel 2, filtros de destacados, restauración o purga— requiere autorización y contrato independientes.
+
+## Reconciliación vigente — 2026-11-28
+
+Este bloque prevalece sobre los resúmenes históricos anteriores cuando exista contradicción de estado. Los informes históricos no se reescriben.
+
+- **F7-D Nivel 1:** aceptado formalmente el 2026-11-25. Nivel 2 permanece fuera de alcance.
+- **F7-E:** cerrada y aceptada definitivamente el 2026-11-24 dentro del alcance aprobado.
+- **F7-F R0:** contrato aceptado el 2026-11-27.
+- **F7-F I1:** diseño técnico auditado y aceptado formalmente el 2026-11-27. `F7-F-I1-TECHNICAL-DESIGN.md` refleja ahora esa aceptación.
+- **F7-F I2:** existen en `app.py` los endpoints `progress`, `map-size` y `land`, con cursor firmado y exclusiones de privacidad/eliminación/desafíos. La implementación todavía no se declara aceptada: su regresión completa está en verificación en GitHub Actions.
+
+### Trabajo de fiabilidad en curso
+
+Rama aislada: `work/solo-world-reliability-2026-11-28`.
+
+- La creación de un mundo persiste su checkpoint inicial `pre_tick` dentro de la misma transacción que inserta `WorldRow`; se añadieron pruebas de recuperación inmediata y rollback ante fallo del checkpoint.
+- `ensure_schema()` recibió migraciones aditivas explícitas para columnas de `WorldRow` que `Base.metadata.create_all()` no agrega a tablas existentes. Se preserva la visibilidad pública de filas preexistentes y la privacidad por defecto de filas nuevas; los estados anteriores se clasifican como `legacy`.
+- Se añadió CI de GitHub Actions para ejecutar la suite completa en pushes y pull requests.
+- Las ejecuciones de CI expusieron y permitieron corregir regresiones de migración, fixtures obsoletos, entidades ORM expiradas y canonicalización de cursores. La última suite funcional bloqueante `46199142876` terminó con **926 passed, 14 skipped, 1 deselected, 0 failed** (141.42 s). El único test deseleccionado es `test_dec19_capture_snapshot_full_budget`, que se ejecuta aparte como diagnóstico no bloqueante para preservar DEC19. Ese diagnóstico observó mediana 2.480 ms, P95 2.715 ms y máximo 11.738 ms, con una colección Gen2 de 9.284 ms; por eso DEC19 sigue sin demostrar el presupuesto máximo de 10 ms. Queda una `StarletteDeprecationWarning` por `httpx` en `TestClient`. CI usa `actions/checkout@v5`, `actions/setup-python@v6` y `pytest -rxX`.
+
+### F7-G.1 — reloj global durable: validación inicial (2026-11-29)
+
+- **Implementado:** tablas `simulation_clock`, `simulation_clock_ticks`, `simulation_clock_changes`; inicialización idempotente; servicio de lease/fencing; emisión por lotes de ticks vencidos; cambio administrativo de cadencia con conservación de la próxima frontera.
+- **Probado en GitHub Actions:** commit `4b6001b`; workflows push `46208398227` y pull request `46208405151`, ambos `success`. Suite funcional: **935 passed, 15 skipped, 1 deselected**. Integración PostgreSQL 16: **1 passed**. La prueba PostgreSQL ejecutó cuatro inicializaciones concurrentes, ocho sesiones independientes en competencia por el lease, ticks contiguos, cambio de cadencia, expiración/reemplazo de lease, fencing de líder obsoleto y reinicialización idempotente. La prueba SQLite correspondiente también pasa.
+- **Hardening adicional en curso:** se detectó y corrigió en el código una ventana de expiración durante la emisión: issue_due_ticks vuelve a validar el lease con hora DB inmediatamente antes del COMMIT y revierte la tanda si expiró. Se añadió test_lease_expiring_during_tick_issuance_rolls_back; el CI de este cambio está pendiente.
+- **No aceptado todavía:** cobertura incompleta frente a todos los criterios de F7-G.1; faltan, entre otros, pruebas explícitas de rollback, backlog de más de un lote, dos emisores concurrentes, carrera de expiración durante cálculo/T2, mutación obsoleta durante T2 y matriz completa de migración con datos preexistentes en PostgreSQL. No iniciar G.2 ni activar el scheduler hasta cerrar esas brechas y revisar el contrato.
+- **DEC19:** diagnóstico no bloqueante del mismo CI: mediana 3.426 ms, P95 5.063 ms, máximo 11.435 ms; la muestra máxima coincidió con GC Gen2 de 8.240 ms. El máximo de 10 ms no está demostrado. No se modificó el contrato ni el código de checkpoints.
+- **Informe:** `docs/implementation/F7-G.1-POSTGRESQL-VALIDATION-2026-11-29.md`.
+
+### Objetivo individual y limitaciones pendientes
+
+- Un `WorldRunner` ya puede avanzar sin suscriptores WebSocket una vez que el mundo está en ejecución; el stream no es el reloj de simulación.
+- **No está implementado el catch-up del tiempo real transcurrido durante una caída del servidor.** La recuperación restaura el último checkpoint válido, pero no reproduce automáticamente el tiempo perdido.
+- La velocidad (`WorldRunner.speed`) es actualmente operativa/en memoria y no queda persistida como configuración durable del mundo.
+- No existe todavía un límite contractual de 2–3 mundos por propietario. No se impondrá un límite numérico sin definir y probar la política de producto.
+- El catch-up, la persistencia de velocidad y el límite por propietario requieren un diseño separado que preserve T1/T2, determinismo, fencing y recuperación. No se deben simular con ticks desde WebSocket ni alterar los contratos DEC01/DEC09/DEC19.
+
+Esta reconciliación no declara aceptación de F7-F I2 ni de la rama de fiabilidad. La aceptación dependerá de pruebas ejecutadas, revisión del diff y evidencia de recuperación.
+
+
+
+## Actualización autoritativa F7-G.1 — 2026-11-29
+
+Esta actualización prevalece sobre las notas provisionales anteriores de F7-G.1 dentro de este archivo.
+
+- HEAD de evidencia: `48e9952318b4ac4908867bc61e28090c82217f40`.
+- GitHub Actions [run 46209755492](https://github.com/ZyzygyLT/EvoWorld/actions/runs/46209755492): job `success`.
+- Suite funcional: **938 passed, 15 skipped, 1 deselected, 1 warning**.
+- PostgreSQL 16: **1 passed**.
+- Cobertura confirmada: expiración del lease durante emisión con revalidación justo antes de COMMIT y rollback; rollback ante fallo de COMMIT; backlog de 501 ticks procesado en dos lotes sin saltos; emisores concurrentes PostgreSQL sin duplicados.
+- DEC19: mediana **2.897 ms**, P95 **2.973 ms**, máximo **10.615 ms**; la muestra máxima coincidió con GC Gen2 **8.038 ms**. Su paso diagnóstico es no bloqueante; el máximo de 10 ms sigue sin demostrarse y no se debilitó el test.
+
+**Estado:** F7-G.1 parcialmente implementada y probada; **no aceptada**. Pendiente: migración desde esquemas previos con datos reales de SQLite y PostgreSQL; retroceso/salto del reloj DB; reinicio con backlog y preservación de fase; revisión independiente de transacciones/leases; prueba multi-proceso/multi-host; y el fencing global en T2 durante cálculo del motor, que pertenece a la integración G.2. El scheduler permanece desactivado y G.2 no está autorizado por el estado técnico actual hasta cerrar G.1.
+
+
+
+### Precisión adicional de evidencia F7-G.1 — 2026-11-29
+
+La inspección directa de los tests de HEAD confirma cobertura que debe contarse como probada:
+- Migración legacy focalizada SQLite: `test_legacy_sqlite_world_rows_survive_clock_and_additive_migration`.
+- Migración legacy focalizada PostgreSQL 16: `test_postgresql_legacy_world_rows_survive_additive_migration`.
+- Retroceso y salto de hora DB simulados en SQLite: `test_backward_then_forward_database_clock_preserves_and_drains_boundaries`.
+
+Estas pruebas preservan una fila de mundo legacy y comprueban las columnas nuevas/singleton; no sustituyen una migración de copia completa de producción ni todas las variantes históricas. El test de reloj simula el proveedor de hora y no es una prueba física ni una matriz PostgreSQL. Pendiente: reinicio con backlog/fase, ampliar matrices históricas y de reloj en PostgreSQL, revisión independiente de transacciones/leases, ensayo multi-host y fencing global T2 (G.2). G.1 continúa no aceptada.
