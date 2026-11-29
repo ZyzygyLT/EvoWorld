@@ -150,7 +150,7 @@ def test_lease_loss_discards_local_token_and_reacquires():
     asyncio.run(scenario())
 
 
-def test_cancel_waits_for_inflight_thread_call_before_propagating():
+def test_cancel_waits_for_inflight_thread_call_and_returns_its_result():
     async def scenario():
         entered = threading.Event()
         release = threading.Event()
@@ -167,8 +167,47 @@ def test_cancel_waits_for_inflight_thread_call_before_propagating():
         await asyncio.sleep(0.02)
         assert not task.done()
         release.set()
-        with pytest.raises(asyncio.CancelledError):
-            await task
+        assert await task == "finished"
+        assert coordinator._stop_event.is_set()
+
+    asyncio.run(scenario())
+
+
+def test_cancel_during_lease_acquisition_releases_the_acquired_lease():
+    async def scenario():
+        entered = threading.Event()
+        release = threading.Event()
+
+        class BlockingAcquireService(FakeService):
+            def acquire_lease(self, owner, *, lease_seconds):
+                entered.set()
+                release.wait(timeout=2)
+                return super().acquire_lease(owner, lease_seconds=lease_seconds)
+
+        service = BlockingAcquireService([], [], [], [])
+        coordinator = GlobalClockCoordinator(
+            service,
+            owner="cancel-during-acquire",
+            config=CoordinatorConfig(
+                lease_seconds=2,
+                renew_interval_seconds=0.5,
+                follower_poll_seconds=0.01,
+                idle_poll_seconds=0.01,
+                batch_size=10,
+            ),
+        )
+        task = asyncio.create_task(coordinator.run())
+        assert await asyncio.to_thread(entered.wait, 1)
+        task.cancel()
+        await asyncio.sleep(0.02)
+        assert not task.done()
+        release.set()
+        await asyncio.wait_for(task, timeout=2)
+
+        assert service.acquisitions == [("cancel-during-acquire", 2)]
+        assert service.issuances == []
+        assert service.releases == [("cancel-during-acquire", 1)]
+        assert coordinator.state is CoordinatorState.STOPPED
 
     asyncio.run(scenario())
 
