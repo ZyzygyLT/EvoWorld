@@ -695,9 +695,9 @@ def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(runnin
                             attempts += 1;
                             window.__worldSocketAttempts = attempts;
                             if (attempts <= 6) {
-                                // Abort during CONNECTING: model a failed handshake, not a
-                                // healthy connection that immediately drops after opening.
-                                socket.close();
+                                // Simulate a server that accepts then immediately drops the
+                                // connection, exercising the client's close/retry lifecycle.
+                                socket.addEventListener('open', () => socket.close(), { once: true });
                             }
                             return socket;
                         },
