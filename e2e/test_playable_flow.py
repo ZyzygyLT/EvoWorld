@@ -189,6 +189,16 @@ def test_create_run_leave_restart_and_recover_world(running_game):
             page.locator('button[title^="⚔"]').first.click()
             page.get_by_role("button", name="all").click()
 
+            # Inspect a live realm through the ranking and its detailed tabs.
+            realm_card = page.locator('aside div[style*="cursor: pointer"]').first
+            realm_card.wait_for()
+            realm_card.click()
+            page.get_by_text("Population", exact=True).wait_for()
+            page.get_by_role("button", name="Sites", exact=True).click()
+            page.get_by_text("Settlements", exact=False).wait_for()
+            page.get_by_role("button", name="Diplo", exact=True).click()
+            page.get_by_role("button", name="Log", exact=True).click()
+
             page.get_by_role("button", name="‹ worlds").click()
             page.get_by_role("button", name="🌍 generate & observe").wait_for()
             page.wait_for_timeout(1_500)
