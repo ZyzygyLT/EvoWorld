@@ -150,6 +150,7 @@ def test_create_run_leave_restart_and_recover_world(running_game):
         try:
             page: Page = browser.new_page()
             page.set_default_timeout(20_000)
+            page.clock.install()
             page.add_init_script(
                 "localStorage.setItem('worldsim_token', "
                 + json.dumps(token)
@@ -691,13 +692,11 @@ def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(runnin
                             return socket;
                         },
                     });
-                    const nativeSetTimeout = window.setTimeout.bind(window);
-                    window.setTimeout = (callback, delay, ...args) =>
-                        nativeSetTimeout(callback, delay >= 1000 && delay <= 16000 ? 5 : delay, ...args);
                 })();"""
             )
             page.goto(f"{WEB_URL}/?world={world_id}", wait_until="domcontentloaded")
 
+            page.clock.run_for(32_000)
             reconnect = page.get_by_role("button", name="reconnect", exact=True)
             reconnect.wait_for()
             assert page.evaluate("window.__worldSocketAttempts") == 6, (
