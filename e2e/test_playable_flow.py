@@ -681,6 +681,14 @@ def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(runnin
                     const NativeWebSocket = window.WebSocket;
                     let attempts = 0;
                     window.__worldSocketAttempts = 0;
+                    window.__retryDelays = [];
+                    const nativeSetTimeout = window.setTimeout.bind(window);
+                    window.setTimeout = (callback, delay, ...args) => {
+                        if ([1000, 2000, 4000, 8000, 16000].includes(Number(delay))) {
+                            window.__retryDelays.push(Number(delay));
+                        }
+                        return nativeSetTimeout(callback, delay, ...args);
+                    };
                     window.WebSocket = new Proxy(NativeWebSocket, {
                         construct(Target, args) {
                             const socket = new Target(...args);
@@ -700,8 +708,11 @@ def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(runnin
             page.goto(f"{WEB_URL}/?world={world_id}", wait_until="domcontentloaded")
             # Wait for the snapshot request to finish and the first socket to exist.
             page.wait_for_function("window.__worldSocketAttempts >= 1")
+            # Advance only after the first failed handshake has scheduled its retry.
+            page.wait_for_function("window.__retryDelays.includes(1000)")
 
             page.clock.run_for(32_000)
+            assert page.evaluate("window.__retryDelays") == [1000, 2000, 4000, 8000, 16000]
             reconnect = page.get_by_role("button", name="reconnect", exact=True)
             reconnect.wait_for()
             assert page.evaluate("window.__worldSocketAttempts") == 6, (
