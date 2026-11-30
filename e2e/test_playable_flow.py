@@ -532,3 +532,39 @@ def test_websocket_privacy_for_private_and_public_worlds(running_game):
                 "() => window.__ownerWorldSocket?.close()"
             )
             browser.close()
+
+
+def test_first_play_tutorial_is_localized_and_remembers_dismissal(running_game):
+    token = _register_owner()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'es'); "
+                + "localStorage.removeItem('worldsim_tutorial_done');"
+            )
+            page.goto(WEB_URL, wait_until="networkidle")
+            page.get_by_placeholder("e.g. The Shattered Vale").fill("Tutorial E2E")
+            page.get_by_label("Map size").select_option("small")
+            page.get_by_role("button", name="🌍 generate & observe").click()
+
+            dialog = page.get_by_role("dialog", name="Cómo jugar")
+            dialog.wait_for()
+            assert "La simulación decide por sí sola" in dialog.inner_text()
+            assert "Reclamarlo representa tu participación" in dialog.inner_text()
+            page.get_by_role("button", name="Entendido").click()
+            assert page.get_by_role("dialog").count() == 0
+            assert page.evaluate(
+                "() => localStorage.getItem('worldsim_tutorial_done')"
+            ) == "1"
+
+            # The preference must survive a reload and reopening the deep-linked world.
+            page.reload(wait_until="domcontentloaded")
+            page.locator('span[title="connected"]').wait_for()
+            assert page.get_by_role("dialog").count() == 0
+        finally:
+            browser.close()
