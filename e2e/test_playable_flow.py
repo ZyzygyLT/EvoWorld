@@ -704,7 +704,19 @@ def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(runnin
                     });
                 })();"""
             )
-            page.goto(f"{WEB_URL}/?world={world_id}", wait_until="domcontentloaded")
+            with page.expect_response(
+                lambda response: response.url == f"{API_URL}/api/worlds/{world_id}"
+                and response.request.method == "GET"
+            ) as snapshot_response:
+                page.goto(f"{WEB_URL}/?world={world_id}", wait_until="domcontentloaded")
+            snapshot = snapshot_response.value
+            assert snapshot.ok, (
+                f"world snapshot failed before WebSocket retries: "
+                f"{snapshot.status} {snapshot.text()}"
+            )
+            page.wait_for_function(
+                "window.__worldSocketAttempts >= 1", timeout=20_000
+            )
             # Let real WebSocket handshakes complete; Playwright's virtual clock can
             # stall the browser's network handshake before the close event fires.
             page.wait_for_function("window.__worldSocketAttempts >= 6", timeout=60_000)
