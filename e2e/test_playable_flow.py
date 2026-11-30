@@ -324,3 +324,91 @@ def test_league_creation_claim_and_standings(running_game):
             assert len(api_get(f"/api/worlds/{world_id}/claims")) == 1
         finally:
             browser.close()
+
+
+def test_world_visibility_owner_and_public_data_boundary(running_game):
+    owner_token = _register_owner()
+    outsider_token = _register_owner()
+
+    def api_request(method: str, path: str, token: str | None = None, body=None):
+        headers = {}
+        data = None
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        request = Request(
+            f"{API_URL}{path}",
+            data=data,
+            headers=headers,
+            method=method,
+        )
+        try:
+            with urlopen(request, timeout=20) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    status, created = api_request(
+        "POST",
+        "/api/worlds",
+        owner_token,
+        {
+            "seed": 731,
+            "width": 32,
+            "height": 32,
+            "n_civilized": 1,
+            "n_tribal": 0,
+            "n_beasts": 0,
+            "name": "Privacy E2E",
+            "mode": "single",
+        },
+    )
+    assert status == 200, f"world creation failed: {status} {created}"
+    world_id = created["id"]
+
+    # Private by default: only the owner may read the full simulation state.
+    status, owner_state = api_request("GET", f"/api/worlds/{world_id}", owner_token)
+    assert status == 200
+    assert "kingdoms" in owner_state
+    assert "chronicle" in owner_state
+
+    status, _ = api_request("GET", f"/api/worlds/{world_id}")
+    assert status == 404
+    status, _ = api_request("GET", f"/api/worlds/{world_id}", outsider_token)
+    assert status == 404
+
+    # Publishing exposes only the documented bounded public representation.
+    status, visibility = api_request(
+        "PUT",
+        f"/api/worlds/{world_id}/visibility",
+        owner_token,
+        {"visibility": "public"},
+    )
+    assert status == 200
+    assert visibility["visibility"] == "public"
+
+    status, public_detail = api_request(
+        "GET", f"/api/worlds/{world_id}", outsider_token
+    )
+    assert status == 200
+    assert public_detail["id"] == world_id
+    assert "world" in public_detail
+    for forbidden in ("kingdoms", "chronicle", "battle_heat", "state_json"):
+        assert forbidden not in public_detail, (
+            f"public world detail leaked private field: {forbidden}"
+        )
+
+    # Withdrawing publication immediately closes third-party access again.
+    status, _ = api_request(
+        "PUT",
+        f"/api/worlds/{world_id}/visibility",
+        owner_token,
+        {"visibility": "private"},
+    )
+    assert status == 200
+    status, _ = api_request("GET", f"/api/worlds/{world_id}", outsider_token)
+    assert status == 404
+    status, _ = api_request("GET", f"/api/worlds/{world_id}", owner_token)
+    assert status == 200
