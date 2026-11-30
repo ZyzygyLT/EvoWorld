@@ -1356,25 +1356,17 @@ def test_failed_world_open_has_a_real_retry_action(running_game):
 
 
 
+
 def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(running_game):
     token = _register_owner()
     payload = json.dumps({
-        "seed": 1709,
-        "width": 32,
-        "height": 32,
-        "n_civilized": 1,
-        "n_tribal": 0,
-        "n_beasts": 0,
-        "name": "Manual Reconnect E2E",
-        "mode": "single",
+        "seed": 1709, "width": 32, "height": 32,
+        "n_civilized": 1, "n_tribal": 0, "n_beasts": 0,
+        "name": "Manual Reconnect E2E", "mode": "single",
     }).encode()
     request = Request(
-        f"{API_URL}/api/worlds",
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
+        f"{API_URL}/api/worlds", data=payload,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
         method="POST",
     )
     with urlopen(request, timeout=20) as response:
@@ -1389,67 +1381,24 @@ def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(runnin
             page.add_init_script(
                 "localStorage.setItem('worldsim_token', "
                 + json.dumps(token)
-                + "); localStorage.setItem('worldsim_lang', 'en'); "
-                + """(() => {
-                    const NativeWebSocket = window.WebSocket;
-                    let attempts = 0;
-                    window.__worldSocketAttempts = 0;
-                    window.__retryDelays = [];
-                    const nativeSetTimeout = window.setTimeout.bind(window);
-                    window.setTimeout = (callback, delay, ...args) => {
-                        if ([1000, 2000, 4000, 8000, 16000].includes(Number(delay))) {
-                            window.__retryDelays.push(Number(delay));
-                        }
-                        return nativeSetTimeout(callback, delay, ...args);
-                    };
-                    window.WebSocket = new Proxy(NativeWebSocket, {
-                        construct(Target, args) {
-                            const socket = new Target(...args);
-                            attempts += 1;
-                            window.__worldSocketAttempts = attempts;
-                            if (attempts <= 6) {
-                                // Suppress the app's open handler so the attempt is treated
-                                // as a failed handshake and does not reset the retry counter.
-                                socket.addEventListener('open', event => {
-                                    event.stopImmediatePropagation();
-                                    socket.close();
-                                }, { once: true });
-                            }
-                            return socket;
-                        },
-                    });
-                })();"""
+                + "); localStorage.setItem('worldsim_lang', 'en');"
             )
+            page.add_init_script("(() => {\n const nativeSetTimeout = window.setTimeout.bind(window);\n let attempts = 0;\n window.__worldSocketAttempts = 0;\n window.__retryDelays = [];\n const retryDelays = [1000, 2000, 4000, 8000, 16000];\n window.setTimeout = (callback, delay, ...args) => {\n   if (retryDelays.includes(Number(delay))) window.__retryDelays.push(Number(delay));\n   return nativeSetTimeout(callback, delay, ...args);\n };\n window.WebSocket = class {\n   constructor() {\n     attempts += 1;\n     window.__worldSocketAttempts = attempts;\n     this.readyState = 0;\n     nativeSetTimeout(() => {\n       if (attempts <= 6) {\n         this.readyState = 3;\n         this.onclose?.({code:1006, reason:\"simulated handshake failure\"});\n       } else {\n         this.readyState = 1;\n         this.onopen?.({});\n       }\n     }, 0);\n   }\n   send() {}\n   close() {\n     if (this.readyState === 3) return;\n     this.readyState = 3;\n     this.onclose?.({code:1000, reason:\"closed\"});\n   }\n };\n})();")
             with page.expect_response(
                 lambda response: response.url.endswith(f"/api/worlds/{world_id}")
                 and response.request.method == "GET"
             ) as snapshot_response:
                 page.goto(f"{WEB_URL}/?world={world_id}", wait_until="domcontentloaded")
             snapshot = snapshot_response.value
-            assert snapshot.ok, (
-                f"world snapshot failed before WebSocket retries: "
-                f"{snapshot.status} {snapshot.text()}"
-            )
-            page.wait_for_function(
-                "window.__worldSocketAttempts >= 1", timeout=20_000
-            )
-            # Let real WebSocket handshakes complete; Playwright's virtual clock can
-            # stall the browser's network handshake before the close event fires.
-            page.wait_for_function("window.__worldSocketAttempts >= 6", timeout=60_000)
-            page.wait_for_function(
-                "window.__retryDelays.length === 5", timeout=60_000
-            )
+            assert snapshot.ok, f"world snapshot failed: {snapshot.status} {snapshot.text()}"
+            page.wait_for_function("window.__worldSocketAttempts >= 6", timeout=20_000)
+            page.wait_for_function("window.__retryDelays.length === 5", timeout=20_000)
             assert page.evaluate("window.__retryDelays") == [1000, 2000, 4000, 8000, 16000]
             reconnect = page.get_by_role("button", name="reconnect", exact=True)
             reconnect.wait_for()
-            assert page.evaluate("window.__worldSocketAttempts") == 6, (
-                "the client should exhaust the initial connection and five automatic retries"
-            )
-
+            assert page.evaluate("window.__worldSocketAttempts") == 6
             reconnect.click()
             page.locator('span[title="connected"]').wait_for()
-            assert page.evaluate("window.__worldSocketAttempts") == 7, (
-                "manual reconnect should create a fresh seventh WebSocket connection"
-            )
+            assert page.evaluate("window.__worldSocketAttempts") == 7
         finally:
             browser.close()
