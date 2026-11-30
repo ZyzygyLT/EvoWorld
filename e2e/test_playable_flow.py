@@ -23,7 +23,13 @@ def _wait_for_http(url: str, process: subprocess.Popen, timeout: float = 40.0) -
     last_error: Exception | None = None
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(f"process exited before {url} became ready (code={process.returncode})")
+            output = ""
+            if process.stdout:
+                output = process.stdout.read()
+            raise RuntimeError(
+                f"process exited before {url} became ready "
+                f"(code={process.returncode}); output={output[-4000:]}"
+            )
         try:
             with urlopen(url, timeout=2) as response:
                 if response.status < 500:
@@ -78,8 +84,9 @@ def running_game(tmp_path):
         ],
         cwd=ROOT / "web",
         env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
     )
     try:
         _wait_for_http(f"{API_URL}/api/meta", api)
@@ -163,7 +170,7 @@ def test_create_run_leave_restart_and_recover_world(running_game):
             assert len(websocket_urls) == 1
 
             # The first-world tutorial intentionally blocks the map until acknowledged.
-            page.get_by_role("button", name="OK").click()
+            page.get_by_role("button", name="Got it").click()
 
             # Verify the shared simulation controls against actual server ticks.
             initial_month = max(observed_months)
@@ -235,7 +242,6 @@ def test_create_run_leave_restart_and_recover_world(running_game):
 
         finally:
             browser.close()
-
 
 
 def test_league_creation_claim_and_standings(running_game):
