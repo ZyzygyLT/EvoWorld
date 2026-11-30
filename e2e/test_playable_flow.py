@@ -687,13 +687,16 @@ def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(runnin
                             attempts += 1;
                             window.__worldSocketAttempts = attempts;
                             if (attempts <= 6) {
-                                socket.addEventListener('open', () => socket.close(), { once: true });
+                                // Abort during CONNECTING: model a failed handshake, not a
+                                // healthy connection that immediately drops after opening.
+                                socket.close();
                             }
                             return socket;
                         },
                     });
                 })();"""
             )
+            page.clock.install()
             page.goto(f"{WEB_URL}/?world={world_id}", wait_until="domcontentloaded")
 
             page.clock.run_for(32_000)
