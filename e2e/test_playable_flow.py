@@ -91,16 +91,21 @@ def running_game(tmp_path):
 
 
 def _register_owner() -> str:
-    payload = json.dumps({"username": "playablee2eowner", "password": "pass1234"}).encode()
+    username = f"e2e{time.time_ns()}"
+    payload = json.dumps({"username": username, "password": "pass1234"}).encode()
     request = Request(
         f"{API_URL}/api/auth/register",
         data=payload,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urlopen(request, timeout=10) as response:
-        assert response.status == 200
-        return json.loads(response.read())["token"]
+    try:
+        with urlopen(request, timeout=10) as response:
+            assert response.status == 200
+            return json.loads(response.read())["token"]
+    except HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        raise AssertionError(f"owner registration failed: {error.code} {detail}") from error
 
 
 def test_create_run_leave_restart_and_recover_world(running_game):
