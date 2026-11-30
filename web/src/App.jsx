@@ -56,6 +56,8 @@ export default function App() {
     const [galleryModeFilter, setGalleryModeFilter] = useState(null);
     const [galleryLoading, setGalleryLoading] = useState(false);
     const [galleryError, setGalleryError] = useState(null);
+    const [worldOpenError, setWorldOpenError] = useState(null);
+    const [failedWorldId, setFailedWorldId] = useState(null);
     const [hasNextPage, setHasNextPage] = useState(false);
     const addToast = React.useCallback((text) => {
         setToasts(t => [...t.slice(-3), { id: Date.now() + Math.random(), text }]);
@@ -217,6 +219,8 @@ export default function App() {
         worldPopRef.current = [];
         setWsStatus('reconnecting');
         setWsRetryAvailable(false);
+        setWorldOpenError(null);
+        setFailedWorldId(null);
         setGalleryError(null);
         setState(null);
         setTick(null);
@@ -243,6 +247,8 @@ export default function App() {
             if (Array.isArray(page?.worlds)) setWorlds(page.worlds);
             const entry = page?.worlds?.find(w => w.id === id);
             setWorldMode(modeHint || entry?.mode || 'single');
+            setWorldOpenError(null);
+            setFailedWorldId(null);
             setState(snapshot);
             setTick(null);
             setWorldId(id);
@@ -332,8 +338,9 @@ export default function App() {
             setWorldId(null);
             setState(null);
             setTick(null);
+            setFailedWorldId(id);
+            setWorldOpenError(err.message || 'Unable to open world');
             window.history.replaceState(null, '', location.pathname);
-            setGalleryError(err.message || 'Unable to open world');
         });
     };
 
@@ -507,6 +514,8 @@ export default function App() {
                     galleryModeFilter={galleryModeFilter}
                     galleryLoading={galleryLoading}
                     galleryError={galleryError}
+                    worldOpenError={worldOpenError}
+                    onRetryOpen={() => { if (failedWorldId !== null) openStream(failedWorldId); }}
                     hasNextPage={hasNextPage}
                     onToggleMine={() => {
                         const next = galleryMode === 'public' ? 'mine' : 'public';
