@@ -43,6 +43,7 @@ export default function App() {
         () => !localStorage.getItem('worldsim_tutorial_done'));
     const [createError, setCreateError] = useState(null);
     const [wsStatus, setWsStatus] = useState('disconnected'); // connected|disconnected|reconnecting
+    const [wsRetryAvailable, setWsRetryAvailable] = useState(false);
     const wsRef = useRef(null);
     const openRequestRef = useRef(0);
     const reconnectTimerRef = useRef(null);
@@ -214,7 +215,8 @@ export default function App() {
         if (previousSocket) previousSocket.close();
 
         worldPopRef.current = [];
-        setWsStatus('disconnected');
+        setWsStatus('reconnecting');
+        setWsRetryAvailable(false);
         setGalleryError(null);
         setState(null);
         setTick(null);
@@ -265,6 +267,7 @@ export default function App() {
                         return;
                     }
                     reconnectAttempts = 0;
+                    setWsRetryAvailable(false);
                     setWsStatus('connected');
                     ws.send(JSON.stringify({ speed: 1, pause: true }));
                 };
@@ -311,6 +314,8 @@ export default function App() {
                             reconnectTimerRef.current = null;
                             connect();
                         }, 1000 * Math.pow(2, reconnectAttempts - 1));
+                    } else {
+                        setWsRetryAvailable(true);
                     }
                 };
                 ws.onerror = () => {
@@ -562,6 +567,15 @@ export default function App() {
                     background: wsStatus === 'connected' ? '#3fb950' : wsStatus === 'reconnecting' ? '#d29922' : '#f85149',
                     flexShrink: 0,
                 }} />
+                <span role="status" aria-live="polite" style={{ color: '#8b949e', fontSize: 10, whiteSpace: 'nowrap' }}>
+                    {t(lang, wsStatus === 'connected' ? 'wsConnected' : wsStatus === 'reconnecting' ? 'wsReconnecting' : 'wsDisconnected')}
+                </span>
+                {wsRetryAvailable && (
+                    <button style={{ ...btn, fontSize: 10, padding: '2px 6px' }}
+                        onClick={() => openStream(worldId, worldMode)}>
+                        {t(lang, 'wsRetry')}
+                    </button>
+                )}
                 <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={exportPng} title="download map PNG">📷</button>
                 <LangToggle lang={lang} onChange={setLangAndSave} />
                 <AuthButton user={user} onLogin={() => setShowLogin(true)} onLogout={doLogout} t={(k) => t(lang, k)} />
