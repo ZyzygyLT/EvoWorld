@@ -545,7 +545,9 @@ def test_first_play_tutorial_is_localized_and_remembers_dismissal(running_game):
                 "localStorage.setItem('worldsim_token', "
                 + json.dumps(token)
                 + "); localStorage.setItem('worldsim_lang', 'es'); "
-                + "localStorage.removeItem('worldsim_tutorial_done');"
+                + "if (!sessionStorage.getItem('tutorial_e2e_initialized')) { "
+                + "localStorage.removeItem('worldsim_tutorial_done'); "
+                + "sessionStorage.setItem('tutorial_e2e_initialized', '1'); }"
             )
             page.goto(WEB_URL, wait_until="networkidle")
             page.get_by_placeholder("e.g. The Shattered Vale").fill("Tutorial E2E")
