@@ -176,6 +176,19 @@ def test_create_run_leave_restart_and_recover_world(running_game):
             page.get_by_role("button", name="⏸ pause").click()
             page.wait_for_timeout(750)
 
+            # Historical navigation must switch out of live mode and return cleanly.
+            timeline = page.locator('input[type="range"]')
+            timeline.wait_for()
+            if int(timeline.get_attribute("max") or "0") > 0:
+                timeline.fill("0")
+                page.get_by_text("◀ REPLAY").wait_for()
+                page.get_by_role("button", name="Live").click()
+                page.get_by_text("• LIVE").wait_for()
+
+            # Chronicle filters must be operable without breaking the live view.
+            page.get_by_role("button", name="⚔").click()
+            page.get_by_role("button", name="all").click()
+
             page.get_by_role("button", name="‹ worlds").click()
             page.get_by_role("button", name="🌍 generate & observe").wait_for()
             page.wait_for_timeout(1_500)
