@@ -640,3 +640,74 @@ def test_failed_world_open_has_a_real_retry_action(running_game):
         finally:
             browser.close()
 
+
+
+def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(running_game):
+    token = _register_owner()
+    payload = json.dumps({
+        "seed": 1709,
+        "width": 32,
+        "height": 32,
+        "n_civilized": 1,
+        "n_tribal": 0,
+        "n_beasts": 0,
+        "name": "Manual Reconnect E2E",
+        "mode": "single",
+    }).encode()
+    request = Request(
+        f"{API_URL}/api/worlds",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urlopen(request, timeout=20) as response:
+        assert response.status == 200
+        world_id = json.loads(response.read())["id"]
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'en'); "
+                + """(() => {
+                    const NativeWebSocket = window.WebSocket;
+                    let attempts = 0;
+                    window.__worldSocketAttempts = 0;
+                    window.WebSocket = new Proxy(NativeWebSocket, {
+                        construct(Target, args) {
+                            const socket = new Target(...args);
+                            attempts += 1;
+                            window.__worldSocketAttempts = attempts;
+                            if (attempts <= 6) {
+                                socket.addEventListener('open', () => socket.close(), { once: true });
+                            }
+                            return socket;
+                        },
+                    });
+                    const nativeSetTimeout = window.setTimeout.bind(window);
+                    window.setTimeout = (callback, delay, ...args) =>
+                        nativeSetTimeout(callback, delay >= 1000 && delay <= 16000 ? 5 : delay, ...args);
+                })();"""
+            )
+            page.goto(f"{WEB_URL}/?world={world_id}", wait_until="domcontentloaded")
+
+            reconnect = page.get_by_role("button", name="reconnect", exact=True)
+            reconnect.wait_for()
+            assert page.evaluate("window.__worldSocketAttempts") == 6, (
+                "the client should exhaust the initial connection and five automatic retries"
+            )
+
+            reconnect.click()
+            page.locator('span[title="connected"]').wait_for()
+            assert page.evaluate("window.__worldSocketAttempts") == 7, (
+                "manual reconnect should create a fresh seventh WebSocket connection"
+            )
+        finally:
+            browser.close()
