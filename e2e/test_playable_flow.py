@@ -186,7 +186,7 @@ def test_create_run_leave_restart_and_recover_world(running_game):
                 page.get_by_text("• LIVE").wait_for()
 
             # Chronicle filters must be operable without breaking the live view.
-            page.get_by_role("button", name="⚔").click()
+            page.locator('button[title^="⚔"]').first.click()
             page.get_by_role("button", name="all").click()
 
             page.get_by_role("button", name="‹ worlds").click()
