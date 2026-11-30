@@ -550,9 +550,9 @@ def test_first_play_tutorial_is_localized_and_remembers_dismissal(running_game):
                 + "sessionStorage.setItem('tutorial_e2e_initialized', '1'); }"
             )
             page.goto(WEB_URL, wait_until="networkidle")
-            page.get_by_placeholder("e.g. The Shattered Vale").fill("Tutorial E2E")
-            page.get_by_label("Map size").select_option("small")
-            page.get_by_role("button", name="🌍 generate & observe").click()
+            page.get_by_placeholder("p. ej. El Valle Quebrado").fill("Tutorial E2E")
+            page.get_by_label("Tamaño del mapa").select_option("small")
+            page.get_by_role("button", name="🌍 generar y observar").click()
 
             dialog = page.get_by_role("dialog", name="Cómo jugar")
             dialog.wait_for()
