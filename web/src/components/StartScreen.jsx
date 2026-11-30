@@ -5,7 +5,7 @@ import { t, vocab } from '../i18n.js';
  * Start screen: mode, seed/size, scenarios, per-kingdom manual race picker, beasts, era head start.
  * kingdom_races (when manual) is sent verbatim to the backend.
  */
-export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang = 'es', user = null, galleryMode = 'public', gallerySearch = '', galleryModeFilter = null, galleryLoading = false, galleryError = null, hasNextPage = false, onToggleMine, onSearchChange, onModeFilterChange, onLoadMore, onRetry, createError }) {
+export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang = 'es', user = null, galleryMode = 'public', gallerySearch = '', galleryModeFilter = null, galleryLoading = false, galleryError = null, worldOpenError = null, onRetryOpen, hasNextPage = false, onToggleMine, onSearchChange, onModeFilterChange, onLoadMore, onRetry, createError }) {
     const [mode, setMode] = React.useState('single');
     const [seed, setSeed] = React.useState(() => String(Math.floor(Math.random() * 99999)));
     const [size, setSize] = React.useState('medium');
@@ -232,6 +232,14 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                 {busy ? L('generatingWorld') : mode === 'league' ? L('foundLeague') : L('generateObserve')}
             </button>
             {createError && <div style={{ color: '#f85149', fontSize: 12, marginTop: 8 }}>{createError}</div>}
+            {worldOpenError && (
+                <div role="alert" style={{ color: '#f85149', fontSize: 12, marginTop: 8 }}>
+                    {lang === 'es' ? 'No se pudo abrir el mundo:' : 'Unable to open world:'} {worldOpenError}
+                    <button style={{ ...btn, fontSize: 10, marginLeft: 6 }} onClick={onRetryOpen}>
+                        {lang === 'es' ? 'volver a intentar abrir' : 'try opening again'}
+                    </button>
+                </div>
+            )}
 
             {/* Galería pública / Mis mundos */}
             <div style={{ marginTop: 22, width: '100%', maxWidth: 640 }}>
