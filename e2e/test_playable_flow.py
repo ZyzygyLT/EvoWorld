@@ -196,6 +196,14 @@ def test_create_run_leave_restart_and_recover_world(running_game):
                 "server restart must recover the last confirmed checkpoint month"
             )
             page.get_by_role("button", name="▶ run").wait_for()
+            recovered_month = max(observed_months)
+            page.wait_for_timeout(1_000)
+            assert max(observed_months) == recovered_month, (
+                "a recovered paused world must remain paused after server restart"
+            )
+            page.get_by_role("button", name="▶ run").click()
+            wait_for_month(page, recovered_month + 1)
+            page.get_by_role("button", name="⏸ pause").click()
 
         finally:
             browser.close()
