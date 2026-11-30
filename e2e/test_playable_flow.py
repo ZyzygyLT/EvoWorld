@@ -230,3 +230,92 @@ def test_create_run_leave_restart_and_recover_world(running_game):
 
         finally:
             browser.close()
+
+
+
+def test_league_creation_claim_and_standings(running_game):
+    token = _register_owner()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1');"
+            )
+            page.goto(WEB_URL, wait_until="networkidle")
+
+            page.get_by_text("Claim a kingdom.", exact=False).click()
+            page.get_by_placeholder("e.g. The Shattered Vale").fill("League E2E")
+            page.get_by_label("Map size").select_option("small")
+            page.get_by_label("Season ends at year").fill("12")
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/worlds")
+                and response.request.method == "POST"
+            ) as created_response:
+                page.get_by_role("button", name="⚔ found the league").click()
+            created = created_response.value
+            assert created.ok, f"league creation failed: {created.status} {created.text()}"
+            world = created.json()
+            world_id = world["id"]
+
+            page.locator('span[title="connected"]').wait_for()
+            page.locator("canvas").first.wait_for()
+            realm_card = page.locator('aside div[style*="cursor: pointer"]').first
+            realm_card.wait_for()
+            realm_card.click()
+            page.get_by_role(
+                "button", name="⚽ claim this realm for the league"
+            ).click()
+
+            def api_get(path: str):
+                request = Request(
+                    f"{API_URL}{path}",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                with urlopen(request, timeout=10) as response:
+                    return json.loads(response.read())
+
+            deadline = time.monotonic() + 12
+            claims = []
+            standings = []
+            while time.monotonic() < deadline:
+                claims = api_get(f"/api/worlds/{world_id}/claims")
+                standings = api_get(f"/api/worlds/{world_id}/standings")
+                if len(claims) == 1 and len(standings) == 1:
+                    break
+                page.wait_for_timeout(200)
+            assert len(claims) == 1, f"expected one persisted claim, got {claims}"
+            claim = claims[0]
+            assert claim["user_name"].startswith("Oracle-")
+            assert claim["points"] == 0
+            assert len(standings) == 1
+            assert standings[0]["kingdom_id"] == claim["kingdom_id"]
+            assert standings[0]["points"] == 0
+            assert standings[0]["rank"] == 1
+
+            # The API must enforce one kingdom per player, even if a second
+            # claim is submitted outside the UI.
+            payload = json.dumps({
+                "kingdom_id": claim["kingdom_id"] + 1,
+                "user_token": token,
+                "user_name": claim["user_name"],
+            }).encode()
+            duplicate = Request(
+                f"{API_URL}/api/worlds/{world_id}/claims",
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with pytest.raises(HTTPError) as error:
+                urlopen(duplicate, timeout=10)
+            assert error.value.code == 400
+            assert len(api_get(f"/api/worlds/{world_id}/claims")) == 1
+        finally:
+            browser.close()
