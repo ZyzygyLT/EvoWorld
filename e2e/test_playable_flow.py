@@ -695,9 +695,12 @@ def test_manual_websocket_reconnect_after_automatic_retries_are_exhausted(runnin
                             attempts += 1;
                             window.__worldSocketAttempts = attempts;
                             if (attempts <= 6) {
-                                // Simulate a server that accepts then immediately drops the
-                                // connection, exercising the client's close/retry lifecycle.
-                                socket.addEventListener('open', () => socket.close(), { once: true });
+                                // Suppress the app's open handler so the attempt is treated
+                                // as a failed handshake and does not reset the retry counter.
+                                socket.addEventListener('open', event => {
+                                    event.stopImmediatePropagation();
+                                    socket.close();
+                                }, { once: true });
                             }
                             return socket;
                         },
