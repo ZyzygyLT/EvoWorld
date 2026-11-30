@@ -96,7 +96,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
         <div style={wrap}>
             <h1 style={{ color: '#58a6ff', margin: '8px 0 2px' }}>worldsim</h1>
             <p style={{ color: '#8b949e', fontSize: 13, marginTop: 0 }}>
-                fantasy worlds with emergent history — watch civilizations rise, scheme, and fall
+                {L('tagline')}
             </p>
 
             <div style={{ display: 'flex', gap: 12, margin: '12px 0' }}>
@@ -124,23 +124,23 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             </div>
 
             <div style={form}>
-                <label style={lbl}>World name <input style={input} value={worldName} maxLength={48} placeholder="e.g. The Shattered Vale" onChange={e => setWorldName(e.target.value)} /></label>
-                <label style={lbl}>Seed <input style={input} value={seed} inputMode="numeric" onChange={e => setSeed(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+                <label style={lbl}>{L('worldName')} <input style={input} value={worldName} maxLength={48} placeholder={L('worldNamePlaceholder')} onChange={e => setWorldName(e.target.value)} /></label>
+                <label style={lbl}>{L('seed')} <input style={input} value={seed} inputMode="numeric" onChange={e => setSeed(e.target.value.replace(/\D/g, '').slice(0, 6))} />
                     <button style={btn} onClick={() => setSeed(String(Math.floor(Math.random() * 99999)))}>🎲</button></label>
-                <label style={lbl}>Map size
+                <label style={lbl}>{L('mapSize')}
                     <select style={input} value={size} onChange={e => setSize(e.target.value)}>
                         {Object.entries(SIZES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                     </select></label>
 
-                <label style={lbl}>Start in year
+                <label style={lbl}>{L('startYear')}
                     <input style={{ ...input, width: 64 }} type="number" min={0} max={1000} value={headStartYears}
                         onChange={e => setHeadStartYears(Math.max(0, Math.min(1000, +e.target.value || 0)))} /></label>
-                <label style={lbl}>Map style
+                <label style={lbl}>{L('mapStyle')}
                     <select style={input} value={mapStyle} onChange={e => setMapStyle(e.target.value)}>
                         {Object.entries(MAP_STYLES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                     </select></label>
                 {mode === 'league' && (
-                    <label style={lbl}>Season ends at year
+                    <label style={lbl}>{L('seasonEnds')}
                         <input style={{ ...input, width: 64 }} type="number" min={12} max={2000} value={seasonYears}
                             onChange={e => setSeasonYears(Math.max(12, Math.min(2000, +e.target.value || 300)))} /></label>
                 )}
@@ -149,7 +149,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             {/* Civilizations — always visible, counts as dropdowns */}
             <div style={{ marginTop: 14, width: '100%', maxWidth: 640 }}>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: '#e6edf3' }}>{lang === 'es' ? 'Civilizaciones' : 'Civilizations'}</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: '#e6edf3' }}>{L('civilizations')}</span>
                     <label style={{ fontSize: 11, color: '#8b949e', display: 'flex', alignItems: 'center', gap: 4 }}>
                         ◆ <select value={nCiv} onChange={e => setNCiv(Math.max(0, Math.min(8, +e.target.value || 0)))} style={{ ...input, width: 48, fontSize: 12, padding: '2px 4px' }}>
                             {Array.from({ length: 9 }).map((_, n) => <option key={n} value={n}>{n} civ</option>)}
@@ -162,13 +162,13 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                     </label>
                     <label style={{ fontSize: 11, color: '#8b949e', display: 'flex', alignItems: 'center', gap: 4 }}>
                         ⦿ <select value={nBeasts} onChange={e => setNBeasts(Math.max(0, Math.min(8, +e.target.value || 0)))} style={{ ...input, width: 52, fontSize: 12, padding: '2px 4px' }}>
-                            {Array.from({ length: 9 }).map((_, n) => <option key={n} value={n}>{n} {lang === 'es' ? 'bestias' : 'beasts'}</option>)}
+                            {Array.from({ length: 9 }).map((_, n) => <option key={n} value={n}>{n} {L('beasts')}</option>)}
                         </select>
                     </label>
                 </div>
                 <div style={{ display: 'flex', gap: 6, justifyContent: 'center', marginBottom: 10 }}>
                     <button onClick={() => setManual(false)}
-                        style={{ ...btn, fontSize: 11, padding: '4px 14px', background: !manual ? '#2f81f7' : '#161b22', color: !manual ? '#fff' : '#8b949e', borderColor: !manual ? '#388bfd' : '#30363d' }}>🎲 {lang === 'es' ? 'Aleatorio' : 'Random'}</button>
+                        style={{ ...btn, fontSize: 11, padding: '4px 14px', background: !manual ? '#2f81f7' : '#161b22', color: !manual ? '#fff' : '#8b949e', borderColor: !manual ? '#388bfd' : '#30363d' }}>🎲 {L('random')}</button>
                     <button onClick={() => setManual(true)}
                         style={{ ...btn, fontSize: 11, padding: '4px 14px', background: manual ? '#2f81f7' : '#161b22', color: manual ? '#fff' : '#8b949e', borderColor: manual ? '#388bfd' : '#30363d' }}>✋ {lang === 'es' ? 'Manual' : 'Manual'}</button>
                 </div>
@@ -184,7 +184,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                                 opacity: !manual ? 0.6 : 1,
                             }}>
                                 <span style={{ fontSize: 10, fontWeight: 700, color: isCiv ? '#58a6ff' : '#d29922', letterSpacing: 0.5 }}>
-                                    {isCiv ? '◆ CIVILIZADO' : '◇ TRIBAL'} #{isCiv ? i + 1 : i - nCiv + 1}
+                                    {isCiv ? `◆ ${L('civilized')}` : `◇ ${L('tribal')}`} #{isCiv ? i + 1 : i - nCiv + 1}
                                 </span>
                                 {manual ? (
                                     <select
@@ -204,14 +204,14 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                         );
                     })}
                     {totalKingdoms === 0 && (
-                        <span style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic' }}>{lang === 'es' ? 'Sin reinos — ajusta los contadores arriba' : 'No kingdoms — adjust counters above'}</span>
+                        <span style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic' }}>{L('noKingdoms')}</span>
                     )}
                 </div>
             </div>
 
             <div style={{ marginTop: 10 }}>
                 <div style={{ fontSize: 11, color: '#8b949e', marginBottom: 4 }}>
-                    {lang === 'es' ? 'razas en este mundo' : 'races in this world'}
+                    {L('racesInWorld')}
                 </div>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
                     {(meta?.races ?? []).map(r => {
@@ -229,7 +229,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             </div>
 
             <button style={{ ...btn, fontSize: 15, padding: '8px 28px', marginTop: 16 }} onClick={submit} disabled={busy}>
-                {busy ? 'generating world…' : mode === 'league' ? '⚔ found the league' : '🌍 generate & observe'}
+                {busy ? L('generatingWorld') : mode === 'league' ? L('foundLeague') : L('generateObserve')}
             </button>
             {createError && <div style={{ color: '#f85149', fontSize: 12, marginTop: 8 }}>{createError}</div>}
 
