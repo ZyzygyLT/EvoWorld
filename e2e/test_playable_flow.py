@@ -570,3 +570,73 @@ def test_first_play_tutorial_is_localized_and_remembers_dismissal(running_game):
             assert page.get_by_role("dialog").count() == 0
         finally:
             browser.close()
+
+def test_failed_world_open_has_a_real_retry_action(running_game):
+    token = _register_owner()
+    payload = json.dumps({
+        "seed": 1207,
+        "width": 32,
+        "height": 32,
+        "n_civilized": 1,
+        "n_tribal": 0,
+        "n_beasts": 0,
+        "name": "Retry Open E2E",
+        "mode": "single",
+    }).encode()
+    request = Request(
+        f"{API_URL}/api/worlds",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urlopen(request, timeout=20) as response:
+        assert response.status == 200
+        world_id = json.loads(response.read())["id"]
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'en');"
+            )
+            open_attempts = 0
+
+            def fail_first_open(route):
+                nonlocal open_attempts
+                if route.request.method == "GET":
+                    open_attempts += 1
+                    if open_attempts == 1:
+                        route.fulfill(
+                            status=503,
+                            content_type="application/json",
+                            body=json.dumps({"detail": "Temporary open failure"}),
+                        )
+                        return
+                route.continue_()
+
+            page.route(f"**/api/worlds/{world_id}", fail_first_open)
+            page.goto(f"{WEB_URL}/?world={world_id}", wait_until="domcontentloaded")
+
+            alert = page.get_by_role("alert")
+            alert.wait_for()
+            assert "Temporary open failure" in alert.inner_text()
+            assert page.get_by_role(
+                "button", name="try opening again"
+            ).is_visible()
+
+            # The retry must repeat the failed world-detail request, not just refresh the gallery.
+            page.get_by_role("button", name="try opening again").click()
+            page.locator('span[title="connected"]').wait_for()
+            assert open_attempts == 2, (
+                f"expected exactly one failed request and one retry, got {open_attempts}"
+            )
+        finally:
+            browser.close()
+
