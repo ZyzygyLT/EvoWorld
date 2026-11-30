@@ -758,24 +758,37 @@ function AuthModal({ onClose, onAuth, t }) {
 
 function TutorialOverlay({ onClose, lang }) {
     const steps = lang === 'es' ? [
-        '① Crea un mundo (o abre uno guardado) — empieza en la Edad de Piedra, pausado.',
-        '② Pulsa ▶ para correr el tiempo: mira reinos fundarse, guerras y eras en la crónica.',
-        '③ Haz click en cualquier reino o sitio para ver sus estadísticas. F re-encuadra el mapa.',
+        '① Crea un mundo o abre uno guardado. Los mundos nuevos empiezan pausados.',
+        '② Usa ▶, pausa y las velocidades para controlar el paso del tiempo. La simulación decide por sí sola.',
+        '③ Cambia las capas del mapa para distinguir biomas, fronteras, política y batallas. Pulsa F para encuadrar el mapa.',
+        '④ Selecciona un reino o asentamiento para consultar población, territorio, tecnología, gobierno e historia. La crónica y la línea temporal permiten seguir los acontecimientos.',
+        '⑤ En League, reclama un reino desde su panel y consulta tu posición en la clasificación. Reclamarlo representa tu participación; no significa gobernarlo directamente.',
     ] : [
-        '① Create a world (or open a saved one) — it starts in the Stone Age, paused.',
-        '② Press ▶ to run time: watch realms found, wars and eras in the chronicle.',
-        '③ Click any realm or site for its stats. F re-fits the map.',
+        '① Create a world or open a saved one. New worlds start paused.',
+        '② Use ▶, pause and the speed controls to manage time. The simulation makes its own decisions.',
+        '③ Switch map layers to distinguish biomes, borders, politics and battles. Press F to fit the map.',
+        '④ Select a realm or settlement to inspect population, territory, technology, government and history. Use the chronicle and timeline to follow events.',
+        '⑤ In League, claim a realm from its panel and follow your position in the standings. A claim records your participation; it does not let you govern the realm directly.',
     ];
+    const title = lang === 'es' ? 'Cómo jugar' : 'How to play';
     return (
         <div style={modalBg} onClick={onClose}>
-            <div style={modalBox} onClick={e => e.stopPropagation()}>
-                <div style={{ fontSize: 14, marginBottom: 8, color: '#58a6ff' }}>
-                    {lang === 'es' ? 'Cómo jugar' : 'How to play'}
+            <div
+                style={{ ...modalBox, width: 'min(440px, calc(100vw - 32px))' }}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="tutorial-title"
+                onClick={e => e.stopPropagation()}
+            >
+                <div id="tutorial-title" style={{ fontSize: 14, marginBottom: 8, color: '#58a6ff' }}>
+                    {title}
                 </div>
                 {steps.map((s, i) => (
-                    <div key={i} style={{ fontSize: 12, marginBottom: 6 }}>{s}</div>
+                    <div key={i} style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 6 }}>{s}</div>
                 ))}
-                <button style={{ ...btn, marginTop: 6 }} onClick={onClose}>OK</button>
+                <button style={{ ...btn, marginTop: 6 }} onClick={onClose}>
+                    {lang === 'es' ? 'Entendido' : 'Got it'}
+                </button>
             </div>
         </div>
     );
