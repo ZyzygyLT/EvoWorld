@@ -412,3 +412,117 @@ def test_world_visibility_owner_and_public_data_boundary(running_game):
     assert status == 404
     status, _ = api_request("GET", f"/api/worlds/{world_id}", owner_token)
     assert status == 200
+
+
+def test_websocket_privacy_for_private_and_public_worlds(running_game):
+    owner_token = _register_owner()
+    outsider_token = _register_owner()
+
+    def api_request(method: str, path: str, token: str, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        headers = {"Authorization": f"Bearer {token}"}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        request = Request(f"{API_URL}{path}", data=data, headers=headers, method=method)
+        try:
+            with urlopen(request, timeout=20) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    status, world = api_request(
+        "POST",
+        "/api/worlds",
+        owner_token,
+        {
+            "seed": 947,
+            "width": 32,
+            "height": 32,
+            "n_civilized": 1,
+            "n_tribal": 0,
+            "n_beasts": 0,
+            "name": "WebSocket Privacy E2E",
+            "mode": "single",
+        },
+    )
+    assert status == 200, f"world creation failed: {status} {world}"
+    world_id = world["id"]
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.goto(WEB_URL, wait_until="domcontentloaded")
+
+            owner_message = page.evaluate(
+                """async ({url}) => await new Promise((resolve, reject) => {
+                    const ws = new WebSocket(url);
+                    window.__ownerWorldSocket = ws;
+                    const timer = setTimeout(() => reject(new Error('owner socket timed out')), 5000);
+                    ws.onmessage = event => {
+                        const data = JSON.parse(event.data);
+                        if (data.type === 'tick') {
+                            clearTimeout(timer);
+                            resolve(data);
+                        }
+                    };
+                    ws.onerror = () => {
+                        clearTimeout(timer);
+                        reject(new Error('owner socket failed'));
+                    };
+                })""",
+                {"url": f"ws://127.0.0.1:8420/api/ws/{world_id}?token={owner_token}"},
+            )
+            assert owner_message["type"] == "tick"
+
+            private_result = page.evaluate(
+                """async ({url}) => await new Promise(resolve => {
+                    const ws = new WebSocket(url);
+                    const timer = setTimeout(() => resolve({timeout: true}), 5000);
+                    ws.onclose = event => {
+                        clearTimeout(timer);
+                        resolve({code: event.code});
+                    };
+                    ws.onerror = () => {};
+                })""",
+                {"url": f"ws://127.0.0.1:8420/api/ws/{world_id}?token={outsider_token}"},
+            )
+            assert private_result == {"code": 4404}, private_result
+
+            status, visibility = api_request(
+                "PUT",
+                f"/api/worlds/{world_id}/visibility",
+                owner_token,
+                {"visibility": "public"},
+            )
+            assert status == 200, visibility
+
+            public_result = page.evaluate(
+                """async ({url}) => await new Promise(resolve => {
+                    const ws = new WebSocket(url);
+                    const messages = [];
+                    const timer = setTimeout(() => {
+                        ws.close();
+                        resolve({messages});
+                    }, 900);
+                    ws.onmessage = event => messages.push(JSON.parse(event.data));
+                    ws.onerror = () => {
+                        clearTimeout(timer);
+                        resolve({error: true, messages});
+                    };
+                })""",
+                {"url": f"ws://127.0.0.1:8420/api/ws/{world_id}?token={outsider_token}"},
+            )
+            assert "error" not in public_result, public_result
+            assert len(public_result["messages"]) == 1, public_result
+            public_message = public_result["messages"][0]
+            assert public_message["type"] == "world"
+            for forbidden in ("kingdoms", "chronicle", "battle_heat", "state_json"):
+                assert forbidden not in public_message, (
+                    f"public WebSocket leaked private field: {forbidden}"
+                )
+        finally:
+            page.evaluate(
+                "() => window.__ownerWorldSocket?.close()"
+            )
+            browser.close()
