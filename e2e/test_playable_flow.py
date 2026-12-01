@@ -817,10 +817,11 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             page: Page = browser.new_page()
             page.set_default_timeout(20_000)
             websocket_routes = []
+            interrupt_automatic_retries = True
 
             def route_websocket(websocket_route):
                 websocket_routes.append(websocket_route)
-                if len(websocket_routes) == 1:
+                if len(websocket_routes) == 1 or not interrupt_automatic_retries:
                     websocket_route.connect_to_server()
                 else:
                     # Fail each automatic retry at the browser boundary. This
@@ -870,7 +871,8 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             restarted_api = _start_api(running_game["env"])
             running_game["api"] = restarted_api
             _wait_for_http(f"{API_URL}/api/meta", restarted_api)
-            page.unroute_web_socket("**/api/ws/**")
+            # Keep the route registered but allow the manual connection through.
+            interrupt_automatic_retries = False
             page.get_by_role("button", name="reconnect").click()
             status.filter(has_text="connected").wait_for(timeout=20_000)
             assert page.get_by_role("button", name="reconnect").count() == 0
