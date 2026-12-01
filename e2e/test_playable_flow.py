@@ -854,7 +854,11 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             )
             status.filter(has_text="reconnecting").wait_for(timeout=5_000)
             api_process = running_game["api"]
-            _stop_process(api_process)
+            # The first retry is scheduled after 1 second. Avoid graceful shutdown
+            # here: it can keep the API accepting connections during that window,
+            # allowing a successful reconnect to reset the retry counter.
+            api_process.kill()
+            api_process.wait(timeout=5)
 
             # Keep the API down until the bounded automatic retries are exhausted.
             page.get_by_role(
