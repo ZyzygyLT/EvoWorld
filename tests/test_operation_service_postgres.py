@@ -109,6 +109,24 @@ def test_postgres_serializes_reservations_for_the_same_world(
     assert result.operation.operation_sequence == 1
 
 
+def test_postgres_rejects_reservation_for_logically_deleted_world(
+    postgres_operation_env,
+):
+    _engine, sessions, service, create_world = postgres_operation_env
+    world_id = create_world("deleted-world")
+    with sessions() as session:
+        session.execute(
+            db.text("UPDATE worlds SET deleted_at = CURRENT_TIMESTAMP WHERE id = :w"),
+            {"w": world_id},
+        )
+        session.commit()
+
+    with pytest.raises(ValueError, match=f"World {world_id} does not exist"):
+        _reserve(service, world_id, "after-delete")
+    with sessions() as session:
+        assert session.query(db.WorldOperation).filter_by(world_id=world_id).count() == 0
+
+
 def test_postgres_locks_are_scoped_to_one_world(postgres_operation_env):
     _engine, sessions, service, create_world = postgres_operation_env
     locked_world = create_world("locked-world")
