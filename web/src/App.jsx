@@ -518,14 +518,14 @@ export default function App() {
                     onRetryOpen={() => { if (failedWorldId !== null) openStream(failedWorldId); }}
                     hasNextPage={hasNextPage}
                     onToggleMine={() => {
+                        if (!user) {
+                            setShowLogin(true);
+                            return;
+                        }
                         const next = galleryMode === 'public' ? 'mine' : 'public';
                         setGalleryMode(next);
                         setGalleryCursor(null);
                         setHasNextPage(false);
-                        if (next === 'mine' && !user) {
-                            setGalleryError('Log in to see your worlds');
-                            return;
-                        }
                         setGalleryError(null);
                         refreshList({ mode: next, cursor: null });
                     }}
