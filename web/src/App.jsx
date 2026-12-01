@@ -509,7 +509,13 @@ export default function App() {
                     worlds={worlds}
                     meta={meta}
                     busy={busy}
-                    onCreate={createWorld}
+                    onCreate={(params) => {
+                        if (!user) {
+                            setShowLogin(true);
+                            return;
+                        }
+                        createWorld(params);
+                    }}
                     onOpen={openStream}
                     lang={lang}
                     user={user}
