@@ -259,7 +259,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
 
                 {galleryError && (
                     <div role="alert" style={{ color: '#f85149', fontSize: 11, marginBottom: 8 }}>
-                        {galleryError} <button style={{ ...btn, fontSize: 10, marginLeft: 6 }} onClick={onRetry}>{L('retry')}</button>
+                        {L('errorLoadingWorlds')} <button style={{ ...btn, fontSize: 10, marginLeft: 6 }} onClick={onRetry}>{L('retry')}</button>
                     </div>
                 )}
 
