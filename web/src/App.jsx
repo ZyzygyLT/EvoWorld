@@ -720,7 +720,7 @@ export default function App() {
                     onWarClick={setWarFocus}
                 />
             </div>
-            <Timeline history={history} currentMonth={tick?.month ?? 0} scrubIndex={scrubIndex} onScrub={setScrubIndex} />
+            <Timeline history={history} currentMonth={tick?.month ?? 0} scrubIndex={scrubIndex} onScrub={setScrubIndex} lang={lang} />
             <WorldBar tick={displayTick || tick} lang={lang} historyRef={worldPopRef} />
             {showLogin && (
                 <AuthModal
