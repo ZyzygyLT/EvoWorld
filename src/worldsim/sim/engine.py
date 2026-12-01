@@ -1735,7 +1735,7 @@ class SimEngine:
             "plague": 0.0, "colony": 0.0, "capture": 0.0,
             "influence": 0.0, "golden": 0.0,
         }
-        for tid in k.techs:
+        for tid in sorted(k.techs):
             for eff, val in TECHS[tid]["effects"].items():
                 mods[eff] = mods.get(eff, 0.0) + val
         k.mods = mods
