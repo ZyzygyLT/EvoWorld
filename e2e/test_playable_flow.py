@@ -755,7 +755,17 @@ def test_world_creation_error_can_be_retried_without_rebuilding_form(running_gam
 
             created = retry_response.value.json()
             assert created["id"] > 0
-            assert created["world"]["name"] == "Creation Retry E2E"
+            owned_response = page.request.get(
+                f"{API_URL}/api/worlds?mine=1",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert owned_response.ok, owned_response.text()
+            owned_worlds = owned_response.json()["worlds"]
+            assert any(
+                world["id"] == created["id"]
+                and world["name"] == "Creation Retry E2E"
+                for world in owned_worlds
+            ), "successful retry must persist the configured world name"
             page.locator('span[title="connected"]').wait_for()
             assert requests["count"] == 2
             assert page.get_by_role("alert").count() == 0
