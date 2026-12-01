@@ -86,6 +86,12 @@ export default function App() {
         return tok ? { 'Authorization': `Bearer ${tok}` } : {};
     };
 
+    const expireSession = () => {
+        localStorage.removeItem('worldsim_token');
+        setUser(null);
+        setShowLogin(true);
+    };
+
     const refreshList = (overrides = {}) => {
         const requestId = ++galleryRequestRef.current;
         const mode = overrides.mode ?? galleryMode;
@@ -116,7 +122,7 @@ export default function App() {
                 return r.json();
             })
             .then(page => {
-                if (requestId !== galleryRequestRef.current) return;
+                if (requestId !== galleryRequestRef.current || !page) return;
                 setWorlds(Array.isArray(page.worlds) ? page.worlds : []);
                 setGalleryCursor(page.next_cursor ?? null);
                 setHasNextPage(Boolean(page.next_cursor));
@@ -234,10 +240,11 @@ export default function App() {
             ]);
             if (!worldResponse.ok) {
                 const detail = await worldResponse.json().catch(() => ({}));
-                const message = typeof detail.detail === 'string'
+                const error = new Error(typeof detail.detail === 'string'
                     ? detail.detail
-                    : `Unable to open world (HTTP ${worldResponse.status})`;
-                throw new Error(message);
+                    : `Unable to open world (HTTP ${worldResponse.status})`);
+                error.status = worldResponse.status;
+                throw error;
             }
             const snapshot = await worldResponse.json();
             let page = null;
@@ -343,6 +350,7 @@ export default function App() {
             setState(null);
             setTick(null);
             setFailedWorldId(id);
+            if (err.status === 401) expireSession();
             setWorldOpenError(t(lang, 'errorOpeningWorld'));
             window.history.replaceState(null, '', location.pathname);
         });
@@ -369,7 +377,11 @@ export default function App() {
         })
             .then(async r => {
                 const d = await r.json().catch(() => ({}));
-                if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+                if (!r.ok) {
+                    const error = new Error(d.detail || `HTTP ${r.status}`);
+                    error.status = r.status;
+                    throw error;
+                }
                 return d;
             })
             .then(d => {
@@ -382,6 +394,10 @@ export default function App() {
             })
             .catch(err => {
                 setBusy(false);
+                if (err.status === 401) {
+                    expireSession();
+                    return;
+                }
                 setCreateError(t(lang, 'errorCreatingWorld'));
                 addToast(`⚠ ${t(lang, 'errorCreatingWorld')}`);
             });
