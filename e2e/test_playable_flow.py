@@ -141,8 +141,8 @@ def test_first_time_player_registers_and_creates_world_from_lobby(running_game):
             create_button.click()
 
             # Creating while logged out must guide the player through registration.
-            page.get_by_placeholder("Username").fill(username)
-            page.get_by_placeholder("Password").fill("pass1234")
+            page.get_by_placeholder("username").fill(username)
+            page.get_by_placeholder("password").fill("pass1234")
             page.locator("form").get_by_role(
                 "button", name="register", exact=True
             ).last.click()
