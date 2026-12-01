@@ -802,7 +802,7 @@ def test_world_creation_error_can_be_retried_without_rebuilding_form(running_gam
 
             alert = page.get_by_role("alert")
             alert.wait_for()
-            assert "Temporary creation failure" in alert.inner_text()
+            assert "Unable to create world" in alert.inner_text()
             assert create_button.is_enabled()
             assert name_input.input_value() == "Creation Retry E2E"
             assert requests["count"] == 1
