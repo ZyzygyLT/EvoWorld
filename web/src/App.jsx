@@ -546,7 +546,7 @@ export default function App() {
                 <header style={header}>
                     <strong style={{ color: '#58a6ff' }}>worldsim</strong>
                     <span style={{ color: '#8b949e', fontSize: 12 }}>
-                        fantasy worlds with emergent history
+                        {t(lang, 'appSubtitle')}
                     </span>
                     <span style={{ flex: 1 }} />
                     <LangToggle lang={lang} onChange={setLangAndSave} />
@@ -619,13 +619,13 @@ export default function App() {
         <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
             <header style={{ ...header, padding: '4px 10px', gap: 8 }}>
                 <strong style={{ color: '#58a6ff', fontSize: 15 }}>worldsim</strong>
-                <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={backToMenu}>‹ worlds</button>
+                <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={backToMenu}>{`‹ ${t(lang, 'backToWorlds')}`}</button>
                 {worldMode === 'league' && (
                     <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={copyInvite}
-                            title="copy shareable room link">🔗 invite</button>
+                            title={t(lang, 'copyInvite')}>{t(lang, 'invite')}</button>
                 )}
                 <span style={{ color: '#8b949e', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {worldMode === 'league' ? '👑 league' : '👁'} · {mapFixed ? 'fijo' : 'libre'} · F · click
+                    {worldMode === 'league' ? t(lang, 'leagueShort') : '👁'} · {t(lang, mapFixed ? 'mapFixed' : 'mapFree')} · F · click
                 </span>
                 <span style={{ flex: 1 }} />
                 <span title={wsStatus} style={{
@@ -642,7 +642,7 @@ export default function App() {
                         {t(lang, 'wsRetry')}
                     </button>
                 )}
-                <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={exportPng} title="download map PNG">📷</button>
+                <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={exportPng} title={t(lang, 'exportPng')}>📷</button>
                 <LangToggle lang={lang} onChange={setLangAndSave} />
                 <AuthButton user={user} onLogin={() => setShowLogin(true)} onLogout={doLogout} t={(k) => t(lang, k)} />
             </header>
