@@ -382,8 +382,8 @@ export default function App() {
             })
             .catch(err => {
                 setBusy(false);
-                setCreateError(String(err.message || err));
-                addToast(`⚠ ${String(err.message || err)}`);
+                setCreateError(t(lang, 'errorCreatingWorld'));
+                addToast(`⚠ ${t(lang, 'errorCreatingWorld')}`);
             });
     };
 
