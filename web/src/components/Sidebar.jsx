@@ -41,14 +41,14 @@ function scoreLabel(k, tickMonth, lang) {
     const bd = breakdown(k, tickMonth);
     const total = totalScore(k, tickMonth);
     const parts = [];
-    if (bd.pop) parts.push(`${bd.pop} {t(lang, 'rankPopulationShort')}`);
-    if (bd.sites) parts.push(`${bd.sites} {t(lang, 'rankLandShort')}`);
-    if (bd.cities) parts.push(`${bd.cities} {t(lang, 'rankUrbanShort')}`);
-    if (bd.tech) parts.push(`${bd.tech} {t(lang, 'rankTechShort')}`);
-    if (bd.faith) parts.push(`${bd.faith} {t(lang, 'faithShort')}`);
-    if (bd.trade) parts.push(`${bd.trade} {t(lang, 'tradeShort')}`);
-    if (bd.wars) parts.push(`${bd.wars > 0 ? '+' : ''}${bd.wars} {t(lang, 'warShort')}`);
-    if (bd.golden) parts.push(`+${bd.golden} {t(lang, 'goldenShort')}`);
+    if (bd.pop) parts.push(`${bd.pop} ${t(lang, 'rankPopulationShort')}`);
+    if (bd.sites) parts.push(`${bd.sites} ${t(lang, 'rankLandShort')}`);
+    if (bd.cities) parts.push(`${bd.cities} ${t(lang, 'rankUrbanShort')}`);
+    if (bd.tech) parts.push(`${bd.tech} ${t(lang, 'rankTechShort')}`);
+    if (bd.faith) parts.push(`${bd.faith} ${t(lang, 'faithShort')}`);
+    if (bd.trade) parts.push(`${bd.trade} ${t(lang, 'tradeShort')}`);
+    if (bd.wars) parts.push(`${bd.wars > 0 ? '+' : ''}${bd.wars} ${t(lang, 'warShort')}`);
+    if (bd.golden) parts.push(`+${bd.golden} ${t(lang, 'goldenShort')}`);
     return { total, parts: parts.join(' + ') };
 }
 
@@ -179,7 +179,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                                         >◎</button>
                                     </div>
                                     <div style={{ fontSize: 11, color: '#8b949e', marginTop: 2, lineHeight: 1.35 }}>
-                                        {rankSort === 'pop' && <PopLine k={k} />}
+                                        {rankSort === 'pop' && <PopLine k={k} lang={lang} />}
                                         {rankSort === 'sites' && <SitesLine k={k} lang={lang} />}
                                         {rankSort === 'tech' && <TechLine k={k} lang={lang} />}
                                         {rankSort === 'military' && <MilitaryLine k={k} lang={lang} />}
@@ -234,7 +234,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
 
 // ── per-tab sub-lines (each shows unique, non-overlapping info) ──
 
-function PopLine({ k }) {
+function PopLine({ k, lang }) {
     const sites = k.sites ?? [];
     const cap = sites.find(s => s.is_capital);
     const avg = sites.length ? Math.round(k.population / sites.length) : 0;
@@ -243,7 +243,7 @@ function PopLine({ k }) {
     const trend = peak > 0 ? (k.population >= peak ? '▲' : k.population > peak * 0.85 ? '─' : '▼') : '';
     return (
         <span>
-            <b style={{ color: '#c9d1d9' }}>{Math.round(k.population).toLocaleString()}</b> hab
+            <b style={{ color: '#c9d1d9' }}>{Math.round(k.population).toLocaleString()}</b> {t(lang, 'rankPopulationShort')}
             {cap && <span> · {t(lang, 'capitalShort')} <b style={{ color: '#c9d1d9' }}>{Math.round(cap.population).toLocaleString()}</b></span>}
             <span> · Ø {avg.toLocaleString()}/{t(lang, 'siteShort')}</span>
             {hist.length > 1 && <span> · {t(lang, 'peak').toLowerCase()} {Math.round(peak).toLocaleString()} {trend}</span>}
@@ -260,9 +260,9 @@ function SitesLine({ k, lang }) {
         else villages++;
     }
     const parts = [];
-    if (cities) parts.push(`${cities} Ciudad${cities > 1 ? 'es' : ''}`);
-    if (towns) parts.push(`${towns} Pueblo${towns > 1 ? 's' : ''}`);
-    if (villages) parts.push(`${villages} Aldea${villages > 1 ? 's' : ''}`);
+    if (cities) parts.push(`${cities} ${t(lang, cities === 1 ? 'citySingular' : 'cityPlural')}`);
+    if (towns) parts.push(`${towns} ${t(lang, towns === 1 ? 'townSingular' : 'townPlural')}`);
+    if (villages) parts.push(`${villages} ${t(lang, villages === 1 ? 'villageSingular' : 'villagePlural')}`);
     const cap = sites.find(s => s.is_capital);
     return (
         <span>
@@ -315,7 +315,7 @@ function PoliticsLine({ k, lang }) {
             {vocab(lang, k.government)}{k.civilized ? '' : ` (${t(lang, 'filterTribal').toLowerCase()})`}
             <span style={{ color: happyColor }}> · {happyIcon} {happy}%</span>
             {faith && <span> · {faith}{nTemples ? ` ${nTemples}⛪` : ''}</span>}
-            {nRoutes > 0 && <span style={{ color: '#58a6ff' }}> · {nRoutes} ruta{nRoutes > 1 ? 's' : ''}</span>}
+            {nRoutes > 0 && <span style={{ color: '#58a6ff' }}> · {nRoutes} {t(lang, nRoutes === 1 ? 'routeSingular' : 'routePlural')}</span>}
             <span style={{ color: '#8b949e' }}>{wars}</span>
         </span>
     );
@@ -368,11 +368,11 @@ function computeRecords(tick, lang) {
     if (wars.length) { const top = wars.reduce((a, b) => ((b.battles ?? 0) > (a.battles ?? 0) ? b : a), wars[0]); out.push({ icon: '⚔', label: vocab(lang, 'war'), value: `${top.name} — ${top.battles ?? 0} ${t(lang, 'battlesShort')}` }); }
     let reign = null;
     for (const k of tick.kingdoms) if (k.leader && (!reign || k.leader.reign_years > reign.years)) reign = { name: `${k.leader.title} ${k.leader.name}`, years: k.leader.reign_years, k: k.name };
-    if (reign) out.push({ icon: '👑', label: vocab(lang, 'reign'), value: `${reign.name} (${reign.k}) — ${reign.years} {t(lang, 'yearsShort')}` });
+    if (reign) out.push({ icon: '👑', label: vocab(lang, 'reign'), value: `${reign.name} (${reign.k}) — ${reign.years} ${t(lang, 'yearsShort')}` });
     const empire = tick.kingdoms.reduce((a, b) => ((b.sites?.length ?? 0) > (a.sites?.length ?? 0) ? b : a));
-    if (empire) out.push({ icon: '🗿', label: vocab(lang, 'empire'), value: `${empire.name} — ${empire.sites?.length ?? 0} {t(lang, 'sitePlural')}` });
+    if (empire) out.push({ icon: '🗿', label: vocab(lang, 'empire'), value: `${empire.name} — ${empire.sites?.length ?? 0} ${t(lang, 'sitePlural')}` });
     const aged = tick.kingdoms.filter(k => k.founded_month !== undefined);
-    if (aged.length) { const oldest = aged.reduce((a, b) => (a.founded_month < b.founded_month ? a : b)); const y = Math.floor((tick.month - oldest.founded_month) / 12); out.push({ icon: '🏛', label: vocab(lang, 'realm'), value: `${oldest.name} — ${y} {t(lang, 'yearsOld')}` }); }
+    if (aged.length) { const oldest = aged.reduce((a, b) => (a.founded_month < b.founded_month ? a : b)); const y = Math.floor((tick.month - oldest.founded_month) / 12); out.push({ icon: '🏛', label: vocab(lang, 'realm'), value: `${oldest.name} — ${y} ${t(lang, 'yearsOld')}` }); }
     return out;
 }
 
