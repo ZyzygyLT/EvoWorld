@@ -156,7 +156,7 @@ export default function App() {
                 return r.json();
             })
             .then(page => {
-                if (requestId !== galleryRequestRef.current) return;
+                if (requestId !== galleryRequestRef.current || !page) return;
                 setWorlds(prev => [...prev, ...(Array.isArray(page.worlds) ? page.worlds : [])]);
                 setGalleryCursor(page.next_cursor ?? null);
                 setHasNextPage(Boolean(page.next_cursor));
@@ -183,7 +183,10 @@ export default function App() {
         if (tok) {
             fetch('/api/auth/me', { headers: { 'Authorization': `Bearer ${tok}` } })
                 .then(r => r.ok ? r.json() : null)
-                .then(me => { if (me) setUser({ username: me.username, user_id: me.user_id }); })
+                .then(me => {
+                    if (me) setUser({ username: me.username, user_id: me.user_id });
+                    else localStorage.removeItem('worldsim_token');
+                })
                 .catch(() => {});
         }
         // deep link: ?world=N opens that world straight away — no auto-open otherwise (lobby first)
