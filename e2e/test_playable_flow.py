@@ -815,21 +815,39 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             status = page.get_by_role("status")
             status.filter(has_text="connected").wait_for()
 
-            # Simulate an abrupt API outage. Graceful Uvicorn shutdown can
-            # drain proxied WebSocket connections instead of closing them.
+            # Force the browser's network offline so Chromium closes the
+            # existing WebSocket deterministically, then restart the API.
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Network.enable")
+            cdp.send(
+                "Network.emulateNetworkConditions",
+                {
+                    "offline": True,
+                    "latency": 0,
+                    "downloadThroughput": -1,
+                    "uploadThroughput": -1,
+                },
+            )
             api_process = running_game["api"]
-            if api_process.poll() is None:
-                api_process.kill()
-                api_process.wait(timeout=5)
+            _stop_process(api_process)
+            restarted_api = _start_api(running_game["env"])
+            running_game["api"] = restarted_api
+            _wait_for_http(f"{API_URL}/api/meta", restarted_api)
             page.get_by_role(
                 "button", name="reconnect"
             ).wait_for(timeout=45_000)
             assert "connection lost" in status.inner_text()
 
-            # Restore the same SQLite-backed API and use the visible retry.
-            restarted_api = _start_api(running_game["env"])
-            running_game["api"] = restarted_api
-            _wait_for_http(f"{API_URL}/api/meta", restarted_api)
+            # Restore browser connectivity and use the visible manual retry.
+            cdp.send(
+                "Network.emulateNetworkConditions",
+                {
+                    "offline": False,
+                    "latency": 0,
+                    "downloadThroughput": -1,
+                    "uploadThroughput": -1,
+                },
+            )
             page.get_by_role("button", name="reconnect").click()
             status.filter(has_text="connected").wait_for(timeout=20_000)
             assert page.get_by_role("button", name="reconnect").count() == 0
