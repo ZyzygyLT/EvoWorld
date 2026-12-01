@@ -337,7 +337,7 @@ class PersistenceService:
         if previous is not None:
             try:
                 previous.result()
-            except BaseException:
+            except Exception:
                 # Preserve ordering, but do not make one failed save poison
                 # every later save for this world.
                 pass
