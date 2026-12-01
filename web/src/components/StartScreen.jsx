@@ -22,20 +22,20 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
     const [kingdomRaces, setKingdomRaces] = React.useState([]); // length = nCiv+nTribal
 
     const SIZES = {
-        small: { label: 'Small 120×60', width: 120, height: 60 },
-        medium: { label: 'Medium 200×80', width: 200, height: 80 },
-        large: { label: 'Large 320×128', width: 320, height: 128 },
+        small: { label: L('sizeSmall'), width: 120, height: 60 },
+        medium: { label: L('sizeMedium'), width: 200, height: 80 },
+        large: { label: L('sizeLarge'), width: 320, height: 128 },
     };
     const MAP_STYLES = {
-        normal: { label: lang === 'es' ? 'Normal' : 'Normal', sea_level: 0.2 },
-        pangea: { label: lang === 'es' ? 'Pangea (un continente)' : 'Pangea (one continent)', sea_level: 0.12 },
-        archipelago: { label: lang === 'es' ? 'Archipiélago (islas)' : 'Archipelago (islands)', sea_level: 0.32 },
+        normal: { label: L('mapNormal'), sea_level: 0.2 },
+        pangea: { label: L('mapPangea'), sea_level: 0.12 },
+        archipelago: { label: L('mapArchipelago'), sea_level: 0.32 },
     };
     const SCENARIOS = [
-        { id: 'standard', label: lang === 'es' ? 'Estándar' : 'Standard', nCiv: 2, nTribal: 2, nBeasts: 2, size: 'medium', style: 'normal', desc: '2 civ + 2 tribal' },
-        { id: 'warring', label: lang === 'es' ? 'Guerra Total' : 'Warring States', nCiv: 4, nTribal: 2, nBeasts: 1, size: 'medium', style: 'normal', desc: '4 civ + 2 tribal' },
-        { id: 'frontier', label: lang === 'es' ? 'Frontera' : 'Frontier', nCiv: 1, nTribal: 4, nBeasts: 3, size: 'large', style: 'normal', desc: '1 civ + 4 tribal' },
-        { id: 'archipel', label: lang === 'es' ? 'Islas Perdidas' : 'Lost Isles', nCiv: 3, nTribal: 3, nBeasts: 2, size: 'large', style: 'archipelago', desc: '3+3 en archipiélago' },
+        { id: 'standard', label: L('scenarioStandard'), nCiv: 2, nTribal: 2, nBeasts: 2, size: 'medium', style: 'normal', desc: L('scenarioStandardDesc') },
+        { id: 'warring', label: L('scenarioWarring'), nCiv: 4, nTribal: 2, nBeasts: 1, size: 'medium', style: 'normal', desc: L('scenarioWarringDesc') },
+        { id: 'frontier', label: L('scenarioFrontier'), nCiv: 1, nTribal: 4, nBeasts: 3, size: 'large', style: 'normal', desc: L('scenarioFrontierDesc') },
+        { id: 'archipel', label: L('scenarioIsles'), nCiv: 3, nTribal: 3, nBeasts: 2, size: 'large', style: 'archipelago', desc: L('scenarioIslesDesc') },
     ];
 
     const totalKingdoms = nCiv + nTribal;
@@ -108,8 +108,8 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
 
             <div style={{ display: 'flex', gap: 12, margin: '12px 0' }}>
                 {[
-                    { id: 'single', title: L('single'), desc: lang === 'es' ? 'Observa la simulación. Pausa, mira el reloj, inspecciona cada reino.' : 'Observe the simulation. Pause, rewind the clock, inspect every realm.' },
-                    { id: 'league', title: L('league'), desc: lang === 'es' ? 'Reclama un reino. Su crónica puntúa TUS puntos. Campeón al final.' : 'Claim a kingdom. Its chronicle scores YOUR points. Champion at the end.' },
+                    { id: 'single', title: L('single'), desc: L('singleDesc') },
+                    { id: 'league', title: L('league'), desc: L('leagueDesc') },
                 ].map(m => (
                     <button key={m.id} onClick={() => setMode(m.id)}
                         style={{ ...card, borderColor: mode === m.id ? '#2f81f7' : '#30363d', background: mode === m.id ? '#0d2a5c' : '#161b22' }}>
@@ -159,12 +159,12 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                     <span style={{ fontSize: 12, fontWeight: 600, color: '#e6edf3' }}>{L('civilizations')}</span>
                     <label style={{ fontSize: 11, color: '#8b949e', display: 'flex', alignItems: 'center', gap: 4 }}>
                         ◆ <select value={nCiv} onChange={e => setNCiv(Math.max(0, Math.min(8, +e.target.value || 0)))} style={{ ...input, width: 48, fontSize: 12, padding: '2px 4px' }}>
-                            {Array.from({ length: 9 }).map((_, n) => <option key={n} value={n}>{n} civ</option>)}
+                            {Array.from({ length: 9 }).map((_, n) => <option key={n} value={n}>{n} {L('civilizedCount')}</option>)}
                         </select>
                     </label>
                     <label style={{ fontSize: 11, color: '#8b949e', display: 'flex', alignItems: 'center', gap: 4 }}>
                         ◇ <select value={nTribal} onChange={e => setNTribal(Math.max(0, Math.min(8, +e.target.value || 0)))} style={{ ...input, width: 50, fontSize: 12, padding: '2px 4px' }}>
-                            {Array.from({ length: 9 }).map((_, n) => <option key={n} value={n}>{n} tribal</option>)}
+                            {Array.from({ length: 9 }).map((_, n) => <option key={n} value={n}>{n} {L('tribalCount')}</option>)}
                         </select>
                     </label>
                     <label style={{ fontSize: 11, color: '#8b949e', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -177,7 +177,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                     <button onClick={() => setManual(false)}
                         style={{ ...btn, fontSize: 11, padding: '4px 14px', background: !manual ? '#2f81f7' : '#161b22', color: !manual ? '#fff' : '#8b949e', borderColor: !manual ? '#388bfd' : '#30363d' }}>🎲 {L('random')}</button>
                     <button onClick={() => setManual(true)}
-                        style={{ ...btn, fontSize: 11, padding: '4px 14px', background: manual ? '#2f81f7' : '#161b22', color: manual ? '#fff' : '#8b949e', borderColor: manual ? '#388bfd' : '#30363d' }}>✋ {lang === 'es' ? 'Manual' : 'Manual'}</button>
+                        style={{ ...btn, fontSize: 11, padding: '4px 14px', background: manual ? '#2f81f7' : '#161b22', color: manual ? '#fff' : '#8b949e', borderColor: manual ? '#388bfd' : '#30363d' }}>✋ {L('manual')}</button>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                     {Array.from({ length: totalKingdoms }).map((_, i) => {
@@ -198,13 +198,13 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                                         value={race || ''}
                                         onChange={e => setKingdomRaces(prev => { const n = [...prev]; n[i] = e.target.value; return n; })}
                                         style={{ ...input, width: 108, fontSize: 12, textAlign: 'center' }}>
-                                        <option value="">{lang === 'es' ? '— aleatorio —' : '— random —'}</option>
+                                        <option value="">{L('randomOption')}</option>
                                         {civPool.map(r => (
                                             <option key={r.name} value={r.name}>{V(r.name)}</option>
                                         ))}
                                     </select>
                                 ) : (
-                                    <span style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic' }}>🎲 {lang === 'es' ? 'aleatorio' : 'random'}</span>
+                                    <span style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic' }}>🎲 {L('randomLabel')}</span>
                                 )}
                                 {race && <span style={{ fontSize: 11, color: '#e6edf3' }}>{V(race)}</span>}
                             </div>
@@ -251,9 +251,9 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             {/* Galería pública / Mis mundos */}
             <div style={{ marginTop: 22, width: '100%', maxWidth: 640 }}>
                 <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <span>{galleryMode === 'mine' ? (lang === 'es' ? 'mis mundos' : 'my worlds') : (lang === 'es' ? 'galería pública' : 'public gallery')}</span>
+                    <span>{galleryMode === 'mine' ? L('galleryMine') : L('galleryPublic')}</span>
                     <button style={{ ...btn, fontSize: 11, background: galleryMode === 'mine' ? '#2f81f7' : btn.background }} onClick={onToggleMine}>
-                        {galleryMode === 'mine' ? (lang === 'es' ? 'galería pública' : 'public gallery') : (lang === 'es' ? 'mis mundos' : 'my worlds')}
+                        {galleryMode === 'mine' ? L('galleryPublic') : L('galleryMine')}
                     </button>
                 </div>
 
