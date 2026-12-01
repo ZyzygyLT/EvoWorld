@@ -291,7 +291,7 @@ function MilitaryLine({ k, lang }) {
     const power = k.military_power ?? '?';
     const pct = k.militarization_pct ?? 20;
     const hero = k.hero ? ` · ♛ ${k.hero.name} ×${k.hero.strength}` : '';
-    const leader = k.leader ? ` · ${k.leader.title} ${k.leader.reign_years}y` : '';
+    const leader = k.leader ? ` · ${k.leader.title} ${k.leader.reign_years}${t(lang, 'yearsShort')}` : '';
     return (
         <span>
             {t(lang, 'armyShort')} <b style={{ color: '#c9d1d9' }}>{Math.round(army).toLocaleString()}</b>
@@ -324,7 +324,7 @@ function PoliticsLine({ k, lang }) {
 function PointsLine({ k, tickMonth, lang, sc }) {
     return (
         <span title={sc.parts}>
-            <b style={{ color: '#f0c674' }}>{sc.total} pts</b>
+            <b style={{ color: '#f0c674' }}>{sc.total} {t(lang, 'pointsShort')}</b>
             <span style={{ color: '#6e7681', fontSize: 10 }}> — {sc.parts || '—'}</span>
             <span style={{ color: '#8b949e' }}> · {vocab(lang, k.race)}</span>
             {k.golden_age && <span style={{ color: '#f0c674' }}> ✨</span>}
