@@ -343,7 +343,7 @@ export default function App() {
             setState(null);
             setTick(null);
             setFailedWorldId(id);
-            setWorldOpenError(err.message || 'Unable to open world');
+            setWorldOpenError(t(lang, 'errorOpeningWorld'));
             window.history.replaceState(null, '', location.pathname);
         });
     };
