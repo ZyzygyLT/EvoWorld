@@ -815,10 +815,12 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             status = page.get_by_role("status")
             status.filter(has_text="connected").wait_for()
 
-            # Stop the real API process. The browser's real WebSocket must
-            # exhaust its five automatic reconnect attempts while the server
-            # is unavailable, then expose the manual retry action.
-            _stop_process(running_game["api"])
+            # Simulate an abrupt API outage. Graceful Uvicorn shutdown can
+            # drain proxied WebSocket connections instead of closing them.
+            api_process = running_game["api"]
+            if api_process.poll() is None:
+                api_process.kill()
+                api_process.wait(timeout=5)
             page.get_by_role(
                 "button", name="reconnect"
             ).wait_for(timeout=45_000)
