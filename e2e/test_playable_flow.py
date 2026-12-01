@@ -713,6 +713,53 @@ def test_gallery_error_has_accessible_retry_that_reloads_worlds(running_game):
         finally:
             browser.close()
 
+def test_create_world_prompts_for_login_and_preserves_configuration(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1');"
+            )
+            page.goto(WEB_URL, wait_until="networkidle")
+
+            name_input = page.get_by_placeholder("e.g. The Shattered Vale")
+            name_input.fill("Login Gate E2E")
+            page.get_by_label("Map size").select_option("small")
+            create_button = page.get_by_role(
+                "button", name="🌍 generate & observe"
+            )
+            create_button.click()
+
+            # Creation requires an account; the lobby should open auth instead
+            # of issuing a doomed POST and displaying a raw 401 error.
+            page.get_by_placeholder("username").wait_for()
+            assert name_input.input_value() == "Login Gate E2E"
+            assert page.get_by_role("alert").count() == 0
+
+            page.get_by_role("button", name="register").first.click()
+            page.get_by_placeholder("username").fill(f"e2e{time.time_ns()}")
+            page.get_by_placeholder("password").fill("pass1234")
+            page.get_by_role("button", name="register").last.click()
+
+            page.get_by_placeholder("username").wait_for(state="hidden")
+            assert name_input.input_value() == "Login Gate E2E"
+            with page.expect_response(
+                lambda response: response.request.method == "POST"
+                and response.url.split("?", 1)[0].endswith("/api/worlds")
+                and response.status == 200
+            ) as created_response:
+                create_button.click()
+
+            created = created_response.value.json()
+            assert created["id"] > 0
+            page.locator('span[title="connected"]').wait_for()
+        finally:
+            browser.close()
+
+
 def test_world_creation_error_can_be_retried_without_rebuilding_form(running_game):
     token = _register_owner()
     requests = {"count": 0}
