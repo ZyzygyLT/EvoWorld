@@ -552,7 +552,7 @@ export default function App() {
                         refreshList({ modeFilter: v, cursor: null });
                     }}
                     onLoadMore={loadNextPage}
-                    onRetry={() => (galleryMode === 'mine' || gallerySearch || galleryModeFilter ? resetPagination() : (galleryCursor && worlds.length > 0 ? loadNextPage() : resetPagination()))}
+                    onRetry={() => (galleryCursor && worlds.length > 0 ? loadNextPage() : resetPagination())}
                     createError={createError}
                 />
                 {showLogin && (
