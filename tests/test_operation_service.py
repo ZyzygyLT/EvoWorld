@@ -70,6 +70,50 @@ def test_t1_requires_durable_principal(f7c):
     assert f7c.op_rows(wid) == []
 
 
+def test_t1_rejects_logically_deleted_world(f7c):
+    wid = f7c.create_world()
+    with f7c.Session() as session:
+        session.execute(
+            text("UPDATE worlds SET deleted_at = CURRENT_TIMESTAMP WHERE id = :w"),
+            {"w": wid},
+        )
+        session.commit()
+
+    with pytest.raises(ValueError, match=f"World {wid} does not exist"):
+        f7c.service.reserve_operation(wid, 0, "k1", _params(wid))
+    assert f7c.op_rows(wid) == []
+    assert _counter(f7c, wid) == 1
+
+
+def test_baseline_checkpoint_rejects_logically_deleted_world(f7c, engine):
+    wid = f7c.create_world()
+    with f7c.Session() as session:
+        session.execute(
+            text("UPDATE worlds SET deleted_at = CURRENT_TIMESTAMP WHERE id = :w"),
+            {"w": wid},
+        )
+        session.commit()
+
+    with pytest.raises(ValueError, match=f"World {wid} does not exist"):
+        f7c.service.ensure_baseline_checkpoint(wid, engine)
+    assert f7c.cp_rows(wid) == []
+
+
+def test_mark_executing_rejects_world_deleted_after_reservation(f7c):
+    wid = f7c.create_world()
+    op = f7c.service.reserve_operation(wid, 0, "k1", _params(wid)).operation
+    with f7c.Session() as session:
+        session.execute(
+            text("UPDATE worlds SET deleted_at = CURRENT_TIMESTAMP WHERE id = :w"),
+            {"w": wid},
+        )
+        session.commit()
+
+    with pytest.raises(ValueError, match=f"World {wid} does not exist"):
+        f7c.service.mark_executing(wid, op.operation_id)
+    assert f7c.op_row(wid, op.operation_id).status == "pending"
+
+
 def test_t1_references_latest_valid_checkpoint(f7c):
     """``initial_checkpoint_id``/``rng_state_ref`` point at the durable state
     the operation starts from (§16.14 conditions 1 and 3)."""
