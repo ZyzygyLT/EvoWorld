@@ -231,7 +231,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             <button style={{ ...btn, fontSize: 15, padding: '8px 28px', marginTop: 16 }} onClick={submit} disabled={busy}>
                 {busy ? L('generatingWorld') : mode === 'league' ? L('foundLeague') : L('generateObserve')}
             </button>
-            {createError && <div style={{ color: '#f85149', fontSize: 12, marginTop: 8 }}>{createError}</div>}
+            {createError && <div role="alert" style={{ color: '#f85149', fontSize: 12, marginTop: 8 }}>{createError}</div>}
             {worldOpenError && (
                 <div role="alert" style={{ color: '#f85149', fontSize: 12, marginTop: 8 }}>
                     {lang === 'es' ? 'No se pudo abrir el mundo:' : 'Unable to open world:'} {worldOpenError}
@@ -251,7 +251,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                 </div>
 
                 {galleryError && (
-                    <div style={{ color: '#f85149', fontSize: 11, marginBottom: 8 }}>
+                    <div role="alert" style={{ color: '#f85149', fontSize: 11, marginBottom: 8 }}>
                         {galleryError} <button style={{ ...btn, fontSize: 10, marginLeft: 6 }} onClick={onRetry}>{lang === 'es' ? 'reintentar' : 'retry'}</button>
                     </div>
                 )}
