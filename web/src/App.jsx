@@ -625,7 +625,7 @@ export default function App() {
                             title={t(lang, 'copyInvite')}>{t(lang, 'invite')}</button>
                 )}
                 <span style={{ color: '#8b949e', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {worldMode === 'league' ? t(lang, 'leagueShort') : '👁'} · {t(lang, mapFixed ? 'mapFixed' : 'mapFree')} · F · click
+                    {worldMode === 'league' ? t(lang, 'leagueShort') : '👁'} · {t(lang, mapFixed ? 'mapFixed' : 'mapFree')} · {t(lang, 'mapControlsHint')}
                 </span>
                 <span style={{ flex: 1 }} />
                 <span title={wsStatus} style={{
