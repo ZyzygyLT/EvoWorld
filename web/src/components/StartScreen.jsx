@@ -40,7 +40,11 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
 
     const totalKingdoms = nCiv + nTribal;
     const availRaces = (meta?.races ?? []).filter(r => r.form !== 'site');
-    const civPool = availRaces.filter(r => r.form === 'civilized' || r.form === 'tribal');
+    // Manual assignments must only offer races that will survive the engine's enabled-race filter.
+    const civPool = availRaces.filter(r =>
+        (r.form === 'civilized' || r.form === 'tribal') &&
+        (races === null || races.includes(r.name))
+    );
 
     // keep kingdomRaces length in sync with nCiv+nTribal
     React.useEffect(() => {
@@ -57,6 +61,9 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
     };
 
     const toggleRace = (name) => {
+        // Do not leave a manual kingdom assignment pointing at a race that
+        // the player just disabled for this world.
+        setKingdomRaces(prev => prev.map(r => r === name ? '' : r));
         setRaces((prev) => {
             const all = (meta?.races ?? []).map(r => r.name);
             const cur = prev ?? all;
