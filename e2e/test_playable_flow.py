@@ -77,7 +77,7 @@ def running_game(tmp_path):
     api = _start_api(env)
     web = subprocess.Popen(
         [
-            "npm", "run", "start", "--",
+            "node", "node_modules/vite/bin/vite.js",
             "--host", "127.0.0.1",
             "--port", "5173",
             "--strictPort",
@@ -147,9 +147,17 @@ def test_first_time_player_registers_and_creates_world_from_lobby(running_game):
                 "button", name="register", exact=True
             )
             register_button.last.click()  # switch the modal from login to register
-            register_button.last.click()  # submit the registration form
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/auth/register")
+                and response.request.method == "POST"
+            ) as registration_response:
+                register_button.last.click()  # submit the registration form
+            assert registration_response.value.ok, (
+                f"registration failed: {registration_response.value.status} "
+                f"{registration_response.value.text()}"
+            )
 
-            page.get_by_text(username, exact=True).wait_for()
+            page.get_by_text(f"🧙 {username}", exact=True).wait_for()
             page.get_by_placeholder("e.g. The Shattered Vale").fill(
                 "First Time World"
             )
