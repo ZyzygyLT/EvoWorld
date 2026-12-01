@@ -327,6 +327,10 @@ export default function App() {
                 ws.onerror = () => {
                     if (requestId === openRequestRef.current && wsRef.current === ws) {
                         setWsStatus('disconnected');
+                        // Some browser/network failures emit error without a
+                        // timely close event. Close explicitly so onclose can
+                        // drive the bounded reconnect sequence.
+                        ws.close();
                     }
                 };
             };
