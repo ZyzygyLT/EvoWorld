@@ -24,7 +24,7 @@ Implements the durable operation protocol of ``docs/architecture/CONTRACTS.md``
 
 Session rule used throughout: repositories receive the SAME session instance
 they run in (external session → ``flush`` only), and the service owns the
-transaction boundary (``BEGIN IMMEDIATE`` … ``commit``/``rollback``).  That is
+transaction boundary (the per-world write lock … ``commit``/``rollback``).  That is
 what makes T1 and T2 single transactions across several repositories.
 """
 
@@ -208,10 +208,26 @@ def _json_default(obj: Any) -> Any:
     return str(obj)
 
 
-def _begin_immediate(session) -> None:
-    """Start the serialized SQLite write transaction used by T1 and by the
-    transitions that release continuity (§16.11)."""
-    session.execute(text("BEGIN IMMEDIATE"))
+def _begin_world_write(session, world_id: int) -> None:
+    """Acquire the per-world write boundary for the durable protocol.
+
+    SQLite serializes writers database-wide with BEGIN IMMEDIATE because it
+    has no row-level locks. PostgreSQL locks only the target world's row, so
+    independent worlds can continue concurrently while every T1/T2/recovery
+    transition for one world shares the same exclusion point.
+    """
+    dialect = session.get_bind().dialect.name
+    if dialect == "sqlite":
+        session.execute(text("BEGIN IMMEDIATE"))
+    elif dialect == "postgresql":
+        session.execute(
+            text("SELECT id FROM worlds WHERE id = :world_id FOR UPDATE"),
+            {"world_id": world_id},
+        )
+    else:
+        raise RuntimeError(
+            f"durable operation writes do not support dialect {dialect!r}"
+        )
 
 
 def _detach(session, obj):
@@ -365,7 +381,7 @@ class OperationService:
     ) -> T1Result:
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)  # external session → flush
 
             # 1. Idempotency key (inside the transaction).
@@ -484,7 +500,7 @@ class OperationService:
         """
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op = OperationRepository(session).get_operation_by_id(
                 world_id, operation_id
             )
@@ -542,7 +558,7 @@ class OperationService:
 
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)
             cp_repo = CheckpointRepository(session)
 
@@ -636,6 +652,7 @@ class OperationService:
         """
         session = self.session_factory()
         try:
+            _begin_world_write(session, world_id)
             cp_repo = CheckpointRepository(session)
             existing = cp_repo.get_latest_valid_checkpoint(world_id)
             if existing is not None:
@@ -689,7 +706,7 @@ class OperationService:
     ) -> RecoveryAcquire:
         """Acquire the current recovery generation (fencing token).
 
-        Single ``BEGIN IMMEDIATE`` transaction that, in this order:
+        Single per-world write transaction that, in this order:
 
         1. loads the target operation;
         2. checks the POSITIVE recoverable list (``pending``/``executing``);
@@ -706,7 +723,7 @@ class OperationService:
         """
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)
             op = op_repo.get_operation_by_id(world_id, operation_id)
             if op is None:
@@ -929,7 +946,7 @@ class OperationService:
         """Durably block an operation outside an active transaction."""
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op = OperationRepository(session).get_operation_by_id(
                 world_id, operation_id
             )
@@ -966,7 +983,7 @@ class OperationService:
         result.  Any uncertainty → ``False`` (the caller must NOT treat it
         as canceled; §16.10.7 sends uncertain cases to ``blocked``).
 
-        Runs under ``BEGIN IMMEDIATE`` (world + operation exclusion).  The
+        Runs under the per-world write lock (world + operation exclusion).  The
         discontinuity is recorded by the operation row itself: coverage
         (§16.10.10/§16.12) derives ``discontinuity_sequence`` from the first
         non-confirmed operation, so status+continuity in ONE transaction is
@@ -974,7 +991,7 @@ class OperationService:
         """
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)
             event_repo = EventRepository(session)
             op = op_repo.get_operation_by_id(world_id, operation_id)
@@ -1022,7 +1039,7 @@ class OperationService:
     ) -> OperationResolution:
         """Register an administrative resolution of a ``failed`` operation.
 
-        Atomic under ``BEGIN IMMEDIATE``: resolution row + continuity update
+        Atomic under the per-world write lock: resolution row + continuity update
         commit together (release never happens without its record).
 
         * Same ``idempotency_key`` → returns the original record (idempotent,
@@ -1051,7 +1068,7 @@ class OperationService:
 
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)
             res_repo = ResolutionRepository(session)
 
