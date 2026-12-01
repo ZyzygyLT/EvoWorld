@@ -152,6 +152,21 @@ def test_create_run_leave_restart_and_recover_world(running_game):
             page.set_default_timeout(20_000)
             page.clock.install()
             page.add_init_script(
+                """
+                (() => {
+                    const NativeWebSocket = window.WebSocket;
+                    window.__e2eSockets = [];
+                    window.WebSocket = new Proxy(NativeWebSocket, {
+                        construct(target, args) {
+                            const socket = Reflect.construct(target, args, target);
+                            window.__e2eSockets.push(socket);
+                            return socket;
+                        },
+                    });
+                })();
+                """
+            )
+            page.add_init_script(
                 "localStorage.setItem('worldsim_token', "
                 + json.dumps(token)
                 + "); localStorage.setItem('worldsim_lang', 'en');"
