@@ -641,7 +641,7 @@ def test_failed_world_open_has_a_real_retry_action(running_game):
 
             alert = page.get_by_role("alert")
             alert.wait_for()
-            assert "Temporary open failure" in alert.inner_text()
+            assert "Unable to open world" in alert.inner_text()
             assert page.get_by_role(
                 "button", name="try opening again"
             ).is_visible()
