@@ -143,9 +143,11 @@ def test_first_time_player_registers_and_creates_world_from_lobby(running_game):
             # Creating while logged out must guide the player through registration.
             page.get_by_placeholder("username").fill(username)
             page.get_by_placeholder("password").fill("pass1234")
-            page.locator("form").get_by_role(
+            register_button = page.locator("form").get_by_role(
                 "button", name="register", exact=True
-            ).last.click()
+            )
+            register_button.last.click()  # switch the modal from login to register
+            register_button.last.click()  # submit the registration form
 
             page.get_by_text(username, exact=True).wait_for()
             page.get_by_placeholder("e.g. The Shattered Vale").fill(
