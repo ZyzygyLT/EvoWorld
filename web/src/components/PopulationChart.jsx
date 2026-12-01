@@ -1,7 +1,8 @@
 import React from 'react';
+import { t } from '../i18n.js';
 
 /** Shared inline SVG population chart — used by StatsPanel + Sidebar + friends. */
-export default React.memo(function PopulationChart({ values, color, width = 240, height = 40, title }) {
+export default React.memo(function PopulationChart({ values, color, width = 240, height = 40, title, lang = 'es' }) {
     const pts = React.useMemo(() => {
         if (!values?.length) return '';
         const lo = Math.min(...values);
@@ -23,7 +24,7 @@ export default React.memo(function PopulationChart({ values, color, width = 240,
             {title && <div style={{ fontSize: 10, color: '#8b949e', marginBottom: 2 }}>{title}</div>}
             {!title && (
                 <div style={{ fontSize: 10, color: '#8b949e', marginBottom: 2 }}>
-                    population — {values.length}y · min {lo.toLocaleString()} · max {hi.toLocaleString()}
+                    {t(lang, 'population')} — {values.length}{t(lang, 'yearsShort')} · {t(lang, 'min')} {lo.toLocaleString()} · {t(lang, 'max')} {hi.toLocaleString()}
                 </div>
             )}
             <svg width={width} height={height} style={{ background: '#0a0e14', borderRadius: 4, display: 'block' }}>
@@ -31,7 +32,7 @@ export default React.memo(function PopulationChart({ values, color, width = 240,
             </svg>
             {title && (
                 <div style={{ fontSize: 10, color: '#8b949e' }}>
-                    min {lo.toLocaleString()} · max {hi.toLocaleString()}
+                    {t(lang, 'min')} {lo.toLocaleString()} · {t(lang, 'max')} {hi.toLocaleString()}
                 </div>
             )}
         </div>
