@@ -41,14 +41,14 @@ function scoreLabel(k, tickMonth, lang) {
     const bd = breakdown(k, tickMonth);
     const total = totalScore(k, tickMonth);
     const parts = [];
-    if (bd.pop) parts.push(`${bd.pop} hab`);
-    if (bd.sites) parts.push(`${bd.sites} terr`);
-    if (bd.cities) parts.push(`${bd.cities} urb`);
-    if (bd.tech) parts.push(`${bd.tech} tec`);
-    if (bd.faith) parts.push(`${bd.faith} fe`);
-    if (bd.trade) parts.push(`${bd.trade} com`);
-    if (bd.wars) parts.push(`${bd.wars > 0 ? '+' : ''}${bd.wars} guerra`);
-    if (bd.golden) parts.push(`+${bd.golden} dorada`);
+    if (bd.pop) parts.push(`${bd.pop} {t(lang, 'rankPopulationShort')}`);
+    if (bd.sites) parts.push(`${bd.sites} {t(lang, 'rankLandShort')}`);
+    if (bd.cities) parts.push(`${bd.cities} {t(lang, 'rankUrbanShort')}`);
+    if (bd.tech) parts.push(`${bd.tech} {t(lang, 'rankTechShort')}`);
+    if (bd.faith) parts.push(`${bd.faith} {t(lang, 'faithShort')}`);
+    if (bd.trade) parts.push(`${bd.trade} {t(lang, 'tradeShort')}`);
+    if (bd.wars) parts.push(`${bd.wars > 0 ? '+' : ''}${bd.wars} {t(lang, 'warShort')}`);
+    if (bd.golden) parts.push(`+${bd.golden} {t(lang, 'goldenShort')}`);
     return { total, parts: parts.join(' + ') };
 }
 
@@ -75,9 +75,9 @@ function siteCompText(k, lang) {
         else villages++;
     }
     const parts = [];
-    if (cities) parts.push(`${cities} Ciudad${cities > 1 ? 'es' : ''}`);
-    if (towns) parts.push(`${towns} Pueblo${towns > 1 ? 's' : ''}`);
-    if (villages) parts.push(`${villages} Aldea${villages > 1 ? 's' : ''}`);
+    if (cities) parts.push(`${cities} ${t(lang, cities === 1 ? 'citySingular' : 'cityPlural')}`);
+    if (towns) parts.push(`${towns} ${t(lang, towns === 1 ? 'townSingular' : 'townPlural')}`);
+    if (villages) parts.push(`${villages} ${t(lang, villages === 1 ? 'villageSingular' : 'villagePlural')}`);
     const cap = sites.find(s => s.is_capital);
     const capName = cap ? ` · cap ${cap.name}` : '';
     return `${sites.length} sitio${sites.length !== 1 ? 's' : ''}: ${parts.join(' · ') || '—'}${capName}`;
@@ -120,7 +120,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
     return (
         <aside style={aside}>
             <div style={{ marginBottom: 8 }}>
-                <strong>{lang === 'es' ? 'Año' : 'Year'} {Math.floor(tick.month / 12)}</strong> — {lang === 'es' ? 'mes' : 'month'} {tick.month}
+                <strong>{t(lang, 'year')} {Math.floor(tick.month / 12)}</strong> — {t(lang, 'month')} {tick.month}
             </div>
 
             {/* controls */}
@@ -169,7 +169,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                                         <span style={{ ...kStyle(k), fontWeight: 600, flex: 1, fontSize: 12 }}>{k.at_war ? '⚔ ' : ''}{k.name}</span>
                                         {rankSort === 'points' && (
                                             <span style={{ fontSize: 11, color: '#f0c674', fontWeight: 700 }} title={sc.parts}>
-                                                {leaguePts !== undefined ? `${leaguePts}★` : `${sc.total} pts`}
+                                                {leaguePts !== undefined ? `${leaguePts}★` : `${sc.total} {t(lang, 'pointsShort')}`}
                                             </span>
                                         )}
                                         <button
@@ -244,9 +244,9 @@ function PopLine({ k }) {
     return (
         <span>
             <b style={{ color: '#c9d1d9' }}>{Math.round(k.population).toLocaleString()}</b> hab
-            {cap && <span> · cap <b style={{ color: '#c9d1d9' }}>{Math.round(cap.population).toLocaleString()}</b></span>}
-            <span> · Ø {avg.toLocaleString()}/sitio</span>
-            {hist.length > 1 && <span> · pico {Math.round(peak).toLocaleString()} {trend}</span>}
+            {cap && <span> · {t(lang, 'capitalShort')} <b style={{ color: '#c9d1d9' }}>{Math.round(cap.population).toLocaleString()}</b></span>}
+            <span> · Ø {avg.toLocaleString()}/{t(lang, 'siteShort')}</span>
+            {hist.length > 1 && <span> · {t(lang, 'peak').toLowerCase()} {Math.round(peak).toLocaleString()} {trend}</span>}
         </span>
     );
 }
@@ -266,8 +266,8 @@ function SitesLine({ k, lang }) {
     const cap = sites.find(s => s.is_capital);
     return (
         <span>
-            <b style={{ color: '#c9d1d9' }}>{sites.length}</b> sitio{sites.length !== 1 ? 's' : ''}: {parts.join(' · ') || '—'}
-            {cap && <span style={{ color: '#6e7681' }}> · cap {cap.name}</span>}
+            <b style={{ color: '#c9d1d9' }}>{sites.length}</b> {t(lang, sites.length === 1 ? 'siteSingular' : 'sitePlural')}: {parts.join(' · ') || '—'}
+            {cap && <span style={{ color: '#6e7681' }}> · {t(lang, 'capitalShort')} {cap.name}</span>}
         </span>
     );
 }
@@ -278,10 +278,10 @@ function TechLine({ k, lang }) {
     const totalTechs = 24; // approx total nodes
     return (
         <span>
-            <b style={{ color: '#d2a8ff' }}>{era}</b> · {nTechs} techs
+            <b style={{ color: '#d2a8ff' }}>{era}</b> · {nTechs} {t(lang, 'technologiesShort')}
             {nTechs > 0 && <span style={{ color: '#6e7681' }}> ({Math.round(nTechs / totalTechs * 100)}%)</span>}
-            {k.golden_age && <span style={{ color: '#f0c674' }}> ✨ dorada</span>}
-            {k.drought && <span style={{ color: '#ff7800' }}> 🏜️ sequía</span>}
+            {k.golden_age && <span style={{ color: '#f0c674' }}> ✨ {t(lang, 'goldenShort')}</span>}
+            {k.drought && <span style={{ color: '#ff7800' }}> 🏜️ {t(lang, 'droughtShort')}</span>}
         </span>
     );
 }
@@ -294,9 +294,9 @@ function MilitaryLine({ k, lang }) {
     const leader = k.leader ? ` · ${k.leader.title} ${k.leader.reign_years}y` : '';
     return (
         <span>
-            ej <b style={{ color: '#c9d1d9' }}>{Math.round(army).toLocaleString()}</b>
-            {' '}· poder <b style={{ color: '#f85149' }}>{typeof power === 'number' ? Math.round(power).toLocaleString() : power}</b>
-            <span style={{ color: '#6e7681' }}> · {pct}% milit</span>
+            {t(lang, 'armyShort')} <b style={{ color: '#c9d1d9' }}>{Math.round(army).toLocaleString()}</b>
+            {' '}· {t(lang, 'powerShort')} <b style={{ color: '#f85149' }}>{typeof power === 'number' ? Math.round(power).toLocaleString() : power}</b>
+            <span style={{ color: '#6e7681' }}> · {pct}% {t(lang, 'militaryShort')}</span>
             <span style={{ color: '#8b949e' }}>{hero}{leader}</span>
         </span>
     );
@@ -312,7 +312,7 @@ function PoliticsLine({ k, lang }) {
     const wars = (k.wars_won ?? 0) || (k.wars_lost ?? 0) ? ` · ${k.wars_won ?? 0}V/${k.wars_lost ?? 0}D` : '';
     return (
         <span>
-            {vocab(lang, k.government)}{k.civilized ? '' : ` (${lang === 'es' ? 'tribal' : 'tribal'})`}
+            {vocab(lang, k.government)}{k.civilized ? '' : ` (${t(lang, 'filterTribal').toLowerCase()})`}
             <span style={{ color: happyColor }}> · {happyIcon} {happy}%</span>
             {faith && <span> · {faith}{nTemples ? ` ${nTemples}⛪` : ''}</span>}
             {nRoutes > 0 && <span style={{ color: '#58a6ff' }}> · {nRoutes} ruta{nRoutes > 1 ? 's' : ''}</span>}
@@ -363,16 +363,16 @@ function computeRecords(tick, lang) {
     for (const k of tick.kingdoms) for (const s of k.sites ?? []) if (!city || s.population > city.pop) city = { name: s.name, pop: s.population, k: k.name };
     if (city) out.push({ icon: '🏙', label: vocab(lang, 'city'), value: `${city.name} (${city.k}) — ${Math.floor(city.pop).toLocaleString()}` });
     const cells = tick.battle_heat?.cells ?? [];
-    if (cells.length) { const top = cells.reduce((a, b) => (b.v > a.v ? b : a), cells[0]); out.push({ icon: '🩸', label: vocab(lang, 'battle'), value: `(${top.x},${top.y}) — ${Math.floor(top.v).toLocaleString()} dead` }); }
+    if (cells.length) { const top = cells.reduce((a, b) => (b.v > a.v ? b : a), cells[0]); out.push({ icon: '🩸', label: vocab(lang, 'battle'), value: `(${top.x},${top.y}) — ${Math.floor(top.v).toLocaleString()} ${t(lang, 'dead')}` }); }
     const wars = [...(tick.wars_recent ?? []), ...(tick.wars_ongoing ?? []).map(w => ({ ...w, battles: w.battles }))];
-    if (wars.length) { const top = wars.reduce((a, b) => ((b.battles ?? 0) > (a.battles ?? 0) ? b : a), wars[0]); out.push({ icon: '⚔', label: vocab(lang, 'war'), value: `${top.name} — ${top.battles ?? 0} battles` }); }
+    if (wars.length) { const top = wars.reduce((a, b) => ((b.battles ?? 0) > (a.battles ?? 0) ? b : a), wars[0]); out.push({ icon: '⚔', label: vocab(lang, 'war'), value: `${top.name} — ${top.battles ?? 0} ${t(lang, 'battlesShort')}` }); }
     let reign = null;
     for (const k of tick.kingdoms) if (k.leader && (!reign || k.leader.reign_years > reign.years)) reign = { name: `${k.leader.title} ${k.leader.name}`, years: k.leader.reign_years, k: k.name };
-    if (reign) out.push({ icon: '👑', label: vocab(lang, 'reign'), value: `${reign.name} (${reign.k}) — ${reign.years}y` });
+    if (reign) out.push({ icon: '👑', label: vocab(lang, 'reign'), value: `${reign.name} (${reign.k}) — ${reign.years} {t(lang, 'yearsShort')}` });
     const empire = tick.kingdoms.reduce((a, b) => ((b.sites?.length ?? 0) > (a.sites?.length ?? 0) ? b : a));
-    if (empire) out.push({ icon: '🗿', label: vocab(lang, 'empire'), value: `${empire.name} — ${empire.sites?.length ?? 0} sites` });
+    if (empire) out.push({ icon: '🗿', label: vocab(lang, 'empire'), value: `${empire.name} — ${empire.sites?.length ?? 0} {t(lang, 'sitePlural')}` });
     const aged = tick.kingdoms.filter(k => k.founded_month !== undefined);
-    if (aged.length) { const oldest = aged.reduce((a, b) => (a.founded_month < b.founded_month ? a : b)); const y = Math.floor((tick.month - oldest.founded_month) / 12); out.push({ icon: '🏛', label: vocab(lang, 'realm'), value: `${oldest.name} — ${y}y old` }); }
+    if (aged.length) { const oldest = aged.reduce((a, b) => (a.founded_month < b.founded_month ? a : b)); const y = Math.floor((tick.month - oldest.founded_month) / 12); out.push({ icon: '🏛', label: vocab(lang, 'realm'), value: `${oldest.name} — ${y} {t(lang, 'yearsOld')}` }); }
     return out;
 }
 
