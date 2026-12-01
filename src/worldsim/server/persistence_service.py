@@ -200,7 +200,7 @@ class PersistenceService:
                 "PersistenceService is closed; no new writes are accepted"
             )
 
-with self._submission_lock_for(world_id):
+        with self._submission_lock_for(world_id):
             payload, checksum, month = self._serialize_engine(engine, world_id, checkpoint_version)
 
             # --- Steps 7-12: write on worker thread ---
@@ -265,7 +265,7 @@ with self._submission_lock_for(world_id):
         Raises:
             RuntimeError: if :meth:`close` has already been started.
         """
-with self._submission_lock_for(world_id):
+        with self._submission_lock_for(world_id):
             # Serialize and submit under the per-world dispatch lock. This
             # preserves snapshot order without holding the global pending lock
             # during serialization.
