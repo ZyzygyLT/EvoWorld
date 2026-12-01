@@ -209,25 +209,36 @@ def _json_default(obj: Any) -> Any:
 
 
 def _begin_world_write(session, world_id: int) -> None:
-    """Acquire the per-world write boundary for the durable protocol.
+    """Lock an active world before any durable operation-protocol write.
 
     SQLite serializes writers database-wide with BEGIN IMMEDIATE because it
     has no row-level locks. PostgreSQL locks only the target world's row, so
-    independent worlds can continue concurrently while every T1/T2/recovery
-    transition for one world shares the same exclusion point.
+    independent worlds can continue concurrently. The locked row is also
+    checked for logical deletion: no T1/T2/recovery transition may begin or
+    continue after the world has been deleted.
     """
     dialect = session.get_bind().dialect.name
     if dialect == "sqlite":
         session.execute(text("BEGIN IMMEDIATE"))
-    elif dialect == "postgresql":
-        session.execute(
-            text("SELECT id FROM worlds WHERE id = :world_id FOR UPDATE"),
+        world = session.execute(
+            text("SELECT deleted_at FROM worlds WHERE id = :world_id"),
             {"world_id": world_id},
-        )
+        ).first()
+    elif dialect == "postgresql":
+        world = session.execute(
+            text(
+                "SELECT deleted_at FROM worlds "
+                "WHERE id = :world_id FOR UPDATE"
+            ),
+            {"world_id": world_id},
+        ).first()
     else:
         raise RuntimeError(
             f"durable operation writes do not support dialect {dialect!r}"
         )
+
+    if world is None or world[0] is not None:
+        raise ValueError(f"World {world_id} does not exist")
 
 
 def _detach(session, obj):
