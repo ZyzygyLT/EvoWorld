@@ -698,3 +698,66 @@ def test_gallery_error_has_accessible_retry_that_reloads_worlds(running_game):
             assert requests["count"] == 2
         finally:
             browser.close()
+
+def test_world_creation_error_can_be_retried_without_rebuilding_form(running_game):
+    token = _register_owner()
+    requests = {"count": 0}
+
+    def fail_first_creation(route):
+        if route.request.method == "POST":
+            requests["count"] += 1
+            if requests["count"] == 1:
+                route.fulfill(
+                    status=503,
+                    content_type="application/json",
+                    body=json.dumps({"detail": "Temporary creation failure"}),
+                )
+                return
+        route.continue_()
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1');"
+            )
+            page.route("**/api/worlds", fail_first_creation)
+            page.goto(WEB_URL, wait_until="networkidle")
+
+            page.get_by_role("button", name="my worlds").click()
+            name_input = page.get_by_placeholder("e.g. The Shattered Vale")
+            name_input.fill("Creation Retry E2E")
+            page.get_by_label("Map size").select_option("small")
+
+            create_button = page.get_by_role(
+                "button", name="🌍 generate & observe"
+            )
+            create_button.click()
+
+            alert = page.get_by_role("alert")
+            alert.wait_for()
+            assert "Temporary creation failure" in alert.inner_text()
+            assert create_button.is_enabled()
+            assert name_input.input_value() == "Creation Retry E2E"
+            assert requests["count"] == 1
+
+            with page.expect_response(
+                lambda response: response.request.method == "POST"
+                and response.url.split("?", 1)[0].endswith("/api/worlds")
+                and response.status == 200
+            ) as retry_response:
+                create_button.click()
+
+            created = retry_response.value.json()
+            assert created["id"] > 0
+            assert created["world"]["name"] == "Creation Retry E2E"
+            page.locator('span[title="connected"]').wait_for()
+            assert requests["count"] == 2
+            assert page.get_by_role("alert").count() == 0
+        finally:
+            browser.close()
