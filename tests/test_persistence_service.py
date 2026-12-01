@@ -419,6 +419,39 @@ def test_persistence_service_concurrency(
     service.close()
 
 
+def test_submit_failure_does_not_leave_phantom_pending_write(
+    engine_obj, small_world, races, governments
+):
+    """A failed executor dispatch must leave the service retryable."""
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "Submit Failure Test", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session, max_workers=1)
+
+    real_submit = service.executor.submit
+    with mock.patch.object(
+        service.executor,
+        "submit",
+        side_effect=RuntimeError("simulated executor submission failure"),
+    ):
+        with pytest.raises(RuntimeError, match="simulated executor submission failure"):
+            service.save_checkpoint_now(
+                world_id=world_id, engine=eng, checkpoint_type="manual",
+            )
+
+    assert service.has_pending_write(world_id) is False
+
+    # The per-world dispatch lock must have been released on the exception.
+    with mock.patch.object(service.executor, "submit", side_effect=real_submit):
+        future = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+    assert future.result(timeout=10) > 0
+    service.wait_pending_writes()
+    assert service.has_pending_write(world_id) is False
+    service.close()
+
+
 def test_checkpoint_snapshot_order_matches_submission_sequence(
     engine_obj, small_world, races, governments
 ):
