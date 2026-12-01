@@ -258,6 +258,20 @@ def test_league_creation_claim_and_standings(running_game):
                 + "); localStorage.setItem('worldsim_lang', 'en'); "
                 + "localStorage.setItem('worldsim_tutorial_done', '1');"
             )
+            # Keep references to the real app sockets so the test can close
+            # the established browser connection deterministically.
+            page.add_init_script(
+                """(() => {
+                    const NativeWebSocket = window.WebSocket;
+                    window.__e2eSockets = [];
+                    window.WebSocket = class extends NativeWebSocket {
+                        constructor(...args) {
+                            super(...args);
+                            window.__e2eSockets.push(this);
+                        }
+                    };
+                })();"""
+            )
             page.goto(WEB_URL, wait_until="networkidle")
 
             page.get_by_text("Claim a kingdom.", exact=False).click()
@@ -815,14 +829,15 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             status = page.get_by_role("status")
             status.filter(has_text="connected").wait_for()
 
-            # Stop the API, then explicitly close the browser's existing
-            # connections. CDP's offline emulation does not reliably terminate
-            # an already-established proxied WebSocket in Chromium.
-            cdp = page.context.new_cdp_session(page)
-            cdp.send("Network.enable")
+            # Stop the API and close the actual app WebSocket from the
+            # browser. The init-script wrapper exposes the native socket without
+            # replacing its transport or mocking its events.
             api_process = running_game["api"]
             _stop_process(api_process)
-            cdp.send("Network.closeAllConnections")
+            page.evaluate(
+                "() => window.__e2eSockets.filter(ws => ws.readyState < 2)"
+                ".forEach(ws => ws.close())"
+            )
 
             # Keep the API down until the bounded automatic retries are exhausted.
             page.get_by_role(
