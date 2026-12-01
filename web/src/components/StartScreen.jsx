@@ -241,9 +241,9 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             {createError && <div role="alert" style={{ color: '#f85149', fontSize: 12, marginTop: 8 }}>{createError}</div>}
             {worldOpenError && (
                 <div role="alert" style={{ color: '#f85149', fontSize: 12, marginTop: 8 }}>
-                    {lang === 'es' ? 'No se pudo abrir el mundo:' : 'Unable to open world:'} {worldOpenError}
+                    {L('openWorldError')} {worldOpenError}
                     <button style={{ ...btn, fontSize: 10, marginLeft: 6 }} onClick={onRetryOpen}>
-                        {lang === 'es' ? 'volver a intentar abrir' : 'try opening again'}
+                        {L('retryOpen')}
                     </button>
                 </div>
             )}
@@ -259,7 +259,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
 
                 {galleryError && (
                     <div role="alert" style={{ color: '#f85149', fontSize: 11, marginBottom: 8 }}>
-                        {galleryError} <button style={{ ...btn, fontSize: 10, marginLeft: 6 }} onClick={onRetry}>{lang === 'es' ? 'reintentar' : 'retry'}</button>
+                        {galleryError} <button style={{ ...btn, fontSize: 10, marginLeft: 6 }} onClick={onRetry}>{L('retry')}</button>
                     </div>
                 )}
 
@@ -267,16 +267,16 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                 <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <input
                         style={{ ...input, width: 200 }}
-                        placeholder={lang === 'es' ? 'buscar por nombre…' : 'search by name…'}
+                        placeholder={L('searchWorlds')}
                         value={gallerySearch}
                         onChange={e => onSearchChange(e.target.value)}
                     />
                     <select style={{ ...input }} value={galleryModeFilter || ''} onChange={e => onModeFilterChange(e.target.value || null)}>
-                        <option value="">{lang === 'es' ? 'todos los modos' : 'all modes'}</option>
-                        <option value="single">{lang === 'es' ? 'un jugador' : 'single player'}</option>
+                        <option value="">{L('allModes')}</option>
+                        <option value="single">{L('singlePlayer')}</option>
                         <option value="league">{lang === 'es' ? 'liga' : 'league'}</option>
                     </select>
-                    {galleryLoading && <span style={{ fontSize: 10, color: '#8b949e' }}>cargando…</span>}
+                    {galleryLoading && <span style={{ fontSize: 10, color: '#8b949e' }}>{L('loading')}</span>}
                 </div>
 
                 {worlds.length > 0 ? (
@@ -292,19 +292,19 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                             <button style={{ ...btn, fontSize: 11, marginTop: 8, display: 'block', margin: '8px auto 0' }}
                                 onClick={onLoadMore}
                                 disabled={galleryLoading}>
-                                {lang === 'es' ? 'cargar más' : 'load more'}
+                                {L('loadMore')}
                             </button>
                         )}
                     </>
                 ) : (
                     <div style={{ fontSize: 11, color: '#8b949e', fontStyle: 'italic', marginTop: 10 }}>
                         {galleryError
-                            ? (lang === 'es' ? 'error al cargar mundos' : 'error loading worlds')
+                            ? (L('errorLoadingWorlds'))
                             : galleryLoading
-                                ? (lang === 'es' ? 'cargando mundos…' : 'loading worlds…')
+                                ? (L('loadingWorlds'))
                                 : galleryMode === 'mine'
-                                    ? (lang === 'es' ? 'no tienes mundos guardados' : 'you have no saved worlds')
-                                    : (lang === 'es' ? 'no hay mundos públicos' : 'no public worlds')}
+                                    ? (L('noSavedWorlds'))
+                                    : (L('noPublicWorlds'))}
                     </div>
                 )}
             </div>
