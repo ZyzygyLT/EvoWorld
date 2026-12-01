@@ -21,6 +21,9 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
     const [manual, setManual] = React.useState(false);
     const [kingdomRaces, setKingdomRaces] = React.useState([]); // length = nCiv+nTribal
 
+    const L = (k) => t(lang, k);
+    const V = (w) => vocab(lang, w);
+
     const SIZES = {
         small: { label: L('sizeSmall'), width: 120, height: 60 },
         medium: { label: L('sizeMedium'), width: 200, height: 80 },
@@ -95,9 +98,6 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             sea_level: MAP_STYLES[mapStyle].sea_level,
         });
     };
-
-    const L = (k) => t(lang, k);
-    const V = (w) => vocab(lang, w);
 
     return (
         <div style={wrap}>
@@ -227,7 +227,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                             <button key={r.name}
                                 style={{ ...btn, fontSize: 11, background: on ? '#1f6feb' : btn.background, opacity: on ? 1 : 0.55 }}
                                 onClick={() => toggleRace(r.name)}
-                                title={`${r.form} · strength ${r.strength}`}>
+                                title={`${r.form} · ${L('strength')} ${r.strength}`}>
                                 {V(r.name)}
                             </button>
                         );
@@ -284,7 +284,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                         {worlds.map(w => (
                             <button key={w.id} style={{ ...btn, fontSize: 12, margin: '0 6px 6px 0' }}
                                 onClick={() => onOpen(w.id)}
-                                title={`seed ${w.seed} · ${w.months_simulated}mo`}>
+                                title={`${L('seed')} ${w.seed} · ${w.months_simulated} ${L('monthsShort')}`}>
                                 {w.mode === 'league' ? '👑 ' : ''}{w.name} · y{Math.floor(w.months_simulated / 12)}
                             </button>
                         ))}
