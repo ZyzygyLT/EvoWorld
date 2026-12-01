@@ -132,6 +132,7 @@ jobs:
           tests/test_global_clock_process_restart_postgres.py
           tests/test_global_clock_backup_restore_postgres.py
           tests/test_global_clock_least_privilege_postgres.py
+          tests/test_operation_service_postgres.py
 
       - name: DEC19 performance diagnostic (non-blocking; known Gen2 GC outlier)
         env:
