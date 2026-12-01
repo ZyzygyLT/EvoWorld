@@ -419,6 +419,84 @@ def test_persistence_service_concurrency(
     service.close()
 
 
+def test_checkpoint_snapshot_order_matches_submission_sequence(
+    engine_obj, small_world, races, governments
+):
+    """Concurrent saves must submit snapshots in their serialization order."""
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "Snapshot Ordering Test", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session, max_workers=1)
+
+    first_submit_entered = threading.Event()
+    release_first_submit = threading.Event()
+    second_call_started = threading.Event()
+    real_submit = service.executor.submit
+    submit_count = 0
+    submit_count_lock = threading.Lock()
+
+    def controlled_submit(*args, **kwargs):
+        nonlocal submit_count
+        with submit_count_lock:
+            submit_count += 1
+            current = submit_count
+        if current == 1:
+            # Pause after the first snapshot has been serialized but before
+            # its worker is queued. A second caller must not overtake it.
+            first_submit_entered.set()
+            assert release_first_submit.wait(timeout=10)
+        return real_submit(*args, **kwargs)
+
+    futures = {}
+
+    def save_first():
+        futures["first"] = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+
+    def save_second():
+        second_call_started.set()
+        futures["second"] = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+
+    with mock.patch.object(service.executor, "submit", controlled_submit):
+        first_thread = threading.Thread(target=save_first)
+        first_thread.start()
+        assert first_submit_entered.wait(timeout=10)
+
+        # The first snapshot is now fixed. Advance the engine before asking
+        # for the second snapshot.
+        first_month = int(eng.month)
+        eng.tick()
+        second_month = int(eng.month)
+        assert second_month > first_month
+
+        second_thread = threading.Thread(target=save_second)
+        second_thread.start()
+        assert second_call_started.wait(timeout=10)
+        time.sleep(0.1)  # let the second caller reach the dispatch boundary
+        release_first_submit.set()
+
+        first_thread.join(timeout=10)
+        second_thread.join(timeout=10)
+        assert not first_thread.is_alive()
+        assert not second_thread.is_alive()
+
+    first_id = futures["first"].result(timeout=10)
+    second_id = futures["second"].result(timeout=10)
+    with Session() as s2:
+        first_cp = s2.get(WorldCheckpoint, first_id)
+        second_cp = s2.get(WorldCheckpoint, second_id)
+        assert first_cp is not None
+        assert second_cp is not None
+        assert first_cp.sequence < second_cp.sequence
+        assert first_cp.month == first_month
+        assert second_cp.month == second_month
+
+    service.close()
+
+
 # ---------------------------------------------------------------------------
 # PS-7: Event loop
 # ---------------------------------------------------------------------------
