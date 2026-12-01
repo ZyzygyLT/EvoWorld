@@ -640,3 +640,23 @@ def test_failed_world_open_has_a_real_retry_action(running_game):
             )
         finally:
             browser.close()
+
+
+def test_my_worlds_prompts_authentication_when_logged_out(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.removeItem('worldsim_token'); "
+                "localStorage.setItem('worldsim_lang', 'en');"
+            )
+            page.goto(WEB_URL, wait_until="networkidle")
+
+            page.get_by_role("button", name="my worlds").click()
+            page.get_by_placeholder("username").wait_for()
+            page.get_by_placeholder("password").wait_for()
+            page.get_by_role("button", name="register").wait_for()
+        finally:
+            browser.close()
