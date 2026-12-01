@@ -55,9 +55,9 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
 
             {/* tab bar */}
             <div style={{ display: 'flex', gap: 3, marginBottom: 8, borderBottom: '1px solid #21262d', paddingBottom: 6 }}>
-                {TABS.map(t => (
-                    <button key={t.id} onClick={() => setTab(t.id)}
-                        style={{ ...tabBtn, background: tab === t.id ? '#2f81f7' : '#21262d', color: tab === t.id ? '#fff' : '#8b949e' }}>{t(lang, t.key)}</button>
+                {TABS.map(tabItem => (
+                    <button key={tabItem.id} onClick={() => setTab(tabItem.id)}
+                        style={{ ...tabBtn, background: tab === tabItem.id ? '#2f81f7' : '#21262d', color: tab === tabItem.id ? '#fff' : '#8b949e' }}>{t(lang, tabItem.key)}</button>
                 ))}
             </div>
 
