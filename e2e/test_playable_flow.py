@@ -845,9 +845,8 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             status = page.get_by_role("status")
             status.filter(has_text="connected").wait_for()
 
-            # Close the established socket. The route handler deliberately
-            # closes every subsequent automatic retry, making the five-attempt
-            # exhaustion deterministic and independent of Vite proxy behavior.
+            # Close the established socket. The initial connection plus five
+            # failed automatic retries must be observed before manual recovery.
             assert websocket_routes
             websocket_routes[0].close(
                 code=1011,
@@ -857,8 +856,9 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
                 "button", name="reconnect"
             ).wait_for(timeout=45_000)
             assert "connection lost" in status.inner_text()
-            assert len(websocket_routes) == 5, (
-                "the client must exhaust five failed connection attempts; "
+            assert len(websocket_routes) == 6, (
+                "the client must make one initial connection and exhaust five "
+                "automatic retries; "
                 f"observed {len(websocket_routes)} WebSocket routes"
             )
 
