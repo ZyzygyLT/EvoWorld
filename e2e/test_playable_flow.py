@@ -278,7 +278,7 @@ def test_create_run_leave_restart_and_recover_world(running_game):
 
             # Chronicle filters must be operable without breaking the live view.
             page.locator('button[title^="⚔"]').first.click()
-            page.get_by_role("button", name="all").click()
+            page.get_by_role("button", name="All", exact=True).click()
 
             # Inspect a live realm through the ranking and its detailed tabs.
             realm_card = page.locator('aside div[style*="cursor: pointer"]').first
