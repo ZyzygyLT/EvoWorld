@@ -660,3 +660,36 @@ def test_my_worlds_prompts_authentication_when_logged_out(running_game):
             page.get_by_role("button", name="register").wait_for()
         finally:
             browser.close()
+
+
+def test_gallery_error_has_accessible_retry_that_reloads_worlds(running_game):
+    requests = {"count": 0}
+
+    def fail_first_gallery_request(route):
+        request = route.request
+        if request.method == "GET" and request.url.split("?", 1)[0].endswith("/api/worlds"):
+            requests["count"] += 1
+            if requests["count"] == 1:
+                route.fulfill(
+                    status=503,
+                    content_type="application/json",
+                    body=json.dumps({"detail": "temporary gallery failure"}),
+                )
+                return
+        route.continue_()
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script("localStorage.setItem('worldsim_lang', 'en');")
+            page.route("**/api/worlds*", fail_first_gallery_request)
+            page.goto(WEB_URL, wait_until="networkidle")
+
+            page.get_by_role("alert").get_by_role("button", name="retry").click()
+            page.get_by_text("no public worlds").wait_for()
+            assert requests["count"] == 2
+            assert page.get_by_role("alert").count() == 0
+        finally:
+            browser.close()
