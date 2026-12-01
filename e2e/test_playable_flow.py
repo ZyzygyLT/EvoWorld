@@ -878,3 +878,38 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             assert page.get_by_role("button", name="reconnect").count() == 0
         finally:
             browser.close()
+
+
+def test_manual_race_picker_only_uses_enabled_races(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script("localStorage.setItem('worldsim_lang', 'en');")
+            page.goto(WEB_URL, wait_until="networkidle")
+
+            page.get_by_role("button", name="✋ Manual").click()
+            race_select = page.locator(
+                'div[style*="min-width: 110px"] select'
+            ).first
+            race_select.wait_for()
+            race_name = race_select.locator("option").nth(1).get_attribute("value")
+            assert race_name, "manual race picker must offer at least one race"
+            race_select.select_option(race_name)
+            assert race_select.input_value() == race_name
+
+            # Disabling a race after assigning it must clear the assignment,
+            # and the disabled race must no longer be selectable.
+            race_chip = page.locator('button[title*="strength"]').filter(
+                has_text=race_name
+            ).first
+            race_chip.click()
+
+            assert race_select.input_value() == ""
+            remaining_options = race_select.locator("option").evaluate_all(
+                "(options) => options.map(option => option.value)"
+            )
+            assert race_name not in remaining_options
+        finally:
+            browser.close()
