@@ -820,7 +820,16 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
 
             def route_websocket(websocket_route):
                 websocket_routes.append(websocket_route)
-                websocket_route.connect_to_server()
+                if len(websocket_routes) == 1:
+                    websocket_route.connect_to_server()
+                else:
+                    # Fail each automatic retry at the browser boundary. This
+                    # keeps the retry counter deterministic instead of allowing
+                    # Vite to establish a fresh upstream connection.
+                    websocket_route.close(
+                        code=1011,
+                        reason="E2E automatic retry interruption",
+                    )
 
             page.route_web_socket("**/api/ws/**", route_websocket)
             page.add_init_script(
@@ -836,29 +845,32 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             status = page.get_by_role("status")
             status.filter(has_text="connected").wait_for()
 
-            # Close the routed WebSocket from Playwright. This deterministically
-            # delivers a close event to the browser without depending on the Vite
-            # proxy or the API's graceful WebSocket shutdown behavior.
+            # Close the established socket. The route handler deliberately
+            # closes every subsequent automatic retry, making the five-attempt
+            # exhaustion deterministic and independent of Vite proxy behavior.
             assert websocket_routes
-            websocket_routes[-1].close(code=1011, reason="E2E server interruption")
-            status.filter(has_text="reconnecting").wait_for(timeout=5_000)
-            api_process = running_game["api"]
-            # The first retry is scheduled after 1 second. Avoid graceful shutdown
-            # here: it can keep the API accepting connections during that window,
-            # allowing a successful reconnect to reset the retry counter.
-            api_process.kill()
-            api_process.wait(timeout=5)
-
-            # Keep the API down until the bounded automatic retries are exhausted.
+            websocket_routes[0].close(
+                code=1011,
+                reason="E2E initial server interruption",
+            )
             page.get_by_role(
                 "button", name="reconnect"
             ).wait_for(timeout=45_000)
             assert "connection lost" in status.inner_text()
+            assert len(websocket_routes) == 5, (
+                "the client must exhaust five failed connection attempts; "
+                f"observed {len(websocket_routes)} WebSocket routes"
+            )
 
-            # Restart the same API/SQLite database and exercise the manual retry.
+            # Stop and restart the same API/SQLite database, then remove the
+            # fault injection before exercising the real manual reconnect.
+            api_process = running_game["api"]
+            api_process.kill()
+            api_process.wait(timeout=5)
             restarted_api = _start_api(running_game["env"])
             running_game["api"] = restarted_api
             _wait_for_http(f"{API_URL}/api/meta", restarted_api)
+            page.unroute_web_socket("**/api/ws/**")
             page.get_by_role("button", name="reconnect").click()
             status.filter(has_text="connected").wait_for(timeout=20_000)
             assert page.get_by_role("button", name="reconnect").count() == 0
