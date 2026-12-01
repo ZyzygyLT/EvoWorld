@@ -815,39 +815,25 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             status = page.get_by_role("status")
             status.filter(has_text="connected").wait_for()
 
-            # Force the browser's network offline so Chromium closes the
-            # existing WebSocket deterministically, then restart the API.
+            # Stop the API, then explicitly close the browser's existing
+            # connections. CDP's offline emulation does not reliably terminate
+            # an already-established proxied WebSocket in Chromium.
             cdp = page.context.new_cdp_session(page)
             cdp.send("Network.enable")
-            cdp.send(
-                "Network.emulateNetworkConditions",
-                {
-                    "offline": True,
-                    "latency": 0,
-                    "downloadThroughput": -1,
-                    "uploadThroughput": -1,
-                },
-            )
             api_process = running_game["api"]
             _stop_process(api_process)
-            restarted_api = _start_api(running_game["env"])
-            running_game["api"] = restarted_api
-            _wait_for_http(f"{API_URL}/api/meta", restarted_api)
+            cdp.send("Network.closeAllConnections")
+
+            # Keep the API down until the bounded automatic retries are exhausted.
             page.get_by_role(
                 "button", name="reconnect"
             ).wait_for(timeout=45_000)
             assert "connection lost" in status.inner_text()
 
-            # Restore browser connectivity and use the visible manual retry.
-            cdp.send(
-                "Network.emulateNetworkConditions",
-                {
-                    "offline": False,
-                    "latency": 0,
-                    "downloadThroughput": -1,
-                    "uploadThroughput": -1,
-                },
-            )
+            # Restart the same API/SQLite database and exercise the manual retry.
+            restarted_api = _start_api(running_game["env"])
+            running_game["api"] = restarted_api
+            _wait_for_http(f"{API_URL}/api/meta", restarted_api)
             page.get_by_role("button", name="reconnect").click()
             status.filter(has_text="connected").wait_for(timeout=20_000)
             assert page.get_by_role("button", name="reconnect").count() == 0
