@@ -109,6 +109,10 @@ class PersistenceService:
         # The condition object shares this lock: callbacks notify it once a
         # write has fully finished (recorded, then unregistered).
         self._pending_writes: dict[int, list[Future]] = {}
+        # Per-world predecessor chain: workers must persist in dispatch order,
+        # not merely compete for the persistence lock after dequeueing.
+        # Guarded by _pending_cond; one latest Future per world is retained.
+        self._last_submitted_writes: dict[int, Future] = {}
         self._pending_writes_lock = threading.Lock()
         self._pending_cond = threading.Condition(self._pending_writes_lock)
 
@@ -214,8 +218,10 @@ class PersistenceService:
                     raise RuntimeError(
                         "PersistenceService is closed; no new writes are accepted"
                     )
+                previous = self._last_submitted_writes.get(world_id)
                 future = self.executor.submit(
-                    self._write_checkpoint,
+                    self._write_checkpoint_after,
+                    previous,
                     world_id,
                     None,  # sequence: compute inside worker under persistence lock
                     month,
@@ -224,6 +230,7 @@ class PersistenceService:
                     checksum,
                     checkpoint_version,
                 )
+                self._last_submitted_writes[world_id] = future
                 self._pending_writes.setdefault(world_id, []).append(future)
 
         # Clean up (and, on success, record the persisted month) when done.
@@ -288,8 +295,10 @@ class PersistenceService:
                 if month - last < self.interval_months:
                     return None
 
+                previous = self._last_submitted_writes.get(world_id)
                 future = self.executor.submit(
-                    self._write_checkpoint,
+                    self._write_checkpoint_after,
+                    previous,
                     world_id,
                     None,  # sequence: compute inside worker under persistence lock
                     month,
@@ -298,6 +307,7 @@ class PersistenceService:
                     checksum,
                     checkpoint_version,
                 )
+                self._last_submitted_writes[world_id] = future
                 self._pending_writes.setdefault(world_id, []).append(future)
         # Registrar el callback FUERA de la sección crítica. Si el Future ya
         # está completado, add_done_callback ejecuta el callback
@@ -313,6 +323,25 @@ class PersistenceService:
             )
         )
         return future
+
+    def _write_checkpoint_after(
+        self, previous: Future | None, *args: Any
+    ) -> int:
+        """Wait for the prior same-world write before assigning a sequence.
+
+        Executor workers may start out of order even when submissions are
+        FIFO. Chaining each task to its predecessor makes sequence allocation
+        and commit order follow snapshot dispatch order. A failed predecessor
+        is ignored so a later checkpoint can still recover the world.
+        """
+        if previous is not None:
+            try:
+                previous.result()
+            except BaseException:
+                # Preserve ordering, but do not make one failed save poison
+                # every later save for this world.
+                pass
+        return self._write_checkpoint(*args)
 
     def _write_checkpoint(
         self,
