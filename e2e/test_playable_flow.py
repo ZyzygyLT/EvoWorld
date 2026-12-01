@@ -960,3 +960,77 @@ def test_manual_race_picker_only_uses_enabled_races(running_game):
             assert race_name not in remaining_options
         finally:
             browser.close()
+
+
+def test_gallery_load_more_error_retries_current_page_without_resetting(running_game):
+    requests = {"first_page": 0, "next_page": 0}
+
+    def gallery_pages(route):
+        request = route.request
+        if request.method == "GET" and request.url.split("?", 1)[0].endswith("/api/worlds"):
+            from urllib.parse import parse_qs, urlparse
+            cursor = parse_qs(urlparse(request.url).query).get("cursor", [None])[0]
+            if cursor is None:
+                requests["first_page"] += 1
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "worlds": [
+                            {"id": i + 1, "name": f"Gallery {i + 1}", "seed": i,
+                             "months_simulated": 0, "mode": "single"}
+                            for i in range(20)
+                        ],
+                        "next_cursor": "page-two",
+                    }),
+                )
+                return
+            requests["next_page"] += 1
+            if requests["next_page"] == 1:
+                route.fulfill(
+                    status=503,
+                    content_type="application/json",
+                    body=json.dumps({"detail": "temporary page failure"}),
+                )
+                return
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({
+                    "worlds": [
+                        {"id": 21, "name": "Gallery 21", "seed": 21,
+                         "months_simulated": 0, "mode": "single"}
+                    ],
+                    "next_cursor": None,
+                }),
+            )
+            return
+        route.continue_()
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script("localStorage.setItem('worldsim_lang', 'en');")
+            page.route("**/api/worlds*", gallery_pages)
+            page.goto(WEB_URL, wait_until="networkidle")
+
+            page.get_by_role("button", name="Gallery 1").wait_for()
+            page.get_by_role("button", name="load more").click()
+            alert = page.get_by_role("alert")
+            alert.wait_for()
+            assert "Could not load worlds" in alert.inner_text()
+            assert page.get_by_role("button", name="Gallery 1").is_visible()
+            assert requests == {"first_page": 1, "next_page": 1}
+
+            with page.expect_response(
+                lambda response: response.request.method == "GET"
+                and "cursor=page-two" in response.url
+                and response.status == 200
+            ):
+                alert.get_by_role("button", name="retry").click()
+            page.get_by_role("button", name="Gallery 21").wait_for()
+            assert requests == {"first_page": 1, "next_page": 2}
+        finally:
+            browser.close()
