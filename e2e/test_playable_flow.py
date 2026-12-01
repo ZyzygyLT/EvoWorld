@@ -1020,7 +1020,7 @@ def test_gallery_load_more_error_retries_current_page_without_resetting(running_
             page.get_by_role("button", name="load more").click()
             alert = page.get_by_role("alert")
             alert.wait_for()
-            assert "Could not load worlds" in alert.inner_text()
+            assert "error loading worlds" in alert.inner_text()
             assert page.get_by_role("button", name="Gallery 1").is_visible()
             assert requests == {"first_page": 1, "next_page": 1}
 
