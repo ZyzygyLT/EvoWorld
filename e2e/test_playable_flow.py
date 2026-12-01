@@ -816,21 +816,13 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
         try:
             page: Page = browser.new_page()
             page.set_default_timeout(20_000)
-            page.add_init_script(
-                """
-                (() => {
-                    const NativeWebSocket = window.WebSocket;
-                    window.__e2eSockets = [];
-                    window.WebSocket = new Proxy(NativeWebSocket, {
-                        construct(target, args) {
-                            const socket = Reflect.construct(target, args, target);
-                            window.__e2eSockets.push(socket);
-                            return socket;
-                        },
-                    });
-                })();
-                """
-            )
+            websocket_routes = []
+
+            def route_websocket(websocket_route):
+                websocket_routes.append(websocket_route)
+                websocket_route.connect_to_server()
+
+            page.route_web_socket("**/api/ws/**", route_websocket)
             page.add_init_script(
                 "localStorage.setItem('worldsim_token', "
                 + json.dumps(token)
@@ -844,14 +836,11 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             status = page.get_by_role("status")
             status.filter(has_text="connected").wait_for()
 
-            # Close the actual app WebSocket while the API is still alive,
-            # so the browser can complete the native close handshake. Wait until
-            # the app confirms onclose has started its retry sequence, then stop
-            # the API before the first retry is attempted.
-            page.evaluate(
-                "() => window.__e2eSockets.filter(ws => ws.readyState === 1)"
-                ".forEach(ws => ws.close())"
-            )
+            # Close the routed WebSocket from Playwright. This deterministically
+            # delivers a close event to the browser without depending on the Vite
+            # proxy or the API's graceful WebSocket shutdown behavior.
+            assert websocket_routes
+            websocket_routes[-1].close(code=1011, reason="E2E server interruption")
             status.filter(has_text="reconnecting").wait_for(timeout=5_000)
             api_process = running_game["api"]
             # The first retry is scheduled after 1 second. Avoid graceful shutdown
