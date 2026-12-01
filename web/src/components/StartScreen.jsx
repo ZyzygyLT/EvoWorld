@@ -274,7 +274,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                     <select style={{ ...input }} value={galleryModeFilter || ''} onChange={e => onModeFilterChange(e.target.value || null)}>
                         <option value="">{L('allModes')}</option>
                         <option value="single">{L('singlePlayer')}</option>
-                        <option value="league">{lang === 'es' ? 'liga' : 'league'}</option>
+                        <option value="league">{L('leagueMode')}</option>
                     </select>
                     {galleryLoading && <span style={{ fontSize: 10, color: '#8b949e' }}>{L('loading')}</span>}
                 </div>
