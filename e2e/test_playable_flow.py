@@ -760,6 +760,78 @@ def test_create_world_prompts_for_login_and_preserves_configuration(running_game
             browser.close()
 
 
+
+def test_expired_session_on_my_worlds_returns_to_authentication(running_game):
+    token = _register_owner()
+
+    def expire_my_worlds(route):
+        if route.request.method == "GET" and "mine=1" in route.request.url:
+            route.fulfill(
+                status=401,
+                content_type="application/json",
+                body=json.dumps({"detail": "not logged in"}),
+            )
+            return
+        route.continue_()
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'en');"
+            )
+            page.goto(WEB_URL, wait_until="networkidle")
+            page.get_by_role("button", name="my worlds").click()
+            page.get_by_placeholder("username").wait_for()
+            page.get_by_placeholder("password").wait_for()
+            assert page.evaluate("localStorage.getItem('worldsim_token')") is None
+        finally:
+            browser.close()
+
+
+def test_expired_session_during_creation_preserves_world_configuration(running_game):
+    token = _register_owner()
+
+    def expire_creation(route):
+        if route.request.method == "POST":
+            route.fulfill(
+                status=401,
+                content_type="application/json",
+                body=json.dumps({"detail": "not logged in"}),
+            )
+            return
+        route.continue_()
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1');"
+            )
+            page.route("**/api/worlds", expire_creation)
+            page.goto(WEB_URL, wait_until="networkidle")
+            name_input = page.get_by_placeholder("e.g. The Shattered Vale")
+            name_input.fill("Expired Session E2E")
+            page.get_by_label("Map size").select_option("small")
+            page.get_by_role("button", name="🌍 generate & observe").click()
+
+            page.get_by_placeholder("username").wait_for()
+            assert name_input.input_value() == "Expired Session E2E"
+            assert page.get_by_role("alert").count() == 0
+            assert page.evaluate("localStorage.getItem('worldsim_token')") is None
+        finally:
+            browser.close()
+
+
 def test_world_creation_error_can_be_retried_without_rebuilding_form(running_game):
     token = _register_owner()
     requests = {"count": 0}
