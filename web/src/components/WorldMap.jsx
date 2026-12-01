@@ -554,9 +554,9 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
             {/* map mode + fixed toggle */}
             <div style={{ position: 'absolute', top: 6, left: 6, zIndex: 5, display: 'flex', gap: 4 }}>
                 {onToggleFixed && (
-                    <button onClick={onToggleFixed} title={fixed ? 'modo libre (pan/zoom)' : 'modo fijo'}
+                    <button onClick={onToggleFixed} title={fixed ? vocab(lang, 'mapFreeTitle') : vocab(lang, 'mapFixedTitle')}
                         style={{ background: fixed ? '#161b22e0' : '#2f81f7', border: '1px solid #30363d', color: fixed ? '#8b949e' : '#fff', borderRadius: 4, padding: '2px 8px', cursor: 'pointer', fontSize: 12 }}>
-                        {fixed ? '🔒 fijo' : '🔓 libre'}
+                        {fixed ? `🔒 ${vocab(lang, 'mapFixed')}` : `🔓 ${vocab(lang, 'mapFree')}`}
                     </button>
                 )}
                 {['biome', 'realms', 'political', 'battles'].map(m => (
