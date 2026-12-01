@@ -771,3 +771,65 @@ def test_world_creation_error_can_be_retried_without_rebuilding_form(running_gam
             assert page.get_by_role("alert").count() == 0
         finally:
             browser.close()
+
+def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
+    token = _register_owner()
+    payload = json.dumps({
+        "seed": 1843,
+        "width": 32,
+        "height": 32,
+        "n_civilized": 1,
+        "n_tribal": 0,
+        "n_beasts": 0,
+        "name": "WebSocket Recovery E2E",
+        "mode": "single",
+    }).encode()
+    request = Request(
+        f"{API_URL}/api/worlds",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urlopen(request, timeout=20) as response:
+        assert response.status == 200
+        world_id = json.loads(response.read())["id"]
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1');"
+            )
+            page.goto(
+                f"{WEB_URL}/?world={world_id}",
+                wait_until="domcontentloaded",
+            )
+            status = page.get_by_role("status")
+            status.filter(has_text="connected").wait_for()
+
+            # Stop the real API process. The browser's real WebSocket must
+            # exhaust its five automatic reconnect attempts while the server
+            # is unavailable, then expose the manual retry action.
+            _stop_process(running_game["api"])
+            page.get_by_role(
+                "button", name="reconnect"
+            ).wait_for(timeout=45_000)
+            assert "connection lost" in status.inner_text()
+
+            # Restore the same SQLite-backed API and use the visible retry.
+            restarted_api = _start_api(running_game["env"])
+            running_game["api"] = restarted_api
+            _wait_for_http(f"{API_URL}/api/meta", restarted_api)
+            page.get_by_role("button", name="reconnect").click()
+            status.filter(has_text="connected").wait_for(timeout=20_000)
+            assert page.get_by_role("button", name="reconnect").count() == 0
+        finally:
+            browser.close()
