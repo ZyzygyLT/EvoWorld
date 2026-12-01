@@ -201,7 +201,9 @@ class PersistenceService:
             )
 
         with self._submission_lock_for(world_id):
-            payload, checksum, month = self._serialize_engine(engine, world_id, checkpoint_version)
+            payload, checksum, month = self._serialize_engine(
+                engine, world_id, checkpoint_version
+            )
 
             # --- Steps 7-12: write on worker thread ---
             # Submit and register under the pending lock so that a concurrent
@@ -258,9 +260,9 @@ class PersistenceService:
           periodic checkpoint for this world.
 
         Manual checkpoints are unaffected: use :meth:`save_checkpoint_now`
-        directly for those.  Serialization runs *before* the reservation lock
-        so it never blocks other worlds; the expensive work is therefore not
-        held under a global lock.
+        directly for those. Serialization and submission are ordered by a
+        per-world lock; the expensive work is never held under the global
+        pending-write lock, so other worlds remain independent.
 
         Raises:
             RuntimeError: if :meth:`close` has already been started.
