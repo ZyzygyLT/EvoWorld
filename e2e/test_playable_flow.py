@@ -115,6 +115,70 @@ def _register_owner() -> str:
         raise AssertionError(f"owner registration failed: {error.code} {detail}") from error
 
 
+def test_first_time_player_registers_and_creates_world_from_lobby(running_game):
+    username = f"newplayer{time.time_ns()}"
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1');"
+            )
+            sockets: list[str] = []
+            page.on(
+                "websocket",
+                lambda socket: sockets.append(socket.url)
+                if "/api/ws/" in socket.url else None,
+            )
+
+            page.goto(WEB_URL, wait_until="networkidle")
+            create_button = page.get_by_role(
+                "button", name="🌍 generate & observe"
+            )
+            create_button.wait_for()
+            create_button.click()
+
+            # Creating while logged out must guide the player through registration.
+            page.get_by_placeholder("Username").fill(username)
+            page.get_by_placeholder("Password").fill("pass1234")
+            page.locator("form").get_by_role(
+                "button", name="register", exact=True
+            ).last.click()
+
+            page.get_by_text(username, exact=True).wait_for()
+            page.get_by_placeholder("e.g. The Shattered Vale").fill(
+                "First Time World"
+            )
+            page.get_by_label("Map size").select_option("small")
+            create_button.click()
+
+            page.locator('span[title="connected"]').wait_for()
+            page.locator("canvas").first.wait_for()
+            assert len(sockets) == 1
+            assert f"/api/ws/" in sockets[0]
+
+            # Registration must persist an authenticated, owner-scoped world.
+            with urlopen(
+                Request(
+                    f"{API_URL}/api/worlds?mine=1",
+                    headers={
+                        "Authorization": (
+                            "Bearer " + page.evaluate(
+                                "localStorage.getItem('worldsim_token')"
+                            )
+                        )
+                    },
+                ),
+                timeout=10,
+            ) as response:
+                worlds = json.loads(response.read())["worlds"]
+            assert any(w["name"] == "First Time World" for w in worlds)
+        finally:
+            browser.close()
+
+
 def test_create_run_leave_restart_and_recover_world(running_game):
     token = _register_owner()
     websocket_urls: list[str] = []
