@@ -1124,14 +1124,14 @@ def test_ws_owner_session_revocation_closes_and_unsubscribes(tmp_path, monkeypat
         assert ws.receive_json()["type"] == "tick"
         runner = runnermod.registry.get_existing(wid)
         assert runner is not None
-        assert any(sub["ws"] is ws for sub in runner.subscribers.values())
+        assert len(runner.subscribers) == 1
 
         authmod.logout(token)
         with pytest.raises(WebSocketDisconnect) as exc:
             while True:
                 ws.receive_json()
         assert exc.value.code == ws_close_code(401)
-        assert all(sub["ws"] is not ws for sub in runner.subscribers.values())
+        assert not runner.subscribers
 
 
 def test_ws_public_third_party_bounded_only(tmp_path):
