@@ -844,15 +844,17 @@ def test_websocket_recovers_after_server_restart_and_manual_retry(running_game):
             status = page.get_by_role("status")
             status.filter(has_text="connected").wait_for()
 
-            # Stop the API and close the actual app WebSocket from the
-            # browser. The init-script wrapper exposes the native socket without
-            # replacing its transport or mocking its events.
-            api_process = running_game["api"]
-            _stop_process(api_process)
+            # Close the actual app WebSocket while the API is still alive,
+            # so the browser can complete the native close handshake. Wait until
+            # the app confirms onclose has started its retry sequence, then stop
+            # the API before the first retry is attempted.
             page.evaluate(
-                "() => window.__e2eSockets.filter(ws => ws.readyState < 2)"
+                "() => window.__e2eSockets.filter(ws => ws.readyState === 1)"
                 ".forEach(ws => ws.close())"
             )
+            status.filter(has_text="reconnecting").wait_for(timeout=5_000)
+            api_process = running_game["api"]
+            _stop_process(api_process)
 
             # Keep the API down until the bounded automatic retries are exhausted.
             page.get_by_role(
