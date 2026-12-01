@@ -245,11 +245,9 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             <div style={{ marginTop: 22, width: '100%', maxWidth: 640 }}>
                 <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
                     <span>{galleryMode === 'mine' ? (lang === 'es' ? 'mis mundos' : 'my worlds') : (lang === 'es' ? 'galería pública' : 'public gallery')}</span>
-                    {user && (
-                        <button style={{ ...btn, fontSize: 11, background: galleryMode === 'mine' ? '#2f81f7' : btn.background }} onClick={onToggleMine}>
-                            {galleryMode === 'mine' ? (lang === 'es' ? 'galería pública' : 'public gallery') : (lang === 'es' ? 'mis mundos' : 'my worlds')}
-                        </button>
-                    )}
+                    <button style={{ ...btn, fontSize: 11, background: galleryMode === 'mine' ? '#2f81f7' : btn.background }} onClick={onToggleMine}>
+                        {galleryMode === 'mine' ? (lang === 'es' ? 'galería pública' : 'public gallery') : (lang === 'es' ? 'mis mundos' : 'my worlds')}
+                    </button>
                 </div>
 
                 {galleryError && (
