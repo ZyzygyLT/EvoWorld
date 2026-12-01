@@ -114,7 +114,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
         });
     }, [tick?.kingdoms, tick?.month, rankSort, rankFilter, standings]);
 
-    if (!tick) return <aside style={aside}>waiting for simulation…</aside>;
+    if (!tick) return <aside style={aside}>{t(lang, 'waitingSimulation')}</aside>;
     const kStyle = (k) => ({ color: `rgb(${k.color[0]},${k.color[1]},${k.color[2]})` });
 
     return (
@@ -140,7 +140,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                 <div style={{ marginBottom: 6 }}>
                     <div style={{ display: 'flex', gap: 3, marginBottom: 4, flexWrap: 'wrap' }}>
                         {[
-                            ['points', '★ Pts'], ['pop', '👥 Hab'], ['sites', '🏰 Terr'], ['tech', '📜 Tec'], ['military', '⚔ Mil'], ['politics', '🏛 Pol'],
+                            ['points', t(lang, 'rankPoints')], ['pop', t(lang, 'rankPopulation')], ['sites', t(lang, 'rankTerritory')], ['tech', t(lang, 'rankTechnology')], ['military', t(lang, 'rankMilitary')], ['politics', t(lang, 'rankPolitics')],
                         ].map(([k, label]) => (
                             <button key={k} onClick={() => setRankSort(k)}
                                 style={{ ...btn, fontSize: 10, padding: '1px 6px', background: rankSort === k ? '#2f81f7' : btn.background }}>{label}</button>
@@ -148,7 +148,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                     </div>
                     <div style={{ display: 'flex', gap: 3, marginBottom: 6, flexWrap: 'wrap' }}>
                         {[
-                            ['all', 'Todos'], ['war', '⚔ Guerra'], ['peace', '☮ Paz'], ['civilized', 'Civil'], ['tribal', 'Tribal'],
+                            ['all', t(lang, 'filterAll')], ['war', t(lang, 'filterWar')], ['peace', t(lang, 'filterPeace')], ['civilized', t(lang, 'filterCivilized')], ['tribal', t(lang, 'filterTribal')],
                         ].map(([k, label]) => (
                             <button key={k} onClick={() => setRankFilter(k)}
                                 style={{ ...btn, fontSize: 10, padding: '1px 6px', background: rankFilter === k ? '#2f81f7' : btn.background }}>{label}</button>
@@ -173,7 +173,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                                             </span>
                                         )}
                                         <button
-                                            title={followId === k.id ? 'stop following' : 'follow capital'}
+                                            title={followId === k.id ? t(lang, 'stopFollowing') : t(lang, 'followCapital')}
                                             onClick={(e) => { e.stopPropagation(); onFollow && onFollow(followId === k.id ? null : k.id); }}
                                             style={{ ...btn, fontSize: 10, padding: '0 5px', marginLeft: 2, background: followId === k.id ? '#2f81f7' : btn.background }}
                                         >◎</button>
@@ -190,7 +190,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                             );
                         })}
                         {sortedKingdoms.length === 0 && (
-                            <div style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic', textAlign: 'center', marginTop: 4 }}>Sin reinos en este filtro</div>
+                            <div style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic', textAlign: 'center', marginTop: 4 }}>{t(lang, 'noKingdomsFilter')}</div>
                         )}
                     </div>
                     {rankSort === 'points' && (
@@ -215,7 +215,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                 <div style={{ fontSize: 11, color: '#f85149', marginBottom: 4 }}>
                     {tick.wars_ongoing.map((w, i) => (
                         <div key={i} onClick={() => onWarClick && onWarClick(w)} style={{ cursor: onWarClick ? 'pointer' : 'default', textDecoration: onWarClick ? 'underline' : 'none' }}>
-                            ⚔ {w.name}: {w.a} vs {w.b} ({w.battles}b, {w.dead} dead) {onWarClick ? ' →' : ''}
+                            ⚔ {w.name}: {w.a} vs {w.b} ({w.battles}b, {w.dead} {t(lang, 'dead')}) {onWarClick ? ' →' : ''}
                         </div>
                     ))}
                 </div>
