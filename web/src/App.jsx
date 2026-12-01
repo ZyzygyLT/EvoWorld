@@ -342,10 +342,15 @@ export default function App() {
                         }
                     }
                 };
-                ws.onclose = () => {
+                ws.onclose = (event) => {
                     if (requestId !== openRequestRef.current || wsRef.current !== ws) return;
                     wsRef.current = null;
                     setWsStatus('disconnected');
+                    if (event.code === 4401) {
+                        setWsRetryAvailable(false);
+                        expireSession();
+                        return;
+                    }
                     if (reconnectAttempts < 5) {
                         reconnectAttempts += 1;
                         setWsStatus('reconnecting');
