@@ -530,6 +530,68 @@ def test_checkpoint_snapshot_order_matches_submission_sequence(
     service.close()
 
 
+def test_checkpoint_workers_cannot_overtake_prior_world_write(
+    engine_obj, small_world, races, governments
+):
+    """A later worker must not assign a sequence before its predecessor."""
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "Worker Ordering Test", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session, max_workers=2)
+
+    first_worker_entered = threading.Event()
+    release_first_worker = threading.Event()
+    second_worker_entered = threading.Event()
+    calls_lock = threading.Lock()
+    calls = 0
+    real_write = service._write_checkpoint
+
+    def controlled_write(*args, **kwargs):
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+            current = calls
+        if current == 1:
+            first_worker_entered.set()
+            assert release_first_worker.wait(timeout=10)
+        else:
+            second_worker_entered.set()
+        return real_write(*args, **kwargs)
+
+    with mock.patch.object(service, "_write_checkpoint", side_effect=controlled_write):
+        first_month = int(eng.month)
+        first = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+        assert first_worker_entered.wait(timeout=10)
+
+        eng.tick()
+        second_month = int(eng.month)
+        assert second_month > first_month
+        second = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+
+        # With two workers the second task is runnable, but must wait for the
+        # first write rather than racing for the persistence lock.
+        assert not second_worker_entered.wait(timeout=0.2)
+        release_first_worker.set()
+        first_id = first.result(timeout=10)
+        second_id = second.result(timeout=10)
+        assert second_worker_entered.is_set()
+
+    with Session() as s2:
+        first_cp = s2.get(WorldCheckpoint, first_id)
+        second_cp = s2.get(WorldCheckpoint, second_id)
+        assert first_cp is not None
+        assert second_cp is not None
+        assert first_cp.sequence < second_cp.sequence
+        assert first_cp.month == first_month
+        assert second_cp.month == second_month
+
+    service.close()
+
+
 # ---------------------------------------------------------------------------
 # PS-7: Event loop
 # ---------------------------------------------------------------------------
