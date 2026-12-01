@@ -784,6 +784,7 @@ def test_expired_session_on_my_worlds_returns_to_authentication(running_game):
                 + json.dumps(token)
                 + "); localStorage.setItem('worldsim_lang', 'en');"
             )
+            page.route("**/api/worlds*", expire_my_worlds)
             page.goto(WEB_URL, wait_until="networkidle")
             page.get_by_role("button", name="my worlds").click()
             page.get_by_placeholder("username").wait_for()
