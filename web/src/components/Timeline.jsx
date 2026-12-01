@@ -24,7 +24,7 @@ export default function Timeline({ history, currentMonth, scrubIndex, onScrub, l
                     const step = Math.max(1, Math.floor(n / dots));
                     const sampled = history.filter((_,i)=> i % step === 0).slice(-dots);
                     return sampled.map((h,i)=> (
-                        <div key={i} title={`Año ${Math.floor(h.month/12)} — ${h.kingdoms.length} reinos`}
+                        <div key={i} title={`${t(lang, 'year')} ${Math.floor(h.month/12)} — ${h.kingdoms.length} ${t(lang, 'kingdoms').toLowerCase()}`}
                             style={{ width: 8, height: 18, background: `hsl(${120 + h.kingdoms.length*8},60%,40%)`, borderRadius: 2, opacity: 0.85, border: i===sampled.length-1 ? '1px solid #58a6ff' : 'none' }} />
                     ));
                 })()}
