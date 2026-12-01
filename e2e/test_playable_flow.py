@@ -687,9 +687,14 @@ def test_gallery_error_has_accessible_retry_that_reloads_worlds(running_game):
             page.route("**/api/worlds*", fail_first_gallery_request)
             page.goto(WEB_URL, wait_until="networkidle")
 
-            page.get_by_role("alert").get_by_role("button", name="retry").click()
-            page.get_by_text("no public worlds").wait_for()
+            with page.expect_response(
+                lambda response: response.request.method == "GET"
+                and response.url.split("?", 1)[0].endswith("/api/worlds")
+                and response.status == 200
+            ) as retry_response:
+                page.get_by_role("alert").get_by_role("button", name="retry").click()
+            assert retry_response.value.ok
+            page.get_by_role("alert").wait_for(state="detached")
             assert requests["count"] == 2
-            assert page.get_by_role("alert").count() == 0
         finally:
             browser.close()
