@@ -157,7 +157,11 @@ def test_first_time_player_registers_and_creates_world_from_lobby(running_game):
                 f"{registration_response.value.text()}"
             )
 
-            page.get_by_text(f"🧙 {username}", exact=True).wait_for()
+            # Successful auth closes the modal and returns the player to the lobby.
+            page.locator("form").wait_for(state="hidden")
+            assert page.evaluate(
+                "Boolean(localStorage.getItem('worldsim_token'))"
+            ), "registration must persist the authenticated session"
             page.get_by_placeholder("e.g. The Shattered Vale").fill(
                 "First Time World"
             )
