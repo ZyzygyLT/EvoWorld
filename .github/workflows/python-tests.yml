@@ -63,7 +63,7 @@ jobs:
         working-directory: web
         run: npm ci
       - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+        run: python -m playwright install chromium
       - name: Run playable browser journey
         env:
           PYTHONPATH: src
