@@ -169,7 +169,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                                         <span style={{ ...kStyle(k), fontWeight: 600, flex: 1, fontSize: 12 }}>{k.at_war ? '⚔ ' : ''}{k.name}</span>
                                         {rankSort === 'points' && (
                                             <span style={{ fontSize: 11, color: '#f0c674', fontWeight: 700 }} title={sc.parts}>
-                                                {leaguePts !== undefined ? `${leaguePts}★` : `${sc.total} {t(lang, 'pointsShort')}`}
+                                                {leaguePts !== undefined ? `${leaguePts}★` : `${sc.total} ${t(lang, 'pointsShort')}`}
                                             </span>
                                         )}
                                         <button
