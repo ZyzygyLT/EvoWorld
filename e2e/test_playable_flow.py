@@ -287,7 +287,7 @@ def test_create_run_leave_restart_and_recover_world(running_game):
             page.get_by_text("Population", exact=True).wait_for()
             page.get_by_role("button", name="Sites", exact=True).click()
             page.get_by_text("Settlements", exact=False).wait_for()
-            page.get_by_role("button", name="Diplo", exact=True).click()
+            page.get_by_role("button", name="Diplomacy", exact=True).click()
             page.get_by_role("button", name="Log", exact=True).click()
 
             page.get_by_role("button", name="‹ worlds").click()
