@@ -118,7 +118,11 @@ export default function App() {
         if (cursor) q.set('cursor', cursor);
         fetch('/api/worlds?' + q.toString(), { headers: authHeaders() })
             .then(r => {
-                if (!r.ok) throw new Error('Failed to load worlds');
+                if (!r.ok) {
+                    const error = new Error('Failed to load worlds');
+                    error.status = r.status;
+                    throw error;
+                }
                 return r.json();
             })
             .then(page => {
@@ -129,6 +133,13 @@ export default function App() {
             })
             .catch(e => {
                 if (requestId !== galleryRequestRef.current) return;
+                if (e.status === 401) {
+                    setWorlds([]);
+                    setGalleryCursor(null);
+                    setHasNextPage(false);
+                    expireSession();
+                    return;
+                }
                 setGalleryError(e.message || 'Failed to load worlds');
                 setWorlds([]);
                 setGalleryCursor(null);
@@ -152,7 +163,11 @@ export default function App() {
         q.set('cursor', cursor);
         fetch('/api/worlds?' + q.toString(), { headers: authHeaders() })
             .then(r => {
-                if (!r.ok) throw new Error('Failed to load more worlds');
+                if (!r.ok) {
+                    const error = new Error('Failed to load more worlds');
+                    error.status = r.status;
+                    throw error;
+                }
                 return r.json();
             })
             .then(page => {
@@ -162,7 +177,15 @@ export default function App() {
                 setHasNextPage(Boolean(page.next_cursor));
             })
             .catch(e => {
-                if (requestId === galleryRequestRef.current) setGalleryError(e.message || 'Failed to load more worlds');
+                if (requestId !== galleryRequestRef.current) return;
+                if (e.status === 401) {
+                    setWorlds([]);
+                    setGalleryCursor(null);
+                    setHasNextPage(false);
+                    expireSession();
+                    return;
+                }
+                setGalleryError(e.message || 'Failed to load more worlds');
             })
             .finally(() => {
                 if (requestId === galleryRequestRef.current) setGalleryLoading(false);
