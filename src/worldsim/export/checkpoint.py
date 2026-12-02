@@ -146,21 +146,26 @@ _COMPATIBLE_BIT_GENERATORS = {"PCG64"}
 
 
 def _decode_rng_state(d: dict[str, Any]) -> np.random.Generator:
-    """Reconstruye un generador aleatorio desde su estado codificado.
-
-    Valida el tipo de BitGenerator antes de restaurar el estado, para evitar
-    instalar estados de generadores desconocidos o incompatibles.
-    """
-    bit_gen_name = d["bit_generator"]
-    if bit_gen_name not in _COMPATIBLE_BIT_GENERATORS:
+    """Reconstruye un generador aleatorio y normaliza errores de formato."""
+    if not isinstance(d, dict):
+        raise ValueError("Estado RNG inválido en checkpoint")
+    bit_gen_name = d.get("bit_generator")
+    if not isinstance(bit_gen_name, str) or bit_gen_name not in _COMPATIBLE_BIT_GENERATORS:
         raise ValueError(
             f"BitGenerator no compatible en checkpoint: {bit_gen_name!r}. "
             f"Tipos soportados: {sorted(_COMPATIBLE_BIT_GENERATORS)}"
         )
+    inner_state = d.get("state")
+    if not isinstance(inner_state, dict):
+        raise ValueError("Estado interno RNG inválido en checkpoint")
+    if not {"state", "inc"}.issubset(inner_state):
+        raise ValueError("Estado interno PCG64 incompleto en checkpoint")
+    if "has_uint32" not in d or "uinteger" not in d:
+        raise ValueError("Metadatos RNG incompletos en checkpoint")
 
     rng = np.random.default_rng(0)  # semilla dummy; se sobreescribe el estado
     inner: dict[str, Any] = {}
-    for key, val in d["state"].items():
+    for key, val in inner_state.items():
         if key == "state" and _is_encoded_ndarray(val):
             inner[key] = _decode_ndarray(val)
         else:
@@ -171,7 +176,10 @@ def _decode_rng_state(d: dict[str, Any]) -> np.random.Generator:
         "has_uint32": d["has_uint32"],
         "uinteger": d["uinteger"],
     }
-    rng.bit_generator.state = state
+    try:
+        rng.bit_generator.state = state
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Estado RNG inválido en checkpoint") from exc
     return rng
 
 
