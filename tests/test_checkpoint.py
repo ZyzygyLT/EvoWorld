@@ -2683,3 +2683,29 @@ def test_checkpoint_rejects_non_mapping_world_maps(
 
     with pytest.raises(ValueError, match="Mapas de mundo inválidos"):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_races", [None, {}, "races", 42])
+def test_checkpoint_rejects_non_list_races(
+    small_world, races, governments, invalid_races
+):
+    """Las razas deben estar codificadas como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=43)
+    state = checkpoint_to_dict(engine)
+    state["races"] = invalid_races
+
+    with pytest.raises(ValueError, match="Lista de razas inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_governments", [None, {}, "governments", 42])
+def test_checkpoint_rejects_non_list_governments(
+    small_world, races, governments, invalid_governments
+):
+    """Los gobiernos deben estar codificados como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=47)
+    state = checkpoint_to_dict(engine)
+    state["governments"] = invalid_governments
+
+    with pytest.raises(ValueError, match="Lista de gobiernos inválida"):
+        engine_from_checkpoint(state)
