@@ -543,31 +543,6 @@ def test_event_ids_unique_within_each_world(small_world, races, governments):
     assert sorted(ids_2) == list(range(1, len(ids_2) + 1))
 
 
-def test_event_ids_unique_within_each_world(small_world, races, governments):
-    """Los IDs de eventos deben ser únicos dentro de cada mundo restaurado."""
-    e1 = SimEngine(small_world, races, governments, seed=47)
-    e2 = SimEngine(small_world, races, governments, seed=53)
-
-    for _ in range(100):
-        e1.tick()
-        e2.tick()
-
-    r1 = engine_from_checkpoint(checkpoint_to_dict(e1))
-    r2 = engine_from_checkpoint(checkpoint_to_dict(e2))
-
-    ids_1 = [ev.id for ev in r1.chronicle.events]
-    ids_2 = [ev.id for ev in r2.chronicle.events]
-
-    assert len(ids_1) == len(set(ids_1)), f"IDs duplicados en mundo 1: {ids_1}"
-    assert len(ids_2) == len(set(ids_2)), f"IDs duplicados en mundo 2: {ids_2}"
-    assert min(ids_1) >= 1
-    assert min(ids_2) >= 1
-
-    # Los IDs deben ser secuenciales desde 1 dentro de cada mundo
-    assert sorted(ids_1) == list(range(1, len(ids_1) + 1))
-    assert sorted(ids_2) == list(range(1, len(ids_2) + 1))
-
-
 def test_war_to_kingdom_reference_identity(small_world, races, governments):
     """Las guerras restauradas deben referenciar las mismas instancias de reino."""
     e1 = SimEngine(small_world, races, governments, seed=7)
