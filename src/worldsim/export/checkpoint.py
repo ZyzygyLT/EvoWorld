@@ -201,6 +201,8 @@ def _serialize_world_config(cfg: WorldConfig) -> dict[str, Any]:
 
 
 def _deserialize_world_config(d: dict[str, Any]) -> WorldConfig:
+    if not isinstance(d, dict):
+        raise ValueError("Configuración de mundo inválida en checkpoint: se esperaba un objeto/diccionario")
     return WorldConfig(
         width=d["width"],
         height=d["height"],
@@ -1106,6 +1108,8 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
         "biome", "prosperity", "rivers",
     )
     world_maps_encoded = state["world_maps"]
+    if not isinstance(world_maps_encoded, dict):
+        raise ValueError("Mapas de mundo inválidos en checkpoint: se esperaba un objeto/diccionario")
     missing_maps = [name for name in required_world_maps if name not in world_maps_encoded]
     if missing_maps:
         raise ValueError(
