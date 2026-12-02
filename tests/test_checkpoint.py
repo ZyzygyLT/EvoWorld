@@ -2774,3 +2774,32 @@ def test_checkpoint_rejects_non_mapping_relations(
 
     with pytest.raises(ValueError, match="Mapa de relaciones diplomáticas inválido"):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("leaders", None, "Lista de líderes inválida"),
+        ("leaders", {}, "Lista de líderes inválida"),
+        ("leaders", "leaders", "Lista de líderes inválida"),
+        ("leaders", 42, "Lista de líderes inválida"),
+        ("heroes", None, "Lista de héroes inválida"),
+        ("heroes", {}, "Lista de héroes inválida"),
+        ("heroes", "heroes", "Lista de héroes inválida"),
+        ("heroes", 42, "Lista de héroes inválida"),
+        ("notables", None, "Lista de notables inválida"),
+        ("notables", {}, "Lista de notables inválida"),
+        ("notables", "notables", "Lista de notables inválida"),
+        ("notables", 42, "Lista de notables inválida"),
+    ],
+)
+def test_checkpoint_rejects_non_list_character_collections(
+    small_world, races, governments, field, invalid_value, message
+):
+    """Las colecciones de figuras deben conservar su formato de lista."""
+    engine = SimEngine(small_world, races, governments, seed=73)
+    state = checkpoint_to_dict(engine)
+    state[field] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
