@@ -2709,3 +2709,29 @@ def test_checkpoint_rejects_non_list_governments(
 
     with pytest.raises(ValueError, match="Lista de gobiernos inválida"):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_race", [None, [], "race", 42])
+def test_checkpoint_rejects_non_mapping_race_entries(
+    small_world, races, governments, invalid_race
+):
+    """Cada elemento de la lista de razas debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=53)
+    state = checkpoint_to_dict(engine)
+    state["races"][0] = invalid_race
+
+    with pytest.raises(ValueError, match="Registro de raza inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_government", [None, [], "government", 42])
+def test_checkpoint_rejects_non_mapping_government_entries(
+    small_world, races, governments, invalid_government
+):
+    """Cada elemento de la lista de gobiernos debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=59)
+    state = checkpoint_to_dict(engine)
+    state["governments"][0] = invalid_government
+
+    with pytest.raises(ValueError, match="Registro de gobierno inválido"):
+        engine_from_checkpoint(state)
