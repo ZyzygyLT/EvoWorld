@@ -1237,7 +1237,10 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
         engine.beasts.append(b)
 
     # --- Reconstruir relaciones ---
-    for key, rel_name in state.get("relations", {}).items():
+    encoded_relations = state.get("relations", {})
+    if not isinstance(encoded_relations, dict):
+        raise ValueError("Mapa de relaciones diplomáticas inválido en checkpoint")
+    for key, rel_name in encoded_relations.items():
         try:
             a_str, b_str = key.split("|")
             a_id, b_id = int(a_str), int(b_str)
