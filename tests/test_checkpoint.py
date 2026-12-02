@@ -2735,3 +2735,29 @@ def test_checkpoint_rejects_non_mapping_government_entries(
 
     with pytest.raises(ValueError, match="Registro de gobierno inválido"):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_beasts", [None, {}, "beasts", 42])
+def test_checkpoint_rejects_non_list_beasts(
+    small_world, races, governments, invalid_beasts
+):
+    """Las bestias deben estar codificadas como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=61)
+    state = checkpoint_to_dict(engine)
+    state["beasts"] = invalid_beasts
+
+    with pytest.raises(ValueError, match="Lista de bestias inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_beast", [None, [], "beast", 42])
+def test_checkpoint_rejects_non_mapping_beast_entries(
+    small_world, races, governments, invalid_beast
+):
+    """Cada elemento de la lista de bestias debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=67)
+    state = checkpoint_to_dict(engine)
+    state["beasts"] = [invalid_beast]
+
+    with pytest.raises(ValueError, match="Registro de bestia inválido"):
+        engine_from_checkpoint(state)
