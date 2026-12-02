@@ -741,6 +741,28 @@ def _decode_params_item_v1(val: Any) -> Any:
     return val
 
 
+def _decode_typed_dict_items(val: dict[str, Any]) -> list:
+    """Valida el envoltorio v2 de un diccionario antes de reconstruirlo."""
+    if set(val) != {"__checkpoint_kind__", "items"}:
+        raise ValueError("Envoltorio de diccionario v2 inválido: claves inesperadas")
+    items = val["items"]
+    if not isinstance(items, list):
+        raise ValueError("Envoltorio de diccionario v2 inválido: 'items' debe ser una lista")
+    validated = []
+    for pair in items:
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or not isinstance(pair[0], str)
+        ):
+            raise ValueError(
+                "Envoltorio de diccionario v2 inválido: cada elemento debe ser "
+                "un par [clave_string, valor]"
+            )
+        validated.append(pair)
+    return validated
+
+
 def _decode_params_v2(params: dict | None) -> dict:
     """Decoder para checkpoints versión 2.
 
@@ -753,8 +775,8 @@ def _decode_params_v2(params: dict | None) -> dict:
     decoded: dict = {}
     for key, val in params.items():
         if isinstance(val, dict) and val.get("__checkpoint_kind__") == "dict":
-            items = val.get("items", [])
-            decoded[key] = {str(k): _decode_params_item_v2(v) for k, v in items}
+            items = _decode_typed_dict_items(val)
+            decoded[key] = {k: _decode_params_item_v2(v) for k, v in items}
         elif isinstance(val, dict) and _is_encoded_ndarray(val):
             decoded[key] = _decode_ndarray(val)
         elif isinstance(val, dict):
@@ -769,8 +791,8 @@ def _decode_params_v2(params: dict | None) -> dict:
 def _decode_params_item_v2(val: Any) -> Any:
     """Decodifica un ítem individual (formato v2)."""
     if isinstance(val, dict) and val.get("__checkpoint_kind__") == "dict":
-        items = val.get("items", [])
-        return {str(k): _decode_params_item_v2(v) for k, v in items}
+        items = _decode_typed_dict_items(val)
+        return {k: _decode_params_item_v2(v) for k, v in items}
     if isinstance(val, dict) and _is_encoded_ndarray(val):
         return _decode_ndarray(val)
     if isinstance(val, dict):
