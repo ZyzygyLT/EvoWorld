@@ -2276,3 +2276,21 @@ def test_v2_rejects_malformed_typed_dict_wrappers(malformed):
 
     with pytest.raises(ValueError, match="Envoltorio de diccionario v2 inválido"):
         _decode_params({"payload": malformed}, 2)
+
+
+@pytest.mark.parametrize(
+    "encoded",
+    [
+        {"__checkpoint_array__": 1, "dtype": 123, "shape": [1], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "float64", "shape": [-1], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "float64", "shape": [True], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "not-a-numpy-dtype", "shape": [1], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "int32", "shape": [2], "data": [1]},
+    ],
+)
+def test_decoder_rejects_malformed_numpy_array_metadata(encoded):
+    """Los metadatos NumPy inválidos fallan con un error de formato explícito."""
+    from worldsim.export.checkpoint import _decode_ndarray
+
+    with pytest.raises(ValueError, match="Formato de array NumPy inválido"):
+        _decode_ndarray(encoded)
