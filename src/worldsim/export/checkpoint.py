@@ -444,12 +444,25 @@ def _deserialize_kingdom(
         collapsed=bool(d["collapsed"]),
     )
 
-    # Re-enlazar referencias
+    # Re-enlazar referencias y verificar que cada figura pertenece al reino.
     if d.get("leader_id") is not None:
         k.leader = leaders_by_id[d["leader_id"]]
+        if k.leader.kingdom_id != k.id:
+            raise ValueError(
+                f"El líder {k.leader.id!r} no pertenece al reino {k.id!r}"
+            )
     if d.get("hero_id") is not None:
         k.hero = heroes_by_id[d["hero_id"]]
+        if k.hero.kingdom_id != k.id:
+            raise ValueError(
+                f"El héroe {k.hero.id!r} no pertenece al reino {k.id!r}"
+            )
     k.notables = [notables_by_id[nid] for nid in d.get("notable_ids", [])]
+    for notable in k.notables:
+        if notable.kingdom_id != k.id:
+            raise ValueError(
+                f"El notable {notable.id!r} no pertenece al reino {k.id!r}"
+            )
 
     return k
 
