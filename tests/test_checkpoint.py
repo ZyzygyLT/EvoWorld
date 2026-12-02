@@ -374,6 +374,15 @@ def test_incompatible_version_raises(engine):
         engine_from_checkpoint(state)
 
 
+@pytest.mark.parametrize("invalid_version", [True, False, 1.0, 2.0])
+def test_checkpoint_version_rejects_bool_and_float(engine, invalid_version):
+    """La versión debe ser un entero real, no bool ni float equivalentes."""
+    state = checkpoint_to_dict(engine)
+    state["_checkpoint_version"] = invalid_version
+    with pytest.raises(ValueError, match="incompatible"):
+        engine_from_checkpoint(state)
+
+
 def test_invalid_type_raises(engine):
     state = checkpoint_to_dict(engine)
     state["_checkpoint_type"] = "not_simengine"
