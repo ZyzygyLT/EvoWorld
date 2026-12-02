@@ -1138,8 +1138,14 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     )
 
     # --- Reconstruir razas y gobiernos ---
-    races = [_deserialize_race(d) for d in state["races"]]
-    governments = [_deserialize_government(d) for d in state["governments"]]
+    encoded_races = state["races"]
+    if not isinstance(encoded_races, list):
+        raise ValueError("Lista de razas inválida en checkpoint")
+    encoded_governments = state["governments"]
+    if not isinstance(encoded_governments, list):
+        raise ValueError("Lista de gobiernos inválida en checkpoint")
+    races = [_deserialize_race(d) for d in encoded_races]
+    governments = [_deserialize_government(d) for d in encoded_governments]
     # Asegurar TRIBAL_GOVERNMENT (puede no estar serializada si no fue
     # parte de engine.governments original, pero los reinos la usan)
     if not any(g.name == "Tribal" for g in governments):
