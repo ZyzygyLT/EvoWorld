@@ -2657,3 +2657,29 @@ def test_engine_from_checkpoint_rejects_non_mapping_top_level(invalid_state):
     """El checkpoint raíz debe ser un objeto, no provocar errores internos."""
     with pytest.raises(ValueError, match="Checkpoint inválido"):
         engine_from_checkpoint(invalid_state)
+
+
+@pytest.mark.parametrize("invalid_config", [None, [], "config", 42])
+def test_checkpoint_rejects_non_mapping_world_config(
+    small_world, races, governments, invalid_config
+):
+    """La configuración raíz del mundo debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=37)
+    state = checkpoint_to_dict(engine)
+    state["world_config"] = invalid_config
+
+    with pytest.raises(ValueError, match="Configuración de mundo inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_maps", [None, [], "maps", 42])
+def test_checkpoint_rejects_non_mapping_world_maps(
+    small_world, races, governments, invalid_maps
+):
+    """El contenedor de mapas debe ser un objeto antes de buscar sus claves."""
+    engine = SimEngine(small_world, races, governments, seed=41)
+    state = checkpoint_to_dict(engine)
+    state["world_maps"] = invalid_maps
+
+    with pytest.raises(ValueError, match="Mapas de mundo inválidos"):
+        engine_from_checkpoint(state)
