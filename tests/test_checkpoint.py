@@ -2539,3 +2539,40 @@ def test_checkpoint_rejects_invalid_chronicle_event_fields(
 
     with pytest.raises(ValueError, match=message):
         engine_from_checkpoint(state)
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("text", None, "Texto de evento inválido"),
+        ("msg_key", [], "Clave de mensaje de evento inválida"),
+        ("params", [], "Parámetros de evento inválidos"),
+    ],
+)
+def test_checkpoint_rejects_invalid_chronicle_event_payload(
+    engine, field, value, message
+):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1][field] = value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_chronicle_event_ids_out_of_order(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    first = dict(state["chronicle"]["events"][-1])
+    second = dict(first)
+    first["id"] = 10
+    second["id"] = 9
+    state["chronicle"]["events"] = [first, second]
+
+    with pytest.raises(ValueError, match="IDs de eventos fuera de orden"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_non_mapping_chronicle_event(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1] = "not-an-event"
+
+    with pytest.raises(ValueError, match="Registro de evento inválido"):
+        engine_from_checkpoint(state)
