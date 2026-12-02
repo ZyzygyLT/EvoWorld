@@ -2618,3 +2618,33 @@ def test_checkpoint_rejects_non_mapping_chronicle_event(engine):
 
     with pytest.raises(ValueError, match="Registro de evento inválido"):
         engine_from_checkpoint(state)
+
+
+
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "not-a-mapping",
+        "non-string-bit-generator",
+        "state-not-a-mapping",
+        "missing-increment",
+        "missing-has-uint32",
+    ],
+)
+def test_checkpoint_rejects_malformed_rng_structure(engine, corruption):
+    """El estado RNG malformado debe fallar con ValueError, no errores internos."""
+    state = checkpoint_to_dict(engine)
+    rng_state = state["rng_state"]
+    if corruption == "not-a-mapping":
+        state["rng_state"] = []
+    elif corruption == "non-string-bit-generator":
+        rng_state["bit_generator"] = []
+    elif corruption == "state-not-a-mapping":
+        rng_state["state"] = []
+    elif corruption == "missing-increment":
+        del rng_state["state"]["inc"]
+    else:
+        del rng_state["has_uint32"]
+
+    with pytest.raises(ValueError, match="RNG|PCG64|BitGenerator"):
+        engine_from_checkpoint(state)
