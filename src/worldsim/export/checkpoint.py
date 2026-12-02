@@ -813,6 +813,7 @@ def _decode_typed_dict_items(val: dict[str, Any]) -> list:
     if not isinstance(items, list):
         raise ValueError("Envoltorio de diccionario v2 inválido: 'items' debe ser una lista")
     validated = []
+    seen_keys = set()
     for pair in items:
         if (
             not isinstance(pair, list)
@@ -823,6 +824,11 @@ def _decode_typed_dict_items(val: dict[str, Any]) -> list:
                 "Envoltorio de diccionario v2 inválido: cada elemento debe ser "
                 "un par [clave_string, valor]"
             )
+        if pair[0] in seen_keys:
+            raise ValueError(
+                "Envoltorio de diccionario v2 inválido: clave duplicada"
+            )
+        seen_keys.add(pair[0])
         validated.append(pair)
     return validated
 
