@@ -974,7 +974,7 @@ class SimEngine:
 
         # prune routes whose partner is gone/at war/collapsed (also called from _cut_wartime_trade monthly)
         for k in living:
-            for partner_id in list(k.trade_routes):
+            for partner_id in sorted(k.trade_routes):
                 partner = next((q for q in self.kingdoms if q.id == partner_id), None)
                 if partner is None or partner.collapsed or not partner.sites or k.at_war or partner.at_war:
                     k.trade_routes.discard(partner_id)
@@ -1044,7 +1044,7 @@ class SimEngine:
 
         # bump tenure for surviving routes
         for k in living:
-            for pid in list(k.trade_routes):
+            for pid in sorted(k.trade_routes):
                 k.trader_kindred[pid] = k.trader_kindred.get(pid, 0) + 1
 
     # -- faith & temples ----------------------------------------------------
@@ -1145,7 +1145,7 @@ class SimEngine:
         for k in self.kingdoms:
             if k.collapsed or not k.trade_routes:
                 continue
-            for pid in list(k.trade_routes):
+            for pid in sorted(k.trade_routes):
                 if pid in war_ids or k.id in war_ids:
                     partner = next((q for q in self.kingdoms if q.id == pid), None)
                     if partner and (k.at_war or partner.at_war):
@@ -1590,7 +1590,7 @@ class SimEngine:
                 continue
             k.collapsed = True
             # cut all trade routes touching the dead realm
-            for pid in list(k.trade_routes):
+            for pid in sorted(k.trade_routes):
                 partner = next((q for q in self.kingdoms if q.id == pid), None)
                 if partner:
                     partner.trade_routes.discard(k.id)
