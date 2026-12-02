@@ -2342,3 +2342,30 @@ def test_decoder_rejects_malformed_numpy_array_metadata(encoded):
 
     with pytest.raises(ValueError, match="Formato de array NumPy inválido"):
         _decode_ndarray(encoded)
+
+
+
+def test_checkpoint_rejects_duplicate_leader_ids(small_world, races, governments):
+    """IDs repetidos no deben sobrescribir líderes al reconstruir referencias."""
+    engine = SimEngine(small_world, races, governments, seed=19)
+    for _ in range(100):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    assert state["leaders"], "La simulación de prueba debe generar líderes"
+    state["leaders"].append(dict(state["leaders"][0]))
+
+    with pytest.raises(ValueError, match="ID duplicado de líder"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_kingdom_ids(small_world, races, governments):
+    """IDs repetidos de reino no deben redirigir referencias de guerras."""
+    engine = SimEngine(small_world, races, governments, seed=23)
+    for _ in range(100):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"], "La simulación de prueba debe generar reinos"
+    state["kingdoms"].append(dict(state["kingdoms"][0]))
+
+    with pytest.raises(ValueError, match="ID duplicado de reino"):
+        engine_from_checkpoint(state)
