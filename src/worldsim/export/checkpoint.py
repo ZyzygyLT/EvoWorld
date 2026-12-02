@@ -1189,7 +1189,12 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     engine._next_notable_id = int(state["_next_notable_id"])
     engine._milestones = set(state.get("_milestones", []))
     engine._world_techs = set(state.get("_world_techs", []))
-    engine.fallen = list(state.get("fallen", []))
+    encoded_fallen = state.get("fallen", [])
+    if not isinstance(encoded_fallen, list):
+        raise ValueError("Lista de reinos caídos inválida en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_fallen):
+        raise ValueError("Registro de reino caído inválido en checkpoint")
+    engine.fallen = list(encoded_fallen)
     engine._color_counter = int(state.get("_color_counter", 0))
 
     # Recrear NameGenerator con el RNG restaurado
