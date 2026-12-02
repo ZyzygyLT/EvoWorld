@@ -2649,3 +2649,11 @@ def test_checkpoint_rejects_malformed_rng_structure(engine, corruption):
 
     with pytest.raises(ValueError, match="RNG|PCG64|BitGenerator"):
         engine_from_checkpoint(state)
+
+
+
+@pytest.mark.parametrize("invalid_state", [None, [], "checkpoint", 42])
+def test_engine_from_checkpoint_rejects_non_mapping_top_level(invalid_state):
+    """El checkpoint raíz debe ser un objeto, no provocar errores internos."""
+    with pytest.raises(ValueError, match="Checkpoint inválido"):
+        engine_from_checkpoint(invalid_state)
