@@ -203,6 +203,29 @@ def _serialize_world_config(cfg: WorldConfig) -> dict[str, Any]:
 def _deserialize_world_config(d: dict[str, Any]) -> WorldConfig:
     if not isinstance(d, dict):
         raise ValueError("Configuración de mundo inválida en checkpoint: se esperaba un objeto/diccionario")
+    required_ints = ("width", "height", "seed")
+    for field in required_ints:
+        value = d.get(field)
+        if type(value) is not int:
+            raise ValueError(
+                f"Configuración de mundo inválida en checkpoint: {field!r} debe ser un entero"
+            )
+    if d["width"] <= 0 or d["height"] <= 0 or d["seed"] < 0:
+        raise ValueError(
+            "Configuración de mundo inválida en checkpoint: dimensiones positivas y seed no negativa requeridas"
+        )
+    for field, default in (("big_hills", 250), ("small_hills", 1000), ("rivers", 12)):
+        value = d.get(field, default)
+        if type(value) is not int or value < 0:
+            raise ValueError(
+                f"Configuración de mundo inválida en checkpoint: {field!r} debe ser un entero no negativo"
+            )
+    for field, default in (("margin", 0.1), ("sea_level", 0.2)):
+        value = d.get(field, default)
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError(
+                f"Configuración de mundo inválida en checkpoint: {field!r} debe ser un número finito"
+            )
     return WorldConfig(
         width=d["width"],
         height=d["height"],
