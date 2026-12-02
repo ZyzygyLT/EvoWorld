@@ -2881,3 +2881,49 @@ def test_checkpoint_rejects_non_mapping_fallen_entries(
 
     with pytest.raises(ValueError, match="Registro de reino caído inválido"):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("_milestones", None, "Lista de hitos inválida"),
+        ("_milestones", {}, "Lista de hitos inválida"),
+        ("_milestones", "milestones", "Lista de hitos inválida"),
+        ("_milestones", 42, "Lista de hitos inválida"),
+        ("_world_techs", None, "Lista de tecnologías mundiales inválida"),
+        ("_world_techs", {}, "Lista de tecnologías mundiales inválida"),
+        ("_world_techs", "techs", "Lista de tecnologías mundiales inválida"),
+        ("_world_techs", 42, "Lista de tecnologías mundiales inválida"),
+    ],
+)
+def test_checkpoint_rejects_non_list_milestone_and_world_tech_collections(
+    small_world, races, governments, field, invalid_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=107)
+    state = checkpoint_to_dict(engine)
+    state[field] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_entry", "message"),
+    [
+        ("_milestones", None, "Hito inválido"),
+        ("_milestones", [], "Hito inválido"),
+        ("_milestones", 42, "Hito inválido"),
+        ("_world_techs", None, "Tecnología mundial inválida"),
+        ("_world_techs", [], "Tecnología mundial inválida"),
+        ("_world_techs", 42, "Tecnología mundial inválida"),
+    ],
+)
+def test_checkpoint_rejects_non_string_milestones_and_world_techs(
+    small_world, races, governments, field, invalid_entry, message
+):
+    engine = SimEngine(small_world, races, governments, seed=109)
+    state = checkpoint_to_dict(engine)
+    state[field] = [invalid_entry]
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
