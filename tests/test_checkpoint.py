@@ -2387,7 +2387,7 @@ def test_decoder_rejects_malformed_numpy_array_metadata(encoded):
     """Los metadatos NumPy inválidos fallan con un error de formato explícito."""
     from worldsim.export.checkpoint import _decode_ndarray
 
-    with pytest.raises(ValueError, match="Formato de array NumPy inválido"):
+    with pytest.raises(ValueError, match="Formato de array NumPy (codificado )?inválido"):
         _decode_ndarray(encoded)
 
 
