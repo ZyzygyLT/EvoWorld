@@ -2089,6 +2089,38 @@ def test_v1_checkpoint_nested_collision_keys(
     assert last_ev.params == nested
 
 
+def test_v1_checkpoint_restores_numpy_arrays_in_nested_params(
+    small_world, races, governments
+):
+    """Los arrays NumPy codificados por el formato v1 se reconstruyen al restaurar."""
+    import numpy as np
+
+    e1 = SimEngine(small_world, races, governments, seed=73)
+    array = np.array([[1, 2], [3, 4]], dtype=np.int16)
+    params = {
+        "direct": array,
+        "nested": {"values": [array, {"more": array}]},
+    }
+    e1.chronicle.log(
+        e1.month, EventType.KINGDOM_FOUNDED,
+        "test v1 ndarray params", (), params, ""
+    )
+
+    state = _make_v1_checkpoint_state(e1)
+    restored = engine_from_checkpoint(state)
+    restored_params = restored.chronicle.events[-1].params
+
+    for actual in (
+        restored_params["direct"],
+        restored_params["nested"]["values"][0],
+        restored_params["nested"]["values"][1]["more"],
+    ):
+        assert isinstance(actual, np.ndarray)
+        assert actual.dtype == array.dtype
+        assert actual.shape == array.shape
+        assert np.array_equal(actual, array)
+
+
 def test_v2_checkpoint_with_typed_dicts_roundtrip(
     small_world, races, governments
 ):
