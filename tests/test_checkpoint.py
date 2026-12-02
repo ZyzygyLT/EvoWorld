@@ -2391,3 +2391,79 @@ def test_checkpoint_rejects_leader_linked_to_wrong_kingdom(small_world, races, g
 
     with pytest.raises(ValueError, match="no pertenece al reino"):
         engine_from_checkpoint(state)
+
+def _checkpoint_with_war(small_world, races, governments):
+    """Genera un checkpoint determinista que contiene al menos una guerra."""
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    assert state["wars"], "La simulación de prueba debe producir al menos una guerra"
+    return state
+
+
+def test_checkpoint_rejects_war_with_same_kingdom_on_both_sides(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    war["side_b_id"] = war["side_a_id"]
+
+    with pytest.raises(ValueError, match="no puede enfrentar un reino consigo mismo"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_war_victor_outside_primary_sides(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    outsider = next(
+        (k["id"] for k in state["kingdoms"]
+         if k["id"] not in (war["side_a_id"], war["side_b_id"])),
+        None,
+    )
+    if outsider is None:
+        pytest.skip("La simulación no produjo un tercer reino")
+    war["victor_id"] = outsider
+
+    with pytest.raises(ValueError, match="no pertenece a ninguno de sus bandos"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_war_cobelligerent(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    outsider = next(
+        (k["id"] for k in state["kingdoms"]
+         if k["id"] not in (war["side_a_id"], war["side_b_id"])),
+        None,
+    )
+    if outsider is None:
+        pytest.skip("La simulación no produjo un tercer reino")
+    war["cobelligerents_a"] = [outsider, outsider]
+
+    with pytest.raises(ValueError, match="cobeligerantes duplicados"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_cobelligerent_on_both_war_sides(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    outsider = next(
+        (k["id"] for k in state["kingdoms"]
+         if k["id"] not in (war["side_a_id"], war["side_b_id"])),
+        None,
+    )
+    if outsider is None:
+        pytest.skip("La simulación no produjo un tercer reino")
+    war["cobelligerents_a"] = [outsider]
+    war["cobelligerents_b"] = [outsider]
+
+    with pytest.raises(ValueError, match="asigna un cobeligerante a ambos bandos"):
+        engine_from_checkpoint(state)
+
