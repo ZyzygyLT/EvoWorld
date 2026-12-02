@@ -74,6 +74,13 @@ def test_serialize_fresh_engine(engine):
     assert "chronicle" in state
 
 
+@pytest.mark.parametrize("invalid_version", [True, False, 1.0, 2.0, 3, 0])
+def test_checkpoint_serializer_rejects_invalid_version(engine, invalid_version):
+    """El serializador no debe producir checkpoints que su propio loader rechaza."""
+    with pytest.raises(ValueError, match="Versión de checkpoint incompatible"):
+        checkpoint_to_dict(engine, checkpoint_version=invalid_version)
+
+
 # ---------------------------------------------------------------------------
 # 2. Restaurarlo y comprobar su mes
 # ---------------------------------------------------------------------------
