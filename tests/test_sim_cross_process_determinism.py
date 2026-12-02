@@ -19,6 +19,7 @@ from pathlib import Path
 from worldsim.data.loaders import load_governments, load_races
 from worldsim.export.checkpoint import checkpoint_to_dict
 from worldsim.sim.engine import SimEngine
+from worldsim.sim.models import Relation
 from worldsim.worldgen import WorldConfig
 from worldsim.worldgen.pipeline import generate_world
 
@@ -27,6 +28,16 @@ races = load_races(root / "data" / "Races.txt")
 governments = load_governments(root / "data" / "CivilizedGovernment.txt")
 world = generate_world(WorldConfig(seed=42, width=100, height=50, rivers=4))
 engine = SimEngine(world, races, governments, seed=7)
+living = [kingdom for kingdom in engine.kingdoms if not kingdom.collapsed and kingdom.sites]
+assert len(living) >= 2, "determinism fixture needs at least two living kingdoms"
+# Seed one valid route so cross-process runs exercise set iteration even if
+# natural trade formation does not happen during this simulation window.
+a, b = living[:2]
+engine._set_relation(a, b, Relation.PEACE)
+a.trade_routes.add(b.id)
+b.trade_routes.add(a.id)
+a.trader_kindred[b.id] = 0
+b.trader_kindred[a.id] = 0
 for _ in range(240):
     engine.tick()
 
