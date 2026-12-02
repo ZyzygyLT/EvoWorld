@@ -1187,8 +1187,18 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     engine._next_hero_id = int(state["_next_hero_id"])
     engine._next_beast_id = int(state["_next_beast_id"])
     engine._next_notable_id = int(state["_next_notable_id"])
-    engine._milestones = set(state.get("_milestones", []))
-    engine._world_techs = set(state.get("_world_techs", []))
+    encoded_milestones = state.get("_milestones", [])
+    if not isinstance(encoded_milestones, list):
+        raise ValueError("Lista de hitos inválida en checkpoint")
+    if any(not isinstance(item, str) for item in encoded_milestones):
+        raise ValueError("Hito inválido en checkpoint")
+    encoded_world_techs = state.get("_world_techs", [])
+    if not isinstance(encoded_world_techs, list):
+        raise ValueError("Lista de tecnologías mundiales inválida en checkpoint")
+    if any(not isinstance(item, str) for item in encoded_world_techs):
+        raise ValueError("Tecnología mundial inválida en checkpoint")
+    engine._milestones = set(encoded_milestones)
+    engine._world_techs = set(encoded_world_techs)
     encoded_fallen = state.get("fallen", [])
     if not isinstance(encoded_fallen, list):
         raise ValueError("Lista de reinos caídos inválida en checkpoint")
