@@ -2927,3 +2927,57 @@ def test_checkpoint_rejects_non_string_milestones_and_world_techs(
 
     with pytest.raises(ValueError, match=message):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("name", 42, "Nombre o raza inválidos"),
+        ("race", None, "Nombre o raza inválidos"),
+        ("color", [1, 2], "Color inválido"),
+        ("color", [1, 2, 256], "Color inválido"),
+        ("color", [1, True, 3], "Color inválido"),
+        ("month", True, "Mes inválido"),
+        ("month", -1, "Mes inválido"),
+        ("at_war", 1, "Estado de guerra inválido"),
+    ],
+)
+def test_checkpoint_rejects_invalid_fallen_record_fields(
+    small_world, races, governments, field, invalid_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=113)
+    state = checkpoint_to_dict(engine)
+    fallen = {"name": "Old Realm", "race": "Human", "color": [10, 20, 30],
+              "month": 12, "at_war": False}
+    fallen[field] = invalid_value
+    state["fallen"] = [fallen]
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("missing_field", ["name", "race", "color", "month", "at_war"])
+def test_checkpoint_rejects_incomplete_fallen_records(
+    small_world, races, governments, missing_field
+):
+    engine = SimEngine(small_world, races, governments, seed=127)
+    state = checkpoint_to_dict(engine)
+    fallen = {"name": "Old Realm", "race": "Human", "color": [10, 20, 30],
+              "month": 12, "at_war": False}
+    del fallen[missing_field]
+    state["fallen"] = [fallen]
+
+    with pytest.raises(ValueError, match="Registro de reino caído incompleto"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_preserves_valid_fallen_record(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=131)
+    state = checkpoint_to_dict(engine)
+    fallen = {"name": "Old Realm", "race": "Human", "color": [10, 20, 30],
+              "month": 12, "at_war": True, "legacy_note": "preserve"}
+    state["fallen"] = [fallen]
+
+    restored = engine_from_checkpoint(state)
+
+    assert restored.fallen == [fallen]
