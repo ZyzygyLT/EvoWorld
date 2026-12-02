@@ -92,13 +92,30 @@ def _is_encoded_ndarray(d: Any) -> bool:
 
 
 def _decode_ndarray(d: dict[str, Any]) -> np.ndarray:
-    """Reconstruye un array NumPy desde su codificación."""
+    """Reconstruye un array NumPy y valida sus metadatos serializados."""
     if not _is_encoded_ndarray(d):
         raise ValueError(
             "Formato de array NumPy codificado inválido: "
             "se esperaba el marcador '__checkpoint_array__'"
         )
-    return np.array(d["data"], dtype=np.dtype(d["dtype"])).reshape(d["shape"])
+
+    dtype = d["dtype"]
+    shape = d["shape"]
+    if not isinstance(dtype, str) or not dtype:
+        raise ValueError("Formato de array NumPy inválido: 'dtype' debe ser texto")
+    if (
+        not isinstance(shape, list)
+        or any(not isinstance(dim, int) or isinstance(dim, bool) or dim < 0 for dim in shape)
+    ):
+        raise ValueError(
+            "Formato de array NumPy inválido: 'shape' debe ser una lista "
+            "de dimensiones enteras no negativas"
+        )
+
+    try:
+        return np.array(d["data"], dtype=np.dtype(dtype)).reshape(shape)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Formato de array NumPy inválido: dtype, shape o data incompatibles") from exc
 
 
 def _encode_rng_state(rng: np.random.Generator) -> dict[str, Any]:
