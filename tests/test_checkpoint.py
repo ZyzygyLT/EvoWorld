@@ -2494,3 +2494,48 @@ def test_checkpoint_rejects_invalid_diplomatic_relation(
     with pytest.raises(ValueError, match=message):
         engine_from_checkpoint(state)
 
+
+def _checkpoint_with_chronicle_event(engine):
+    kingdom_id = engine.kingdoms[0].id if engine.kingdoms else 987654
+    engine.chronicle.log(
+        engine.month, EventType.WORLD_AGE, "checkpoint chronicle test",
+        (kingdom_id,), {}, ""
+    )
+    return checkpoint_to_dict(engine)
+
+
+def test_checkpoint_rejects_duplicate_chronicle_event_ids(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    event = dict(state["chronicle"]["events"][-1])
+    state["chronicle"]["events"].append(event)
+
+    with pytest.raises(ValueError, match="ID duplicado de evento"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_unknown_chronicle_event_type(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1]["type"] = "NOT_A_REAL_EVENT"
+
+    with pytest.raises(ValueError, match="Tipo de evento inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("id", True, "ID de evento inválido"),
+        ("id", 0, "ID de evento inválido"),
+        ("month", -1, "Mes de evento inválido"),
+        ("month", False, "Mes de evento inválido"),
+        ("kingdom_ids", [True], "Referencias de reino inválidas"),
+    ],
+)
+def test_checkpoint_rejects_invalid_chronicle_event_fields(
+    engine, field, value, message
+):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1][field] = value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
