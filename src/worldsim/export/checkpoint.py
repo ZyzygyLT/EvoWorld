@@ -1156,6 +1156,34 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
                 f"esperada {expected_shape}, encontrada {array.shape}"
             )
 
+    # Los mapas ambientales se generan como valores reales normalizados.
+    normalized_maps = (
+        "height", "temperature", "precipitation", "drainage", "prosperity",
+    )
+    for name in normalized_maps:
+        array = world_maps[name]
+        if array.dtype.kind != "f" or not np.isfinite(array).all():
+            raise ValueError(
+                f"Valores inválidos para mapa {name!r}: "
+                "se esperaba un array flotante finito"
+            )
+        if ((array < 0.0) | (array > 1.0)).any():
+            raise ValueError(
+                f"Valores fuera de rango para mapa {name!r}: se esperaba [0, 1]"
+            )
+
+    from worldsim.worldgen.biomes import Biome
+
+    biome_map = world_maps["biome"]
+    valid_biomes = {int(biome) for biome in Biome}
+    if biome_map.dtype.kind not in "iu" or not np.isin(
+        biome_map, tuple(valid_biomes)
+    ).all():
+        raise ValueError("Valores inválidos para mapa 'biome': ID de bioma desconocido")
+
+    if world_maps["rivers"].dtype.kind != "b":
+        raise ValueError("Tipo inválido para mapa 'rivers': se esperaba booleano")
+
     world = World(
         config=world_config,
         height=world_maps["height"],
