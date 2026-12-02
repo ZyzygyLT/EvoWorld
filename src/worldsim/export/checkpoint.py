@@ -1217,7 +1217,12 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     )
 
     # --- Reconstruir reinos ---
-    for d in state.get("kingdoms", []):
+    encoded_kingdoms = state.get("kingdoms", [])
+    if not isinstance(encoded_kingdoms, list):
+        raise ValueError("Lista de reinos inválida en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_kingdoms):
+        raise ValueError("Registro de reino inválido en checkpoint")
+    for d in encoded_kingdoms:
         k = _deserialize_kingdom(
             d, races_by_name, governments_by_name,
             leaders_by_id, heroes_by_id, notables_by_id,
