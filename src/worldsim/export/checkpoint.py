@@ -888,7 +888,7 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
         },
         "rng_state": _encode_rng_state(engine.rng),
         "races": [_serialize_race(r) for r in engine.races],
-        "governments": [_serialize_government(g) for g in engine.governments],
+        "governments": [_serialize_government(g) for g in all_governments],
         "kingdoms": kingdom_dicts,
         "leaders": list(leaders_by_id.values()),
         "heroes": list(heroes_by_id.values()),
