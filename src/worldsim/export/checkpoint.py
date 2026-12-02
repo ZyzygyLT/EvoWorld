@@ -719,7 +719,9 @@ def _decode_params_v1(params: dict | None) -> dict:
         return {}
     decoded: dict = {}
     for key, val in params.items():
-        if isinstance(val, dict):
+        if isinstance(val, dict) and _is_encoded_ndarray(val):
+            decoded[key] = _decode_ndarray(val)
+        elif isinstance(val, dict):
             decoded[key] = _decode_params_v1(val)
         elif isinstance(val, list):
             decoded[key] = [_decode_params_item_v1(v) for v in val]
