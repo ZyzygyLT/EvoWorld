@@ -732,6 +732,8 @@ def _decode_params_v1(params: dict | None) -> dict:
 
 def _decode_params_item_v1(val: Any) -> Any:
     """Decodifica un ítem individual (formato v1)."""
+    if isinstance(val, dict) and _is_encoded_ndarray(val):
+        return _decode_ndarray(val)
     if isinstance(val, dict):
         return _decode_params_v1(val)
     if isinstance(val, list):
