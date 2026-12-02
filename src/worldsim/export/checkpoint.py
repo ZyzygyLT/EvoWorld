@@ -1227,7 +1227,12 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
         engine.wars.append(w)
 
     # --- Reconstruir bestias ---
-    for d in state.get("beasts", []):
+    encoded_beasts = state.get("beasts", [])
+    if not isinstance(encoded_beasts, list):
+        raise ValueError("Lista de bestias inválida en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_beasts):
+        raise ValueError("Registro de bestia inválido en checkpoint")
+    for d in encoded_beasts:
         b = _deserialize_beast(d, races_by_name)
         engine.beasts.append(b)
 
