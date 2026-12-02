@@ -2377,6 +2377,10 @@ def test_checkpoint_rejects_internal_map_shape_mismatch(
         {"__checkpoint_array__": 1, "dtype": "float64", "shape": [True], "data": [1]},
         {"__checkpoint_array__": 1, "dtype": "not-a-numpy-dtype", "shape": [1], "data": [1]},
         {"__checkpoint_array__": 1, "dtype": "int32", "shape": [2], "data": [1]},
+        {"__checkpoint_array__": True, "dtype": "float64", "shape": [1], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "object", "shape": [1], "data": ["x"]},
+        {"__checkpoint_array__": 1, "dtype": "U1", "shape": [1], "data": ["x"]},
+        {"__checkpoint_array__": 1, "dtype": "complex128", "shape": [1], "data": [1]},
     ],
 )
 def test_decoder_rejects_malformed_numpy_array_metadata(encoded):
