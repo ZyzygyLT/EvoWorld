@@ -163,11 +163,11 @@ def test_continued_simulation_matches(small_world, races, governments):
     for _ in range(80):
         e1.tick()
 
-    # Checkpoint de A en mes 80
-    state = checkpoint_to_dict(e1)
+    # Checkpoint de A en mes 80: recorrer el mismo JSON que persiste el servicio.
+    checkpoint_json = checkpoint_to_json(e1)
 
-    # Fase 2: B restaura desde checkpoint
-    e2 = engine_from_checkpoint(state)
+    # Fase 2: B restaura desde el JSON persistido.
+    e2 = engine_from_json(checkpoint_json)
 
     # Fase 3: Ambos avanzan 60 meses más (mes 140 total)
     for _ in range(60):
