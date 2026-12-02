@@ -2803,3 +2803,29 @@ def test_checkpoint_rejects_non_list_character_collections(
 
     with pytest.raises(ValueError, match=message):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_kingdoms", [None, {}, "kingdoms", 42])
+def test_checkpoint_rejects_non_list_kingdoms(
+    small_world, races, governments, invalid_kingdoms
+):
+    """Los reinos deben estar codificados como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=79)
+    state = checkpoint_to_dict(engine)
+    state["kingdoms"] = invalid_kingdoms
+
+    with pytest.raises(ValueError, match="Lista de reinos inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_kingdom", [None, [], "kingdom", 42])
+def test_checkpoint_rejects_non_mapping_kingdom_entries(
+    small_world, races, governments, invalid_kingdom
+):
+    """Cada elemento de la lista de reinos debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=83)
+    state = checkpoint_to_dict(engine)
+    state["kingdoms"] = [invalid_kingdom]
+
+    with pytest.raises(ValueError, match="Registro de reino inválido"):
+        engine_from_checkpoint(state)
