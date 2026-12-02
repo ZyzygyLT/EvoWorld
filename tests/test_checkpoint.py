@@ -2326,6 +2326,7 @@ def test_v2_deterministic_continuation_after_restore(
         {"__checkpoint_kind__": "dict", "items": [["valid", 1], ["broken"]]},
         {"__checkpoint_kind__": "dict", "items": [[1, "non-string-key"]]},
         {"__checkpoint_kind__": "dict", "items": [], "unexpected": True},
+        {"__checkpoint_kind__": "dict", "items": [["duplicate", 1], ["duplicate", 2]]},
     ],
 )
 def test_v2_rejects_malformed_typed_dict_wrappers(malformed):
