@@ -841,9 +841,14 @@ def test_restore_empty_chronicle_preserves_valid_counter(
 ):
     """Una crónica vacía también conserva un contador válido preexistente."""
     engine = SimEngine(small_world, races, governments, seed=17)
-    engine.chronicle._next_event_id = 42
+    state = checkpoint_to_dict(engine)
+    # El constructor crea eventos iniciales; vaciar explícitamente la crónica
+    # serializada para probar el caso de una crónica realmente vacía.
+    state["chronicle"]["events"] = []
+    state["chronicle"]["_by_kingdom"] = {}
+    state["chronicle"]["_next_event_id"] = 42
 
-    restored = engine_from_checkpoint(checkpoint_to_dict(engine))
+    restored = engine_from_checkpoint(state)
 
     assert restored.chronicle.events == []
     assert restored.chronicle._next_event_id == 42
