@@ -754,6 +754,8 @@ def _decode_params(params: dict | None, checkpoint_version: int = 2) -> dict:
     """
     if params is None:
         return {}
+    if not isinstance(params, dict):
+        raise ValueError("Parámetros de evento inválidos en checkpoint")
     if checkpoint_version == 1:
         return _decode_params_v1(params)
     elif checkpoint_version == 2:
