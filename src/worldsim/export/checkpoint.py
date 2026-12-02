@@ -1144,6 +1144,10 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     encoded_governments = state["governments"]
     if not isinstance(encoded_governments, list):
         raise ValueError("Lista de gobiernos inválida en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_races):
+        raise ValueError("Registro de raza inválido en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_governments):
+        raise ValueError("Registro de gobierno inválido en checkpoint")
     races = [_deserialize_race(d) for d in encoded_races]
     governments = [_deserialize_government(d) for d in encoded_governments]
     # Asegurar TRIBAL_GOVERNMENT (puede no estar serializada si no fue
