@@ -2278,6 +2278,38 @@ def test_v2_rejects_malformed_typed_dict_wrappers(malformed):
         _decode_params({"payload": malformed}, 2)
 
 
+
+@pytest.mark.parametrize(
+    "map_name",
+    ["height", "temperature", "precipitation", "drainage", "biome", "prosperity", "rivers"],
+)
+def test_checkpoint_rejects_world_map_shape_mismatch(
+    small_world, races, governments, map_name
+):
+    """Los mapas de mundo deben coincidir con las dimensiones configuradas."""
+    engine = SimEngine(small_world, races, governments, seed=31)
+    state = checkpoint_to_dict(engine)
+    state["world_maps"][map_name]["shape"] = [1, 1]
+    state["world_maps"][map_name]["data"] = [[0]]
+
+    with pytest.raises(ValueError, match="Forma inválida para mapa"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("map_name", ["_occupancy", "_battle_heat"])
+def test_checkpoint_rejects_internal_map_shape_mismatch(
+    small_world, races, governments, map_name
+):
+    """Los mapas internos deben compartir la forma del mapa del mundo."""
+    engine = SimEngine(small_world, races, governments, seed=31)
+    state = checkpoint_to_dict(engine)
+    state[map_name]["shape"] = [1, 1]
+    state[map_name]["data"] = [[0]]
+
+    with pytest.raises(ValueError, match="Forma inválida para mapa interno"):
+        engine_from_checkpoint(state)
+
+
 @pytest.mark.parametrize(
     "encoded",
     [
