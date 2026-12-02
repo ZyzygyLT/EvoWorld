@@ -963,6 +963,32 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
     }
 
 
+
+def _index_unique_by_id(records, deserialize, entity_name: str):
+    """Reconstruye un índice por ID y rechaza colisiones en el checkpoint."""
+    indexed = {}
+    for record in records:
+        entity = deserialize(record)
+        if entity.id in indexed:
+            raise ValueError(
+                f"ID duplicado de {entity_name} en checkpoint: {entity.id!r}"
+            )
+        indexed[entity.id] = entity
+    return indexed
+
+
+def _kingdom_index_by_id(kingdoms: list[Kingdom]) -> dict[int, Kingdom]:
+    """Indexa reinos sin permitir que IDs repetidos redirijan referencias."""
+    indexed = {}
+    for kingdom in kingdoms:
+        if kingdom.id in indexed:
+            raise ValueError(
+                f"ID duplicado de reino en checkpoint: {kingdom.id!r}"
+            )
+        indexed[kingdom.id] = kingdom
+    return indexed
+
+
 def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     """Reconstruye un SimEngine desde un diccionario de checkpoint.
 
@@ -1067,20 +1093,15 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     engine.namegen = NameGenerator(engine.rng)
 
     # --- Reconstruir líderes, héroes y notables (primero, para re-enlace) ---
-    leaders_by_id: dict[int, Leader] = {}
-    for d in state.get("leaders", []):
-        l = _deserialize_leader(d)
-        leaders_by_id[l.id] = l
-
-    heroes_by_id: dict[int, Hero] = {}
-    for d in state.get("heroes", []):
-        h = _deserialize_hero(d)
-        heroes_by_id[h.id] = h
-
-    notables_by_id: dict[int, Notable] = {}
-    for d in state.get("notables", []):
-        n = _deserialize_notable(d)
-        notables_by_id[n.id] = n
+    leaders_by_id = _index_unique_by_id(
+        state.get("leaders", []), _deserialize_leader, "líder"
+    )
+    heroes_by_id = _index_unique_by_id(
+        state.get("heroes", []), _deserialize_hero, "héroe"
+    )
+    notables_by_id = _index_unique_by_id(
+        state.get("notables", []), _deserialize_notable, "notable"
+    )
 
     # --- Reconstruir reinos ---
     for d in state.get("kingdoms", []):
@@ -1091,8 +1112,9 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
         engine.kingdoms.append(k)
 
     # --- Reconstruir guerras (después de los reinos) ---
+    kingdoms_by_id = _kingdom_index_by_id(engine.kingdoms)
     for d in state.get("wars", []):
-        w = _deserialize_war(d, {k.id: k for k in engine.kingdoms})
+        w = _deserialize_war(d, kingdoms_by_id)
         engine.wars.append(w)
 
     # --- Reconstruir bestias ---
