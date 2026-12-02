@@ -877,6 +877,8 @@ def _serialize_event(e: Event, checkpoint_version: int = 2) -> dict[str, Any]:
 
 
 def _deserialize_event(d: dict[str, Any], checkpoint_version: int = 2) -> Event:
+    if not isinstance(d, dict):
+        raise ValueError("Registro de evento inválido en checkpoint")
     event_type_name = d.get("type")
     try:
         event_type = EventType[event_type_name]
@@ -899,14 +901,24 @@ def _deserialize_event(d: dict[str, Any], checkpoint_version: int = 2) -> Event:
     ):
         raise ValueError("Referencias de reino inválidas en evento de checkpoint")
 
+    text_value = d.get("text")
+    if not isinstance(text_value, str):
+        raise ValueError("Texto de evento inválido en checkpoint")
+    msg_key = d.get("msg_key", "")
+    if not isinstance(msg_key, str):
+        raise ValueError("Clave de mensaje de evento inválida en checkpoint")
+    params = _decode_params(d.get("params", {}), checkpoint_version)
+    if not isinstance(params, dict):
+        raise ValueError("Parámetros de evento inválidos en checkpoint")
+
     return Event(
         id=event_id,
         month=month,
         type=event_type,
-        text=d["text"],
+        text=text_value,
         kingdom_ids=tuple(kingdom_ids),
-        params=_decode_params(d.get("params", {}), checkpoint_version),
-        msg_key=d.get("msg_key", ""),
+        params=params,
+        msg_key=msg_key,
     )
 
 
@@ -1213,12 +1225,21 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
 
     # --- Reconstruir crónica ---
     chronicle_state = state.get("chronicle", {})
+    if not isinstance(chronicle_state, dict):
+        raise ValueError("Crónica inválida en checkpoint")
+    encoded_events = chronicle_state.get("events", [])
+    if not isinstance(encoded_events, list):
+        raise ValueError("Lista de eventos inválida en checkpoint")
     seen_event_ids = set()
-    for d in chronicle_state.get("events", []):
+    previous_event_id = 0
+    for d in encoded_events:
         e = _deserialize_event(d, checkpoint_version)
         if e.id in seen_event_ids:
             raise ValueError(f"ID duplicado de evento en checkpoint: {e.id!r}")
+        if e.id <= previous_event_id:
+            raise ValueError("IDs de eventos fuera de orden en checkpoint")
         seen_event_ids.add(e.id)
+        previous_event_id = e.id
         engine.chronicle.events.append(e)
         # Los eventos históricos pueden referirse a reinos ya caídos o
         # absorbidos; no exigir que sus IDs sigan en engine.kingdoms.
