@@ -1202,8 +1202,24 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     encoded_fallen = state.get("fallen", [])
     if not isinstance(encoded_fallen, list):
         raise ValueError("Lista de reinos caídos inválida en checkpoint")
-    if any(not isinstance(item, dict) for item in encoded_fallen):
-        raise ValueError("Registro de reino caído inválido en checkpoint")
+    for item in encoded_fallen:
+        if not isinstance(item, dict):
+            raise ValueError("Registro de reino caído inválido en checkpoint")
+        if not {"name", "race", "color", "month", "at_war"}.issubset(item):
+            raise ValueError("Registro de reino caído incompleto en checkpoint")
+        if not isinstance(item["name"], str) or not isinstance(item["race"], str):
+            raise ValueError("Nombre o raza inválidos en registro de reino caído")
+        color = item["color"]
+        if (
+            not isinstance(color, (list, tuple))
+            or len(color) != 3
+            or any(type(channel) is not int or not 0 <= channel <= 255 for channel in color)
+        ):
+            raise ValueError("Color inválido en registro de reino caído")
+        if type(item["month"]) is not int or item["month"] < 0:
+            raise ValueError("Mes inválido en registro de reino caído")
+        if type(item["at_war"]) is not bool:
+            raise ValueError("Estado de guerra inválido en registro de reino caído")
     engine.fallen = list(encoded_fallen)
     engine._color_counter = int(state.get("_color_counter", 0))
 
