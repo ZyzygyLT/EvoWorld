@@ -2981,3 +2981,25 @@ def test_checkpoint_preserves_valid_fallen_record(small_world, races, government
     restored = engine_from_checkpoint(state)
 
     assert restored.fallen == [fallen]
+
+
+@pytest.mark.parametrize("invalid_month", [None, True, False, -1, 1.5, "12", [], {}])
+def test_checkpoint_rejects_invalid_top_level_month(
+    small_world, races, governments, invalid_month
+):
+    engine = SimEngine(small_world, races, governments, seed=137)
+    state = checkpoint_to_dict(engine)
+    state["month"] = invalid_month
+
+    with pytest.raises(ValueError, match="Mes del checkpoint inválido"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_accepts_zero_top_level_month(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=139)
+    state = checkpoint_to_dict(engine)
+    state["month"] = 0
+
+    restored = engine_from_checkpoint(state)
+
+    assert restored.month == 0
