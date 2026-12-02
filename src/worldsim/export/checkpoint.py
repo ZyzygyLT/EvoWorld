@@ -1240,6 +1240,20 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
                 f"Forma inválida para mapa interno {name!r}: "
                 f"esperada {expected_shape}, encontrada {array.shape}"
             )
+    if engine._occupancy.dtype.kind not in "iu" or (engine._occupancy < 0).any():
+        raise ValueError(
+            "Valores inválidos para mapa interno '_occupancy': "
+            "se esperaban enteros no negativos"
+        )
+    if (
+        engine._battle_heat.dtype.kind != "f"
+        or not np.isfinite(engine._battle_heat).all()
+        or (engine._battle_heat < 0.0).any()
+    ):
+        raise ValueError(
+            "Valores inválidos para mapa interno '_battle_heat': "
+            "se esperaban flotantes finitos no negativos"
+        )
     engine._next_war_id = int(state["_next_war_id"])
     engine._next_leader_id = int(state["_next_leader_id"])
     engine._next_hero_id = int(state["_next_hero_id"])
