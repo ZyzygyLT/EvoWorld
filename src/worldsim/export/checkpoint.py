@@ -1197,14 +1197,23 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     engine.namegen = NameGenerator(engine.rng)
 
     # --- Reconstruir líderes, héroes y notables (primero, para re-enlace) ---
+    encoded_leaders = state.get("leaders", [])
+    encoded_heroes = state.get("heroes", [])
+    encoded_notables = state.get("notables", [])
+    if not isinstance(encoded_leaders, list):
+        raise ValueError("Lista de líderes inválida en checkpoint")
+    if not isinstance(encoded_heroes, list):
+        raise ValueError("Lista de héroes inválida en checkpoint")
+    if not isinstance(encoded_notables, list):
+        raise ValueError("Lista de notables inválida en checkpoint")
     leaders_by_id = _index_unique_by_id(
-        state.get("leaders", []), _deserialize_leader, "líder"
+        encoded_leaders, _deserialize_leader, "líder"
     )
     heroes_by_id = _index_unique_by_id(
-        state.get("heroes", []), _deserialize_hero, "héroe"
+        encoded_heroes, _deserialize_hero, "héroe"
     )
     notables_by_id = _index_unique_by_id(
-        state.get("notables", []), _deserialize_notable, "notable"
+        encoded_notables, _deserialize_notable, "notable"
     )
 
     # --- Reconstruir reinos ---
