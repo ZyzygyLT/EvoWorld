@@ -856,6 +856,11 @@ def _deserialize_event(d: dict[str, Any], checkpoint_version: int = 2) -> Event:
 # ---------------------------------------------------------------------------
 
 def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_VERSION) -> dict[str, Any]:
+    if type(checkpoint_version) is not int or checkpoint_version not in (1, 2):
+        raise ValueError(
+            f"Versión de checkpoint incompatible: "
+            f"esperada 1 o 2, encontrada {checkpoint_version!r}"
+        )
     """Convierte un SimEngine completo a un diccionario JSON-serializable.
 
     Incluye todo el estado mutable necesario para reconstruir el motor
