@@ -2369,3 +2369,25 @@ def test_checkpoint_rejects_duplicate_kingdom_ids(small_world, races, government
 
     with pytest.raises(ValueError, match="ID duplicado de reino"):
         engine_from_checkpoint(state)
+
+
+
+def test_checkpoint_rejects_leader_linked_to_wrong_kingdom(small_world, races, governments):
+    """Una referencia válida por ID no puede enlazar un líder de otro reino."""
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+
+    kingdom = next(
+        (item for item in state["kingdoms"] if item.get("leader_id") is not None),
+        None,
+    )
+    assert kingdom is not None, "La simulación debe producir al menos un líder"
+    leader = next(
+        item for item in state["leaders"] if item["id"] == kingdom["leader_id"]
+    )
+    leader["kingdom_id"] = kingdom["id"] + 100000
+
+    with pytest.raises(ValueError, match="no pertenece al reino"):
+        engine_from_checkpoint(state)
