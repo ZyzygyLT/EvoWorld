@@ -816,6 +816,43 @@ def test_register_new_event_after_restore_no_collision(
     assert restored.chronicle._next_event_id == next_id + 1
 
 
+def test_restore_checkpoint_preserves_valid_counter_gap(
+    small_world, races, governments
+):
+    """Un contador válido por encima del máximo conserva su reserva de IDs."""
+    engine = SimEngine(small_world, races, governments, seed=13)
+    for _ in range(30):
+        engine.tick()
+    max_id = max((event.id for event in engine.chronicle.events), default=0)
+    reserved_next_id = max_id + 25
+    engine.chronicle._next_event_id = reserved_next_id
+
+    restored = engine_from_checkpoint(checkpoint_to_dict(engine))
+
+    assert restored.chronicle._next_event_id == reserved_next_id
+    event = restored.chronicle.log(
+        restored.month, EventType.WORLD_AGE, "reserved ID", (), {}, ""
+    )
+    assert event.id == reserved_next_id
+
+
+def test_restore_empty_chronicle_preserves_valid_counter(
+    small_world, races, governments
+):
+    """Una crónica vacía también conserva un contador válido preexistente."""
+    engine = SimEngine(small_world, races, governments, seed=17)
+    engine.chronicle._next_event_id = 42
+
+    restored = engine_from_checkpoint(checkpoint_to_dict(engine))
+
+    assert restored.chronicle.events == []
+    assert restored.chronicle._next_event_id == 42
+    event = restored.chronicle.log(
+        restored.month, EventType.WORLD_AGE, "first event", (), {}, ""
+    )
+    assert event.id == 42
+
+
 def test_restore_checkpoint_with_inconsistent_counter(
     small_world, races, governments
 ):
