@@ -491,7 +491,31 @@ def _deserialize_war(
 ) -> War:
     side_a = kingdoms_by_id[d["side_a_id"]]
     side_b = kingdoms_by_id[d["side_b_id"]]
+    if side_a is side_b:
+        raise ValueError(f"La guerra {d['id']!r} no puede enfrentar un reino consigo mismo")
+
     victor = kingdoms_by_id[d["victor_id"]] if d.get("victor_id") is not None else None
+    if victor is not None and victor not in (side_a, side_b):
+        raise ValueError(
+            f"El vencedor de la guerra {d['id']!r} no pertenece a ninguno de sus bandos principales"
+        )
+
+    cob_ids_a = d.get("cobelligerents_a", [])
+    cob_ids_b = d.get("cobelligerents_b", [])
+    if len(cob_ids_a) != len(set(cob_ids_a)):
+        raise ValueError(f"La guerra {d['id']!r} contiene cobeligerantes duplicados en el bando A")
+    if len(cob_ids_b) != len(set(cob_ids_b)):
+        raise ValueError(f"La guerra {d['id']!r} contiene cobeligerantes duplicados en el bando B")
+    if set(cob_ids_a) & set(cob_ids_b):
+        raise ValueError(f"La guerra {d['id']!r} asigna un cobeligerante a ambos bandos")
+
+    cobelligerents_a = [kingdoms_by_id[cid] for cid in cob_ids_a]
+    cobelligerents_b = [kingdoms_by_id[cid] for cid in cob_ids_b]
+    primary_ids = {side_a.id, side_b.id}
+    if primary_ids & (set(cob_ids_a) | set(cob_ids_b)):
+        raise ValueError(
+            f"La guerra {d['id']!r} repite un bando principal como cobeligerante"
+        )
 
     w = War(
         id=d["id"],
@@ -505,8 +529,8 @@ def _deserialize_war(
         battles=int(d["battles"]),
         total_dead=int(d["total_dead"]),
         battle_sites=[tuple(bs) for bs in d.get("battle_sites", [])],
-        cobelligerents_a=[kingdoms_by_id[cid] for cid in d.get("cobelligerents_a", [])],
-        cobelligerents_b=[kingdoms_by_id[cid] for cid in d.get("cobelligerents_b", [])],
+        cobelligerents_a=cobelligerents_a,
+        cobelligerents_b=cobelligerents_b,
     )
     return w
 
@@ -1126,7 +1150,12 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
 
     # --- Reconstruir guerras (después de los reinos) ---
     kingdoms_by_id = _kingdom_index_by_id(engine.kingdoms)
+    seen_war_ids = set()
     for d in state.get("wars", []):
+        war_id = d["id"]
+        if war_id in seen_war_ids:
+            raise ValueError(f"ID duplicado de guerra en checkpoint: {war_id!r}")
+        seen_war_ids.add(war_id)
         w = _deserialize_war(d, kingdoms_by_id)
         engine.wars.append(w)
 
