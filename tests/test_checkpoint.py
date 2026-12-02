@@ -3003,3 +3003,36 @@ def test_checkpoint_accepts_zero_top_level_month(small_world, races, governments
     restored = engine_from_checkpoint(state)
 
     assert restored.month == 0
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("width", True), ("width", 0), ("width", "64"),
+        ("height", False), ("height", -1), ("height", 32.5),
+        ("seed", True), ("seed", -1), ("seed", "7"),
+        ("big_hills", True), ("big_hills", -1), ("small_hills", 1.5),
+        ("rivers", False), ("rivers", -2),
+        ("margin", True), ("margin", float("nan")),
+        ("margin", float("inf")), ("sea_level", "0.2"),
+        ("sea_level", float("-inf")),
+    ],
+)
+def test_checkpoint_rejects_invalid_world_config_fields(
+    small_world, races, governments, field, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=149)
+    state = checkpoint_to_dict(engine)
+    state["world_config"][field] = invalid_value
+
+    with pytest.raises(ValueError, match="Configuración de mundo inválida"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_accepts_valid_world_config(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=151)
+    state = checkpoint_to_dict(engine)
+
+    restored = engine_from_checkpoint(state)
+
+    assert restored.world.config == engine.world.config
