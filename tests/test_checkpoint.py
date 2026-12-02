@@ -2761,3 +2761,16 @@ def test_checkpoint_rejects_non_mapping_beast_entries(
 
     with pytest.raises(ValueError, match="Registro de bestia inválido"):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_relations", [None, [], "relations", 42])
+def test_checkpoint_rejects_non_mapping_relations(
+    small_world, races, governments, invalid_relations
+):
+    """Las relaciones diplomáticas deben estar codificadas como un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=71)
+    state = checkpoint_to_dict(engine)
+    state["relations"] = invalid_relations
+
+    with pytest.raises(ValueError, match="Mapa de relaciones diplomáticas inválido"):
+        engine_from_checkpoint(state)
