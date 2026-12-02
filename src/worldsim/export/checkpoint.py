@@ -1099,6 +1099,9 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
             f"Tipo de checkpoint inválido: "
             f"{state.get('_checkpoint_type')!r}"
         )
+    checkpoint_month = state.get("month")
+    if type(checkpoint_month) is not int or checkpoint_month < 0:
+        raise ValueError("Mes del checkpoint inválido: se esperaba un entero no negativo")
 
     # --- Reconstruir mundo base ---
     world_config = _deserialize_world_config(state["world_config"])
@@ -1165,7 +1168,7 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     engine.governments = governments
     engine.rng = _decode_rng_state(state["rng_state"])
     engine.namegen = None  # se recreará abajo con el RNG restaurado
-    engine.month = int(state["month"])
+    engine.month = checkpoint_month
     engine.chronicle = Chronicle()
     engine.kingdoms = []
     engine.wars = []
