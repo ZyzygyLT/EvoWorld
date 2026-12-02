@@ -1082,6 +1082,9 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     Valida la versión y lanza ValueError si el formato es incompatible o
     el checkpoint está corrupto. No se confía ciegamente en el contenido.
     """
+    if not isinstance(state, dict):
+        raise ValueError("Checkpoint inválido: se esperaba un objeto/diccionario")
+
     # --- Validación de versión y tipo ---
     checkpoint_version = state.get("_checkpoint_version")
     if type(checkpoint_version) is not int or checkpoint_version not in (1, 2):
