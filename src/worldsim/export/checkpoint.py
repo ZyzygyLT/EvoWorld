@@ -1231,8 +1231,13 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
 
     # --- Reconstruir guerras (después de los reinos) ---
     kingdoms_by_id = _kingdom_index_by_id(engine.kingdoms)
+    encoded_wars = state.get("wars", [])
+    if not isinstance(encoded_wars, list):
+        raise ValueError("Lista de guerras inválida en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_wars):
+        raise ValueError("Registro de guerra inválido en checkpoint")
     seen_war_ids = set()
-    for d in state.get("wars", []):
+    for d in encoded_wars:
         war_id = d["id"]
         if war_id in seen_war_ids:
             raise ValueError(f"ID duplicado de guerra en checkpoint: {war_id!r}")
