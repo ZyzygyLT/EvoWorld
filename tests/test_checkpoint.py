@@ -3040,3 +3040,59 @@ def test_checkpoint_accepts_valid_world_config(small_world, races, governments):
     restored = engine_from_checkpoint(state)
 
     assert restored.world.config == engine.world.config
+
+
+# ---------------------------------------------------------------------------
+# Integridad de valores en los mapas del checkpoint
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("map_name", "invalid_value"),
+    [
+        ("height", 1.5),
+        ("temperature", float("nan")),
+        ("precipitation", -0.1),
+        ("drainage", float("inf")),
+        ("prosperity", 1.1),
+        ("biome", 7),
+    ],
+)
+def test_checkpoint_rejects_invalid_world_map_values(
+    small_world, races, governments, map_name, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=157)
+    state = checkpoint_to_dict(engine)
+    state["world_maps"][map_name]["data"][0][0] = invalid_value
+
+    with pytest.raises(ValueError, match="(Valores inválidos|Valores fuera de rango)"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_non_boolean_rivers_map(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=163)
+    state = checkpoint_to_dict(engine)
+    state["world_maps"]["rivers"]["dtype"] = "float32"
+
+    with pytest.raises(ValueError, match="Tipo inválido para mapa 'rivers'"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("_occupancy", -1, "enteros no negativos"),
+        ("_battle_heat", float("nan"), "flotantes finitos no negativos"),
+        ("_battle_heat", -0.5, "flotantes finitos no negativos"),
+    ],
+)
+def test_checkpoint_rejects_invalid_internal_map_values(
+    small_world, races, governments, field, invalid_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=167)
+    state = checkpoint_to_dict(engine)
+    state[field]["data"][0][0] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
