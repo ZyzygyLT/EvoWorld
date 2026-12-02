@@ -2259,3 +2259,20 @@ def test_v2_deterministic_continuation_after_restore(
         assert ev1.params == ev2.params, (
             f"Params difieren en evento {ev1.id}"
         )
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        {"__checkpoint_kind__": "dict"},
+        {"__checkpoint_kind__": "dict", "items": "not-a-list"},
+        {"__checkpoint_kind__": "dict", "items": [["valid", 1], ["broken"]]},
+        {"__checkpoint_kind__": "dict", "items": [[1, "non-string-key"]]},
+        {"__checkpoint_kind__": "dict", "items": [], "unexpected": True},
+    ],
+)
+def test_v2_rejects_malformed_typed_dict_wrappers(malformed):
+    """Los envoltorios v2 incompletos o ambiguos no deben perder datos en silencio."""
+    from worldsim.export.checkpoint import _decode_params
+
+    with pytest.raises(ValueError, match="Envoltorio de diccionario v2 inválido"):
+        _decode_params({"payload": malformed}, 2)
