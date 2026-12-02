@@ -212,6 +212,18 @@ def test_continued_simulation_matches(small_world, races, governments):
     assert (e1._occupancy == e2._occupancy).all()
     assert (e1._battle_heat == e2._battle_heat).all()
 
+    # Compare the complete canonical checkpoint, including RNG state, maps,
+    # object metadata, event indexes, and every serialized simulation field.
+    canonical_a = json.dumps(
+        checkpoint_to_dict(e1), ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    )
+    canonical_b = json.dumps(
+        checkpoint_to_dict(e2), ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    )
+    assert canonical_a == canonical_b, "El checkpoint completo difiere tras restaurar"
+
 
 # ---------------------------------------------------------------------------
 # 5. Verificar que el RNG continúa desde exactamente el mismo punto
