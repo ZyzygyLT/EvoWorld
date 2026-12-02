@@ -84,7 +84,8 @@ def _is_encoded_ndarray(d: Any) -> bool:
     NumPy codificado con el marcador reservado."""
     return (
         isinstance(d, dict)
-        and d.get("__checkpoint_array__") == 1
+        and type(d.get("__checkpoint_array__")) is int
+        and d["__checkpoint_array__"] == 1
         and "dtype" in d
         and "shape" in d
         and "data" in d
@@ -113,7 +114,10 @@ def _decode_ndarray(d: dict[str, Any]) -> np.ndarray:
         )
 
     try:
-        return np.array(d["data"], dtype=np.dtype(dtype)).reshape(shape)
+        decoded_dtype = np.dtype(dtype)
+        if decoded_dtype.kind not in "biuf":
+            raise ValueError("dtype no numérico compatible")
+        return np.array(d["data"], dtype=decoded_dtype).reshape(shape)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("Formato de array NumPy inválido: dtype, shape o data incompatibles") from exc
 
