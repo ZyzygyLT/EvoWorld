@@ -1166,9 +1166,28 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
 
     # --- Reconstruir relaciones ---
     for key, rel_name in state.get("relations", {}).items():
-        a_str, b_str = key.split("|")
-        a_id, b_id = int(a_str), int(b_str)
-        engine.relations[(a_id, b_id)] = Relation[rel_name]
+        try:
+            a_str, b_str = key.split("|")
+            a_id, b_id = int(a_str), int(b_str)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError(f"Clave de relación diplomática inválida: {key!r}") from exc
+        if a_id == b_id:
+            raise ValueError(
+                f"La relación diplomática no puede conectar el reino {a_id!r} consigo mismo"
+            )
+        if key != f"{min(a_id, b_id)}|{max(a_id, b_id)}":
+            raise ValueError(f"Clave de relación diplomática no canónica: {key!r}")
+        if a_id not in kingdoms_by_id or b_id not in kingdoms_by_id:
+            raise ValueError(
+                f"La relación diplomática {key!r} referencia un reino inexistente"
+            )
+        try:
+            relation = Relation[rel_name]
+        except (KeyError, TypeError) as exc:
+            raise ValueError(
+                f"Tipo de relación diplomática inválido para {key!r}: {rel_name!r}"
+            ) from exc
+        engine.relations[(a_id, b_id)] = relation
 
     # --- Reconstruir crónica ---
     chronicle_state = state.get("chronicle", {})
