@@ -877,12 +877,34 @@ def _serialize_event(e: Event, checkpoint_version: int = 2) -> dict[str, Any]:
 
 
 def _deserialize_event(d: dict[str, Any], checkpoint_version: int = 2) -> Event:
+    event_type_name = d.get("type")
+    try:
+        event_type = EventType[event_type_name]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(
+            f"Tipo de evento inválido en checkpoint: {event_type_name!r}"
+        ) from exc
+
+    event_id = d.get("id")
+    if not isinstance(event_id, int) or isinstance(event_id, bool) or event_id < 1:
+        raise ValueError(f"ID de evento inválido en checkpoint: {event_id!r}")
+
+    month = d.get("month")
+    if not isinstance(month, int) or isinstance(month, bool) or month < 0:
+        raise ValueError(f"Mes de evento inválido en checkpoint: {month!r}")
+
+    kingdom_ids = d.get("kingdom_ids", [])
+    if not isinstance(kingdom_ids, (list, tuple)) or any(
+        not isinstance(kid, int) or isinstance(kid, bool) for kid in kingdom_ids
+    ):
+        raise ValueError("Referencias de reino inválidas en evento de checkpoint")
+
     return Event(
-        id=d["id"],
-        month=d["month"],
-        type=EventType[d["type"]],
+        id=event_id,
+        month=month,
+        type=event_type,
         text=d["text"],
-        kingdom_ids=tuple(d.get("kingdom_ids", [])),
+        kingdom_ids=tuple(kingdom_ids),
         params=_decode_params(d.get("params", {}), checkpoint_version),
         msg_key=d.get("msg_key", ""),
     )
@@ -1191,9 +1213,15 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
 
     # --- Reconstruir crónica ---
     chronicle_state = state.get("chronicle", {})
+    seen_event_ids = set()
     for d in chronicle_state.get("events", []):
         e = _deserialize_event(d, checkpoint_version)
+        if e.id in seen_event_ids:
+            raise ValueError(f"ID duplicado de evento en checkpoint: {e.id!r}")
+        seen_event_ids.add(e.id)
         engine.chronicle.events.append(e)
+        # Los eventos históricos pueden referirse a reinos ya caídos o
+        # absorbidos; no exigir que sus IDs sigan en engine.kingdoms.
         for kid in e.kingdom_ids:
             engine.chronicle._by_kingdom.setdefault(kid, []).append(e)
 
