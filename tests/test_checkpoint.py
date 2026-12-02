@@ -2467,3 +2467,30 @@ def test_checkpoint_rejects_cobelligerent_on_both_war_sides(
     with pytest.raises(ValueError, match="asigna un cobeligerante a ambos bandos"):
         engine_from_checkpoint(state)
 
+@pytest.mark.parametrize(
+    ("relation_key", "relation_name", "message"),
+    [
+        ("self", "PEACE", "no puede conectar el reino"),
+        ("reverse", "PEACE", "no canónica"),
+        ("missing", "PEACE", "reino inexistente"),
+        ("normal", "NOT_A_RELATION", "Tipo de relación diplomática inválido"),
+    ],
+)
+def test_checkpoint_rejects_invalid_diplomatic_relation(
+    engine, relation_key, relation_name, message
+):
+    state = checkpoint_to_dict(engine)
+    first, second = sorted(k.id for k in engine.kingdoms)[:2]
+    if relation_key == "self":
+        key = f"{first}|{first}"
+    elif relation_key == "reverse":
+        key = f"{second}|{first}"
+    elif relation_key == "missing":
+        key = f"{first}|999999999"
+    else:
+        key = f"{first}|{second}"
+    state["relations"][key] = relation_name
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
