@@ -966,7 +966,7 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     """
     # --- Validación de versión y tipo ---
     checkpoint_version = state.get("_checkpoint_version")
-    if checkpoint_version not in (1, 2):
+    if type(checkpoint_version) is not int or checkpoint_version not in (1, 2):
         raise ValueError(
             f"Versión de checkpoint incompatible: "
             f"esperada 1 o 2, encontrada {checkpoint_version!r}"
