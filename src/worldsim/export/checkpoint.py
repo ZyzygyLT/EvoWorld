@@ -979,8 +979,27 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
 
     # --- Reconstruir mundo base ---
     world_config = _deserialize_world_config(state["world_config"])
+    expected_shape = (world_config.height, world_config.width)
+    required_world_maps = (
+        "height", "temperature", "precipitation", "drainage",
+        "biome", "prosperity", "rivers",
+    )
     world_maps_encoded = state["world_maps"]
-    world_maps = {name: _decode_ndarray(world_maps_encoded[name]) for name in world_maps_encoded}
+    missing_maps = [name for name in required_world_maps if name not in world_maps_encoded]
+    if missing_maps:
+        raise ValueError(
+            f"Mapas de mundo ausentes en checkpoint: {', '.join(missing_maps)}"
+        )
+    world_maps = {
+        name: _decode_ndarray(world_maps_encoded[name])
+        for name in required_world_maps
+    }
+    for name, array in world_maps.items():
+        if array.shape != expected_shape:
+            raise ValueError(
+                f"Forma inválida para mapa {name!r}: "
+                f"esperada {expected_shape}, encontrada {array.shape}"
+            )
 
     world = World(
         config=world_config,
@@ -1019,6 +1038,15 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     engine.relations = {}
     engine._occupancy = _decode_ndarray(state["_occupancy"])
     engine._battle_heat = _decode_ndarray(state["_battle_heat"])
+    for name, array in (
+        ("_occupancy", engine._occupancy),
+        ("_battle_heat", engine._battle_heat),
+    ):
+        if array.shape != expected_shape:
+            raise ValueError(
+                f"Forma inválida para mapa interno {name!r}: "
+                f"esperada {expected_shape}, encontrada {array.shape}"
+            )
     engine._next_war_id = int(state["_next_war_id"])
     engine._next_leader_id = int(state["_next_leader_id"])
     engine._next_hero_id = int(state["_next_hero_id"])
