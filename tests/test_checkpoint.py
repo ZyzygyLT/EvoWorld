@@ -2855,3 +2855,29 @@ def test_checkpoint_rejects_non_mapping_war_entries(
 
     with pytest.raises(ValueError, match="Registro de guerra inválido"):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_fallen", [None, {}, "fallen", 42])
+def test_checkpoint_rejects_non_list_fallen(
+    small_world, races, governments, invalid_fallen
+):
+    """Los reinos caídos deben estar codificados como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=101)
+    state = checkpoint_to_dict(engine)
+    state["fallen"] = invalid_fallen
+
+    with pytest.raises(ValueError, match="Lista de reinos caídos inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_fallen_entry", [None, [], "fallen", 42])
+def test_checkpoint_rejects_non_mapping_fallen_entries(
+    small_world, races, governments, invalid_fallen_entry
+):
+    """Cada memorial de reino caído debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=103)
+    state = checkpoint_to_dict(engine)
+    state["fallen"] = [invalid_fallen_entry]
+
+    with pytest.raises(ValueError, match="Registro de reino caído inválido"):
+        engine_from_checkpoint(state)
