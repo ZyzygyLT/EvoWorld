@@ -3347,6 +3347,54 @@ def test_checkpoint_rejects_invalid_internal_map_values(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("name", "", "Nombre inválido para sitio"),
+        ("category", None, "Categoría inválida para sitio"),
+        ("is_capital", 1, "Indicador de capital inválido"),
+        ("is_capital", "false", "Indicador de capital inválido"),
+        ("population", True, "Campo 'population' inválido"),
+        ("population", float("nan"), "Campo 'population' inválido"),
+        ("population", -1, "Campo 'population' inválido"),
+        ("popcap", float("inf"), "Campo 'popcap' inválido"),
+        ("popcap", -1, "Campo 'popcap' inválido"),
+        ("traits", [], "Rasgos inválidos para sitio"),
+    ],
+)
+def test_checkpoint_rejects_invalid_site_fields(
+    small_world, races, governments, field, invalid_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=173)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    state["kingdoms"][0]["sites"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("trait_value", "message"),
+    [
+        (True, "Rasgo inválido para sitio"),
+        (float("nan"), "Rasgo inválido para sitio"),
+        (-0.1, "Rasgo inválido para sitio"),
+        (1.1, "Rasgo inválido para sitio"),
+    ],
+)
+def test_checkpoint_rejects_invalid_site_trait_values(
+    small_world, races, governments, trait_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=179)
+    state = checkpoint_to_dict(engine)
+    site = state["kingdoms"][0]["sites"][0]
+    site["traits"]["fertility"] = trait_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
 def test_checkpoint_rejects_site_outside_world_bounds(
     small_world, races, governments
 ):
