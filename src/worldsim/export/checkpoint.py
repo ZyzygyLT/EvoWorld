@@ -486,6 +486,10 @@ def _deserialize_kingdom(
     if leader_id is not None:
         if type(leader_id) is not int or leader_id < 1:
             raise ValueError(f"Referencia a líder inválida para el reino {k.id!r}: {leader_id!r}")
+        if leader_id not in leaders_by_id:
+            raise ValueError(
+                f"El reino {k.id!r} referencia un líder inexistente: {leader_id!r}"
+            )
         k.leader = leaders_by_id[leader_id]
         if k.leader.kingdom_id != k.id:
             raise ValueError(
@@ -495,6 +499,10 @@ def _deserialize_kingdom(
     if hero_id is not None:
         if type(hero_id) is not int or hero_id < 1:
             raise ValueError(f"Referencia a héroe inválida para el reino {k.id!r}: {hero_id!r}")
+        if hero_id not in heroes_by_id:
+            raise ValueError(
+                f"El reino {k.id!r} referencia un héroe inexistente: {hero_id!r}"
+            )
         k.hero = heroes_by_id[hero_id]
         if k.hero.kingdom_id != k.id:
             raise ValueError(
