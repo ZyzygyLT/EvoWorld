@@ -637,6 +637,13 @@ def _deserialize_war(
             f"Total de bajas inválido para la guerra {d.get('id')!r}: {total_dead!r}"
         )
 
+    for field in ("name", "cause"):
+        if not isinstance(d[field], str):
+            raise ValueError(
+                f"Campo {field!r} inválido para la guerra {d.get('id')!r}: "
+                "se esperaba texto"
+            )
+
     battle_sites = d.get("battle_sites", [])
     if not isinstance(battle_sites, list):
         raise ValueError(f"Lista de sitios de batalla inválida para la guerra {d['id']!r}")
