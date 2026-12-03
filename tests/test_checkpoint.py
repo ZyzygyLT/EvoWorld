@@ -3334,6 +3334,28 @@ def test_checkpoint_rejects_unsigned_occupancy_dtype(small_world, races, governm
 # Tipado estricto de referencias entre entidades
 # ---------------------------------------------------------------------------
 
+def test_checkpoint_rejects_missing_kingdom_figure_reference(
+    small_world, races, governments, field
+):
+    engine = SimEngine(small_world, races, governments, seed=211)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = next((k for k in state["kingdoms"] if k[field] is not None), None)
+    if kingdom is None:
+        pytest.skip(f"No hay referencia {field} en el checkpoint")
+    records_key = "leaders" if field == "leader_id" else "heroes"
+    missing_id = max((item["id"] for item in state[records_key]), default=0) + 10000
+    kingdom[field] = missing_id
+    entity_name = "líder" if field == "leader_id" else "héroe"
+
+    with pytest.raises(ValueError, match=f"{entity_name} inexistente"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("field", ["leader_id", "hero_id"])
+
+
 @pytest.mark.parametrize("field", ["leader_id", "hero_id"])
 def test_checkpoint_rejects_boolean_kingdom_figure_reference(
     small_world, races, governments, field
