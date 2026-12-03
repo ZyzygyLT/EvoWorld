@@ -2661,6 +2661,17 @@ def test_checkpoint_rejects_malformed_war_battle_sites(
         engine_from_checkpoint(state)
 
 
+@pytest.mark.parametrize("coordinate", [(-1, 0), (0, -1), (999, 0), (0, 999)])
+def test_checkpoint_rejects_out_of_bounds_war_battle_sites(
+    small_world, races, governments, coordinate
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    state["wars"][0]["battle_sites"] = [list(coordinate)]
+
+    with pytest.raises(ValueError, match="Coordenadas fuera del mapa"):
+        engine_from_checkpoint(state)
+
+
 def test_checkpoint_rejects_war_with_same_kingdom_on_both_sides(
     small_world, races, governments
 ):
