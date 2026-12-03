@@ -255,14 +255,47 @@ def _serialize_race(r: Race) -> dict[str, Any]:
 
 
 def _deserialize_race(d: dict[str, Any]) -> Race:
+    name = d["name"]
+    if not isinstance(name, str) or not name:
+        raise ValueError("Nombre inválido para raza en checkpoint")
+
+    from worldsim.worldgen.biomes import Biome
+
+    encoded_biomes = d["preferred_biomes"]
+    valid_biomes = {int(biome) for biome in Biome}
+    if (
+        not isinstance(encoded_biomes, list)
+        or any(type(biome) is not int or biome not in valid_biomes
+               for biome in encoded_biomes)
+    ):
+        raise ValueError(f"Biomas preferidos inválidos para raza {name!r}")
+
+    form = d["form"]
+    if not isinstance(form, str) or form not in {"civilized", "tribal", "site"}:
+        raise ValueError(f"Forma inválida para raza {name!r}")
+
+    numeric_fields = {}
+    for field, minimum, maximum in (
+        ("strength", 1, 3),
+        ("size", 1, None),
+        ("reproduction", 1, None),
+        ("aggressiveness", 0, 2),
+    ):
+        value = d[field]
+        if type(value) is not int or value < minimum or (
+            maximum is not None and value > maximum
+        ):
+            raise ValueError(f"Campo {field!r} inválido para raza {name!r}")
+        numeric_fields[field] = value
+
     return Race(
-        name=d["name"],
-        preferred_biomes=tuple(d["preferred_biomes"]),
-        strength=d["strength"],
-        size=d["size"],
-        reproduction=d["reproduction"],
-        aggressiveness=d["aggressiveness"],
-        form=d["form"],
+        name=name,
+        preferred_biomes=tuple(encoded_biomes),
+        strength=numeric_fields["strength"],
+        size=numeric_fields["size"],
+        reproduction=numeric_fields["reproduction"],
+        aggressiveness=numeric_fields["aggressiveness"],
+        form=form,
     )
 
 
@@ -277,12 +310,29 @@ def _serialize_government(g: GovernmentType) -> dict[str, Any]:
 
 
 def _deserialize_government(d: dict[str, Any]) -> GovernmentType:
+    name = d["name"]
+    if not isinstance(name, str) or not name:
+        raise ValueError("Nombre inválido para gobierno en checkpoint")
+    description = d["description"]
+    if not isinstance(description, str):
+        raise ValueError(f"Descripción inválida para gobierno {name!r}")
+
+    aggressiveness = d["aggressiveness"]
+    if type(aggressiveness) is not int or aggressiveness not in (1, 2):
+        raise ValueError(f"Agresividad inválida para gobierno {name!r}")
+    militarization = d["militarization"]
+    if type(militarization) is not int or not 0 <= militarization <= 100:
+        raise ValueError(f"Militarización inválida para gobierno {name!r}")
+    tech_bonus = d["tech_bonus"]
+    if type(tech_bonus) is not int:
+        raise ValueError(f"Bonificación tecnológica inválida para gobierno {name!r}")
+
     return GovernmentType(
-        name=d["name"],
-        description=d["description"],
-        aggressiveness=d["aggressiveness"],
-        militarization=d["militarization"],
-        tech_bonus=d["tech_bonus"],
+        name=name,
+        description=description,
+        aggressiveness=aggressiveness,
+        militarization=militarization,
+        tech_bonus=tech_bonus,
     )
 
 
