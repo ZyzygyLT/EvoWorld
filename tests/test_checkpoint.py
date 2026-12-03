@@ -3468,6 +3468,26 @@ def test_checkpoint_rejects_boolean_kingdom_figure_reference(
         engine_from_checkpoint(state)
 
 
+@pytest.mark.parametrize(
+    ("collection", "message"),
+    [
+        ("races", "Nombres de raza duplicados"),
+        ("governments", "Nombres de gobierno duplicados"),
+    ],
+)
+def test_checkpoint_rejects_duplicate_race_or_government_names(
+    small_world, races, governments, collection, message
+):
+    engine = SimEngine(small_world, races, governments, seed=223)
+    state = checkpoint_to_dict(engine)
+    records = state[collection]
+    assert records
+    records.append(dict(records[0]))
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
 def test_checkpoint_rejects_missing_beast_race(small_world, races, governments):
     engine = SimEngine(small_world, races, governments, seed=229)
     state = checkpoint_to_dict(engine)
