@@ -1332,6 +1332,41 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
         )
         engine.kingdoms.append(k)
 
+    # Cada sitio activo debe corresponder a una única celda ocupada por su reino.
+    # A la inversa, no puede haber celdas ocupadas sin un sitio que las reclame.
+    site_coordinates = set()
+    for kingdom in engine.kingdoms:
+        if type(kingdom.id) is not int or kingdom.id < 0:
+            raise ValueError(
+                f"ID inválido de reino para mapa de ocupación: {kingdom.id!r}"
+            )
+        for site in kingdom.sites:
+            if type(site.x) is not int or type(site.y) is not int:
+                raise ValueError(
+                    f"Coordenadas inválidas para sitio {site.name!r}: "
+                    "se esperaban enteros"
+                )
+            if not (0 <= site.x < world_config.width and 0 <= site.y < world_config.height):
+                raise ValueError(
+                    f"Coordenadas fuera del mapa para sitio {site.name!r}: "
+                    f"({site.x}, {site.y})"
+                )
+            coordinate = (site.x, site.y)
+            if coordinate in site_coordinates:
+                raise ValueError(
+                    f"Sitios duplicados en mapa de ocupación: {coordinate!r}"
+                )
+            site_coordinates.add(coordinate)
+            if int(engine._occupancy[site.y, site.x]) != kingdom.id + 1:
+                raise ValueError(
+                    f"Mapa de ocupación inconsistente para sitio {site.name!r} "
+                    f"del reino {kingdom.id!r}"
+                )
+    if int(np.count_nonzero(engine._occupancy)) != len(site_coordinates):
+        raise ValueError(
+            "Mapa de ocupación inconsistente: contiene celdas sin un sitio asociado"
+        )
+
     # --- Reconstruir guerras (después de los reinos) ---
     kingdoms_by_id = _kingdom_index_by_id(engine.kingdoms)
     encoded_wars = state.get("wars", [])
