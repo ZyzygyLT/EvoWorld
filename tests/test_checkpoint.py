@@ -3096,3 +3096,78 @@ def test_checkpoint_rejects_invalid_internal_map_values(
 
     with pytest.raises(ValueError, match=message):
         engine_from_checkpoint(state)
+
+
+# ---------------------------------------------------------------------------
+# Correspondencia entre sitios de reinos y mapa de ocupación
+# ---------------------------------------------------------------------------
+
+
+def test_checkpoint_rejects_site_outside_world_bounds(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=173)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    state["kingdoms"][0]["sites"][0]["x"] = state["world_config"]["width"]
+
+    with pytest.raises(ValueError, match="Coordenadas fuera del mapa"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_non_integer_site_coordinates(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=179)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    state["kingdoms"][0]["sites"][0]["x"] = True
+
+    with pytest.raises(ValueError, match="Coordenadas inválidas para sitio"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_site_occupancy_mismatch(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=181)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    site = state["kingdoms"][0]["sites"][0]
+    state["_occupancy"]["data"][site["y"]][site["x"]] = 0
+
+    with pytest.raises(ValueError, match="Mapa de ocupación inconsistente para sitio"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_orphan_occupancy_cell(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=191)
+    state = checkpoint_to_dict(engine)
+    occupancy = state["_occupancy"]["data"]
+    empty_cell = next(
+        (x, y)
+        for y, row in enumerate(occupancy)
+        for x, value in enumerate(row)
+        if value == 0
+    )
+    x, y = empty_cell
+    occupancy[y][x] = state["kingdoms"][0]["id"] + 1
+
+    with pytest.raises(ValueError, match="celdas sin un sitio asociado"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_sites_on_same_cell(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=193)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    first_site = state["kingdoms"][0]["sites"][0]
+    duplicate = dict(first_site)
+    state["kingdoms"][0]["sites"].append(duplicate)
+
+    with pytest.raises(ValueError, match="Sitios duplicados en mapa de ocupación"):
+        engine_from_checkpoint(state)
