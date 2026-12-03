@@ -646,10 +646,15 @@ def _serialize_beast(b: Beast) -> dict[str, Any]:
 
 
 def _deserialize_beast(d: dict[str, Any], races_by_name: dict[str, Race]) -> Beast:
+    race_name = d["race"]
+    if race_name not in races_by_name:
+        raise ValueError(
+            f"Raza inexistente en bestia {d.get('id')!r}: {race_name!r}"
+        )
     return Beast(
         id=d["id"],
         name=d["name"],
-        race=races_by_name[d["race"]],
+        race=races_by_name[race_name],
         x=d["x"],
         y=d["y"],
         hp=int(d["hp"]),
