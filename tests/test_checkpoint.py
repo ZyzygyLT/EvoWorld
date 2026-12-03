@@ -3082,7 +3082,7 @@ def test_checkpoint_rejects_non_boolean_rivers_map(
 @pytest.mark.parametrize(
     ("field", "invalid_value", "message"),
     [
-        ("_occupancy", -1, "enteros no negativos"),
+        ("_occupancy", -1, "enteros con signo no negativos"),
         ("_battle_heat", float("nan"), "flotantes finitos no negativos"),
         ("_battle_heat", -0.5, "flotantes finitos no negativos"),
     ],
