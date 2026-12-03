@@ -543,6 +543,11 @@ def _deserialize_war(
     side_b_id = d["side_b_id"]
     if any(type(kid) is not int or kid < 0 for kid in (side_a_id, side_b_id)):
         raise ValueError(f"Referencias a bandos inválidas para la guerra {d.get('id')!r}")
+    if side_a_id not in kingdoms_by_id or side_b_id not in kingdoms_by_id:
+        missing_id = side_a_id if side_a_id not in kingdoms_by_id else side_b_id
+        raise ValueError(
+            f"La guerra {d.get('id')!r} referencia un reino inexistente: {missing_id}"
+        )
     side_a = kingdoms_by_id[side_a_id]
     side_b = kingdoms_by_id[side_b_id]
     if side_a is side_b:
@@ -551,6 +556,10 @@ def _deserialize_war(
     victor_id = d.get("victor_id")
     if victor_id is not None and (type(victor_id) is not int or victor_id < 0):
         raise ValueError(f"Referencia a vencedor inválida para la guerra {d['id']!r}: {victor_id!r}")
+    if victor_id is not None and victor_id not in kingdoms_by_id:
+        raise ValueError(
+            f"La guerra {d.get('id')!r} referencia un reino inexistente como vencedor: {victor_id}"
+        )
     victor = kingdoms_by_id[victor_id] if victor_id is not None else None
     if victor is not None and victor not in (side_a, side_b):
         raise ValueError(
@@ -570,6 +579,12 @@ def _deserialize_war(
     if set(cob_ids_a) & set(cob_ids_b):
         raise ValueError(f"La guerra {d['id']!r} asigna un cobeligerante a ambos bandos")
 
+    for kingdom_id in cob_ids_a + cob_ids_b:
+        if kingdom_id not in kingdoms_by_id:
+            raise ValueError(
+                f"La guerra {d.get('id')!r} referencia un reino inexistente "
+                f"como cobeligerante: {kingdom_id}"
+            )
     cobelligerents_a = [kingdoms_by_id[cid] for cid in cob_ids_a]
     cobelligerents_b = [kingdoms_by_id[cid] for cid in cob_ids_b]
     primary_ids = {side_a.id, side_b.id}
