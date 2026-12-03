@@ -2554,6 +2554,26 @@ def _checkpoint_with_war(small_world, races, governments):
     return state
 
 
+@pytest.mark.parametrize(
+    "reference_field",
+    ["side_a_id", "side_b_id", "victor_id", "cobelligerents_a"],
+)
+def test_checkpoint_rejects_war_references_to_missing_kingdom(
+    small_world, races, governments, reference_field
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    missing_id = max(k["id"] for k in state["kingdoms"]) + 10000
+
+    if reference_field == "cobelligerents_a":
+        war[reference_field] = [missing_id]
+    else:
+        war[reference_field] = missing_id
+
+    with pytest.raises(ValueError, match="reino inexistente"):
+        engine_from_checkpoint(state)
+
+
 def test_checkpoint_rejects_war_with_same_kingdom_on_both_sides(
     small_world, races, governments
 ):
