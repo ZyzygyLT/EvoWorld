@@ -3479,6 +3479,51 @@ def test_checkpoint_rejects_missing_beast_race(small_world, races, governments):
 
 
 @pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("id", True),
+        ("id", 1.5),
+        ("id", 0),
+        ("name", ""),
+        ("name", None),
+        ("x", True),
+        ("x", 1.5),
+        ("y", "2"),
+        ("hp", True),
+        ("hp", -1),
+        ("power", 1.5),
+        ("power", -1),
+        ("aggression", True),
+        ("aggression", -1),
+        ("aggression", 3),
+    ],
+)
+def test_checkpoint_rejects_invalid_beast_fields(
+    small_world, races, governments, field, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=229)
+    state = checkpoint_to_dict(engine)
+    assert state["beasts"]
+    state["beasts"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match="(ID inválido|Nombre inválido|Campo|Agresividad inválida)"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(("field", "invalid_value"), [("x", 10_000), ("y", 10_000)])
+def test_checkpoint_rejects_beast_coordinates_outside_world(
+    small_world, races, governments, field, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=229)
+    state = checkpoint_to_dict(engine)
+    assert state["beasts"]
+    state["beasts"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match="Coordenadas fuera del mapa para bestia"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
     ("field", "missing_value", "message"),
     [
         ("race", "__checkpoint_missing_race__", "Raza inexistente"),
