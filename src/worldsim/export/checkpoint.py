@@ -700,7 +700,7 @@ def _deserialize_beast(d: dict[str, Any], races_by_name: dict[str, Race]) -> Bea
     race_name = d["race"]
     if not isinstance(race_name, str) or race_name not in races_by_name:
         raise ValueError(
-            f"Raza inexistente o inválida en bestia {beast_id!r}: {race_name!r}"
+            f"Raza inexistente en bestia {beast_id!r}: {race_name!r}"
         )
     for field in ("x", "y", "hp", "power", "aggression"):
         value = d[field]
