@@ -1491,6 +1491,12 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
             raise ValueError(f"ID duplicado de guerra en checkpoint: {war_id!r}")
         seen_war_ids.add(war_id)
         w = _deserialize_war(d, kingdoms_by_id)
+        for x, y in w.battle_sites:
+            if not (0 <= x < world_config.width and 0 <= y < world_config.height):
+                raise ValueError(
+                    f"Coordenadas fuera del mapa en sitio de batalla de la guerra {w.id!r}: "
+                    f"({x}, {y})"
+                )
         engine.wars.append(w)
 
     # --- Reconstruir bestias ---
