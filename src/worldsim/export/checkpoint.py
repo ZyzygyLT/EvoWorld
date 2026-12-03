@@ -494,7 +494,12 @@ def _deserialize_kingdom(
             raise ValueError(
                 f"El héroe {k.hero.id!r} no pertenece al reino {k.id!r}"
             )
-    k.notables = [notables_by_id[nid] for nid in d.get("notable_ids", [])]
+    encoded_notable_ids = d.get("notable_ids", [])
+    if not isinstance(encoded_notable_ids, list):
+        raise ValueError(f"Lista de referencias a notables inválida para el reino {k.id!r}")
+    if len(encoded_notable_ids) != len(set(encoded_notable_ids)):
+        raise ValueError(f"El reino {k.id!r} contiene referencias a notables duplicadas")
+    k.notables = [notables_by_id[nid] for nid in encoded_notable_ids]
     for notable in k.notables:
         if notable.kingdom_id != k.id:
             raise ValueError(
@@ -1081,10 +1086,14 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
 
 
 def _index_unique_by_id(records, deserialize, entity_name: str):
-    """Reconstruye un índice por ID y rechaza colisiones en el checkpoint."""
+    """Reconstruye un índice por ID y rechaza IDs inválidos o duplicados."""
     indexed = {}
     for record in records:
         entity = deserialize(record)
+        if type(entity.id) is not int or entity.id < 1:
+            raise ValueError(
+                f"ID inválido de {entity_name} en checkpoint: {entity.id!r}"
+            )
         if entity.id in indexed:
             raise ValueError(
                 f"ID duplicado de {entity_name} en checkpoint: {entity.id!r}"
@@ -1254,11 +1263,12 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
             "Valores inválidos para mapa interno '_battle_heat': "
             "se esperaban flotantes finitos no negativos"
         )
-    engine._next_war_id = int(state["_next_war_id"])
-    engine._next_leader_id = int(state["_next_leader_id"])
-    engine._next_hero_id = int(state["_next_hero_id"])
-    engine._next_beast_id = int(state["_next_beast_id"])
-    engine._next_notable_id = int(state["_next_notable_id"])
+    # Se validan como enteros estrictos; no convertir bool/float/string a int.
+    engine._next_war_id = state["_next_war_id"]
+    engine._next_leader_id = state["_next_leader_id"]
+    engine._next_hero_id = state["_next_hero_id"]
+    engine._next_beast_id = state["_next_beast_id"]
+    engine._next_notable_id = state["_next_notable_id"]
     encoded_milestones = state.get("_milestones", [])
     if not isinstance(encoded_milestones, list):
         raise ValueError("Lista de hitos inválida en checkpoint")
@@ -1377,6 +1387,8 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     seen_war_ids = set()
     for d in encoded_wars:
         war_id = d["id"]
+        if type(war_id) is not int or war_id < 1:
+            raise ValueError(f"ID inválido de guerra en checkpoint: {war_id!r}")
         if war_id in seen_war_ids:
             raise ValueError(f"ID duplicado de guerra en checkpoint: {war_id!r}")
         seen_war_ids.add(war_id)
@@ -1389,9 +1401,33 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
         raise ValueError("Lista de bestias inválida en checkpoint")
     if any(not isinstance(item, dict) for item in encoded_beasts):
         raise ValueError("Registro de bestia inválido en checkpoint")
-    for d in encoded_beasts:
-        b = _deserialize_beast(d, races_by_name)
-        engine.beasts.append(b)
+    beasts_by_id = _index_unique_by_id(
+        encoded_beasts,
+        lambda d: _deserialize_beast(d, races_by_name),
+        "bestia",
+    )
+    engine.beasts = list(beasts_by_id.values())
+
+    # Los contadores deben ser enteros positivos y apuntar después del mayor
+    # ID aún presente. No se exige continuidad: algunos objetos históricos
+    # (líderes/héroes) dejan de estar activos y ya no aparecen en el checkpoint.
+    for counter_name, counter_value, records, entity_name in (
+        ("_next_war_id", engine._next_war_id, engine.wars, "guerra"),
+        ("_next_leader_id", engine._next_leader_id, leaders_by_id.values(), "líder"),
+        ("_next_hero_id", engine._next_hero_id, heroes_by_id.values(), "héroe"),
+        ("_next_beast_id", engine._next_beast_id, engine.beasts, "bestia"),
+        ("_next_notable_id", engine._next_notable_id, notables_by_id.values(), "notable"),
+    ):
+        if type(counter_value) is not int or counter_value < 1:
+            raise ValueError(
+                f"Contador {counter_name} inválido: se esperaba un entero positivo"
+            )
+        max_id = max((record.id for record in records), default=0)
+        if counter_value <= max_id:
+            raise ValueError(
+                f"Contador {counter_name} inconsistente: debe superar el ID máximo "
+                f"de {entity_name} ({max_id})"
+            )
 
     # --- Reconstruir relaciones ---
     encoded_relations = state.get("relations", {})
