@@ -3641,3 +3641,52 @@ def test_checkpoint_rejects_boolean_cobelligerent_reference(
 
     with pytest.raises(ValueError, match="Referencia a cobeligerante inválida"):
         engine_from_checkpoint(state)
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "message"),
+    [
+        ("name", "", "Nombre inválido para raza"),
+        ("preferred_biomes", "3", "Biomas preferidos inválidos"),
+        ("preferred_biomes", [999], "Biomas preferidos inválidos"),
+        ("preferred_biomes", [True], "Biomas preferidos inválidos"),
+        ("strength", True, "Campo 'strength' inválido"),
+        ("strength", 4, "Campo 'strength' inválido"),
+        ("size", 0, "Campo 'size' inválido"),
+        ("reproduction", -1, "Campo 'reproduction' inválido"),
+        ("aggressiveness", 3, "Campo 'aggressiveness' inválido"),
+        ("form", "unknown", "Forma inválida para raza"),
+    ],
+)
+def test_checkpoint_rejects_invalid_race_fields(
+    small_world, races, governments, field, bad_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=31)
+    state = checkpoint_to_dict(engine)
+    state["races"][0][field] = bad_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "message"),
+    [
+        ("name", "", "Nombre inválido para gobierno"),
+        ("description", None, "Descripción inválida para gobierno"),
+        ("aggressiveness", True, "Agresividad inválida para gobierno"),
+        ("aggressiveness", 0, "Agresividad inválida para gobierno"),
+        ("militarization", -1, "Militarización inválida para gobierno"),
+        ("militarization", 101, "Militarización inválida para gobierno"),
+        ("militarization", 20.5, "Militarización inválida para gobierno"),
+        ("tech_bonus", False, "Bonificación tecnológica inválida para gobierno"),
+    ],
+)
+def test_checkpoint_rejects_invalid_government_fields(
+    small_world, races, governments, field, bad_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=37)
+    state = checkpoint_to_dict(engine)
+    state["governments"][0][field] = bad_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
