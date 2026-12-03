@@ -507,6 +507,11 @@ def _deserialize_kingdom(
         raise ValueError(f"El reino {k.id!r} contiene una referencia a notable inválida")
     if len(encoded_notable_ids) != len(set(encoded_notable_ids)):
         raise ValueError(f"El reino {k.id!r} contiene referencias a notables duplicadas")
+    for notable_id in encoded_notable_ids:
+        if notable_id not in notables_by_id:
+            raise ValueError(
+                f"El reino {k.id!r} referencia un notable inexistente: {notable_id!r}"
+            )
     k.notables = [notables_by_id[nid] for nid in encoded_notable_ids]
     for notable in k.notables:
         if notable.kingdom_id != k.id:
