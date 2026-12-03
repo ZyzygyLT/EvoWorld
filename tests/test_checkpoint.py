@@ -2639,6 +2639,27 @@ def test_checkpoint_rejects_war_end_month_before_start(
 
 
 @pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("name", None),
+        ("name", 1),
+        ("name", []),
+        ("cause", None),
+        ("cause", 1),
+        ("cause", {}),
+    ],
+)
+def test_checkpoint_rejects_non_string_war_description_fields(
+    small_world, races, governments, field, invalid_value
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    state["wars"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match=f"Campo '{field}' inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
     "battle_sites",
     [
         None,
