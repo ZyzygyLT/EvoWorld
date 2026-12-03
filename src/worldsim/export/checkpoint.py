@@ -438,8 +438,16 @@ def _deserialize_kingdom(
     notables_by_id: dict[int, Notable],
 ) -> Kingdom:
     sites = [_deserialize_site(sd) for sd in d["sites"]]
-    race = races_by_name[d["race"]]
-    government = governments_by_name[d["government"]]
+    race_name = d["race"]
+    if race_name not in races_by_name:
+        raise ValueError(f"Raza inexistente en reino {d.get('id')!r}: {race_name!r}")
+    government_name = d["government"]
+    if government_name not in governments_by_name:
+        raise ValueError(
+            f"Gobierno inexistente en reino {d.get('id')!r}: {government_name!r}"
+        )
+    race = races_by_name[race_name]
+    government = governments_by_name[government_name]
     color = tuple(d["color"])
 
     k = Kingdom(
