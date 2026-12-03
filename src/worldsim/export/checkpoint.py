@@ -1240,10 +1240,10 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
                 f"Forma inválida para mapa interno {name!r}: "
                 f"esperada {expected_shape}, encontrada {array.shape}"
             )
-    if engine._occupancy.dtype.kind not in "iu" or (engine._occupancy < 0).any():
+    if engine._occupancy.dtype.kind != "i" or (engine._occupancy < 0).any():
         raise ValueError(
             "Valores inválidos para mapa interno '_occupancy': "
-            "se esperaban enteros no negativos"
+            "se esperaban enteros con signo no negativos"
         )
     if (
         engine._battle_heat.dtype.kind != "f"
