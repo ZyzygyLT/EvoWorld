@@ -2638,6 +2638,29 @@ def test_checkpoint_rejects_war_end_month_before_start(
         engine_from_checkpoint(state)
 
 
+@pytest.mark.parametrize(
+    "battle_sites",
+    [
+        None,
+        {},
+        [1, 2],
+        [[True, 1]],
+        [[1.5, 1]],
+        [["1", 1]],
+        [[1]],
+        [[1, 2, 3]],
+    ],
+)
+def test_checkpoint_rejects_malformed_war_battle_sites(
+    small_world, races, governments, battle_sites
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    state["wars"][0]["battle_sites"] = battle_sites
+
+    with pytest.raises(ValueError, match="sitios de batalla|Coordenadas inválidas"):
+        engine_from_checkpoint(state)
+
+
 def test_checkpoint_rejects_war_with_same_kingdom_on_both_sides(
     small_world, races, governments
 ):
