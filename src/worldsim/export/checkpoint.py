@@ -1337,6 +1337,16 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
         raise ValueError("Registro de raza inválido en checkpoint")
     if any(not isinstance(item, dict) for item in encoded_governments):
         raise ValueError("Registro de gobierno inválido en checkpoint")
+    race_names = [item.get("name") for item in encoded_races]
+    if any(not isinstance(name, str) or not name for name in race_names):
+        raise ValueError("Nombre de raza inválido en checkpoint")
+    if len(race_names) != len(set(race_names)):
+        raise ValueError("Nombres de raza duplicados en checkpoint")
+    government_names = [item.get("name") for item in encoded_governments]
+    if any(not isinstance(name, str) or not name for name in government_names):
+        raise ValueError("Nombre de gobierno inválido en checkpoint")
+    if len(government_names) != len(set(government_names)):
+        raise ValueError("Nombres de gobierno duplicados en checkpoint")
     races = [_deserialize_race(d) for d in encoded_races]
     governments = [_deserialize_government(d) for d in encoded_governments]
     # Asegurar TRIBAL_GOVERNMENT (puede no estar serializada si no fue
