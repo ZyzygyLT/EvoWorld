@@ -3645,7 +3645,7 @@ def test_checkpoint_rejects_boolean_cobelligerent_reference(
 @pytest.mark.parametrize(
     ("field", "bad_value", "message"),
     [
-        ("name", "", "Nombre inválido para raza"),
+        ("name", "", "Nombre de raza inválido en checkpoint"),
         ("preferred_biomes", "3", "Biomas preferidos inválidos"),
         ("preferred_biomes", [999], "Biomas preferidos inválidos"),
         ("preferred_biomes", [True], "Biomas preferidos inválidos"),
@@ -3671,7 +3671,7 @@ def test_checkpoint_rejects_invalid_race_fields(
 @pytest.mark.parametrize(
     ("field", "bad_value", "message"),
     [
-        ("name", "", "Nombre inválido para gobierno"),
+        ("name", "", "Nombre de gobierno inválido en checkpoint"),
         ("description", None, "Descripción inválida para gobierno"),
         ("aggressiveness", True, "Agresividad inválida para gobierno"),
         ("aggressiveness", 0, "Agresividad inválida para gobierno"),
