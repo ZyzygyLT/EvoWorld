@@ -614,17 +614,40 @@ def _deserialize_war(
             f"La guerra {d['id']!r} repite un bando principal como cobeligerante"
         )
 
+    start_month = d["start_month"]
+    if type(start_month) is not int or start_month < 0:
+        raise ValueError(
+            f"Mes inicial inválido para la guerra {d.get('id')!r}: {start_month!r}"
+        )
+    end_month = d["end_month"]
+    if end_month is not None and (
+        type(end_month) is not int or end_month < start_month
+    ):
+        raise ValueError(
+            f"Mes final inválido para la guerra {d.get('id')!r}: {end_month!r}"
+        )
+    battles = d["battles"]
+    if type(battles) is not int or battles < 0:
+        raise ValueError(
+            f"Cantidad de batallas inválida para la guerra {d.get('id')!r}: {battles!r}"
+        )
+    total_dead = d["total_dead"]
+    if type(total_dead) is not int or total_dead < 0:
+        raise ValueError(
+            f"Total de bajas inválido para la guerra {d.get('id')!r}: {total_dead!r}"
+        )
+
     w = War(
         id=d["id"],
         side_a=side_a,
         side_b=side_b,
-        start_month=int(d["start_month"]),
+        start_month=start_month,
         name=d["name"],
         cause=d["cause"],
-        end_month=d["end_month"],
+        end_month=end_month,
         victor=victor,
-        battles=int(d["battles"]),
-        total_dead=int(d["total_dead"]),
+        battles=battles,
+        total_dead=total_dead,
         battle_sites=[tuple(bs) for bs in d.get("battle_sites", [])],
         cobelligerents_a=cobelligerents_a,
         cobelligerents_b=cobelligerents_b,
