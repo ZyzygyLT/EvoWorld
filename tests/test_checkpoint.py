@@ -2595,6 +2595,49 @@ def test_checkpoint_rejects_war_references_to_missing_kingdom(
         engine_from_checkpoint(state)
 
 
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("start_month", True, "Mes inicial inválido"),
+        ("start_month", -1, "Mes inicial inválido"),
+        ("start_month", 1.5, "Mes inicial inválido"),
+        ("start_month", "12", "Mes inicial inválido"),
+        ("end_month", True, "Mes final inválido"),
+        ("end_month", -1, "Mes final inválido"),
+        ("end_month", 1.5, "Mes final inválido"),
+        ("end_month", "12", "Mes final inválido"),
+        ("battles", True, "Cantidad de batallas inválida"),
+        ("battles", -1, "Cantidad de batallas inválida"),
+        ("battles", 1.5, "Cantidad de batallas inválida"),
+        ("battles", "2", "Cantidad de batallas inválida"),
+        ("total_dead", True, "Total de bajas inválido"),
+        ("total_dead", -1, "Total de bajas inválido"),
+        ("total_dead", 1.5, "Total de bajas inválido"),
+        ("total_dead", "2", "Total de bajas inválido"),
+    ],
+)
+def test_checkpoint_rejects_invalid_war_counters_and_months(
+    small_world, races, governments, field, invalid_value, message
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    war[field] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_war_end_month_before_start(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    war["end_month"] = war["start_month"] - 1
+
+    with pytest.raises(ValueError, match="Mes final inválido"):
+        engine_from_checkpoint(state)
+
+
 def test_checkpoint_rejects_war_with_same_kingdom_on_both_sides(
     small_world, races, governments
 ):
