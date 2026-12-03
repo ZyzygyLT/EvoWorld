@@ -2544,6 +2544,27 @@ def test_checkpoint_rejects_duplicate_notable_references(
         engine_from_checkpoint(state)
 
 
+def test_checkpoint_rejects_kingdom_reference_to_missing_notable(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = next(
+        (item for item in state["kingdoms"] if item.get("notable_ids")),
+        None,
+    )
+    if kingdom is None:
+        pytest.skip("La simulación no produjo notables")
+    kingdom["notable_ids"][0] = max(
+        (item["id"] for item in state["notables"]), default=0
+    ) + 10000
+
+    with pytest.raises(ValueError, match="notable inexistente"):
+        engine_from_checkpoint(state)
+
+
 def _checkpoint_with_war(small_world, races, governments):
     """Genera un checkpoint determinista que contiene al menos una guerra."""
     engine = SimEngine(small_world, races, governments, seed=7)
