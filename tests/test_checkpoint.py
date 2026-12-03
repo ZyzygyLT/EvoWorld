@@ -2439,6 +2439,111 @@ def test_checkpoint_rejects_leader_linked_to_wrong_kingdom(small_world, races, g
     with pytest.raises(ValueError, match="no pertenece al reino"):
         engine_from_checkpoint(state)
 
+@pytest.mark.parametrize(
+    ("collection", "bad_id"),
+    [
+        ("leaders", True),
+        ("heroes", 1.0),
+        ("notables", "1"),
+        ("wars", False),
+        ("beasts", 1.5),
+    ],
+)
+def test_checkpoint_rejects_non_integer_entity_ids(
+    small_world, races, governments, collection, bad_id
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    records = state[collection]
+    if not records:
+        pytest.skip(f"La simulación no produjo registros de {collection}")
+    records[0]["id"] = bad_id
+
+    with pytest.raises(ValueError, match="ID inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("counter", "collection"),
+    [
+        ("_next_war_id", "wars"),
+        ("_next_leader_id", "leaders"),
+        ("_next_hero_id", "heroes"),
+        ("_next_beast_id", "beasts"),
+        ("_next_notable_id", "notables"),
+    ],
+)
+def test_checkpoint_rejects_invalid_next_id_counters(
+    small_world, races, governments, counter, collection
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    state[counter] = True
+
+    with pytest.raises(ValueError, match="Contador .* entero positivo"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("counter", "collection"),
+    [
+        ("_next_war_id", "wars"),
+        ("_next_leader_id", "leaders"),
+        ("_next_hero_id", "heroes"),
+        ("_next_beast_id", "beasts"),
+        ("_next_notable_id", "notables"),
+    ],
+)
+def test_checkpoint_rejects_next_id_not_above_existing_ids(
+    small_world, races, governments, counter, collection
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    records = state[collection]
+    if not records:
+        pytest.skip(f"La simulación no produjo registros de {collection}")
+    state[counter] = max(record["id"] for record in records)
+
+    with pytest.raises(ValueError, match="debe superar el ID máximo"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_beast_ids(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    state = checkpoint_to_dict(engine)
+    if not state["beasts"]:
+        pytest.skip("La simulación no produjo bestias")
+    state["beasts"].append(dict(state["beasts"][0]))
+
+    with pytest.raises(ValueError, match="ID duplicado de bestia"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_notable_references(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = next(
+        (item for item in state["kingdoms"] if item.get("notable_ids")),
+        None,
+    )
+    if kingdom is None:
+        pytest.skip("La simulación no produjo notables")
+    kingdom["notable_ids"].append(kingdom["notable_ids"][0])
+
+    with pytest.raises(ValueError, match="referencias a notables duplicadas"):
+        engine_from_checkpoint(state)
+
+
 def _checkpoint_with_war(small_world, races, governments):
     """Genera un checkpoint determinista que contiene al menos una guerra."""
     engine = SimEngine(small_world, races, governments, seed=7)
