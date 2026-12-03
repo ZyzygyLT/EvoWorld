@@ -691,20 +691,37 @@ def _serialize_beast(b: Beast) -> dict[str, Any]:
 
 
 def _deserialize_beast(d: dict[str, Any], races_by_name: dict[str, Race]) -> Beast:
+    beast_id = d["id"]
+    if type(beast_id) is not int or beast_id < 1:
+        raise ValueError(f"ID inválido de bestia en checkpoint: {beast_id!r}")
+    name = d["name"]
+    if not isinstance(name, str) or not name:
+        raise ValueError(f"Nombre inválido para bestia {beast_id!r}")
     race_name = d["race"]
-    if race_name not in races_by_name:
+    if not isinstance(race_name, str) or race_name not in races_by_name:
         raise ValueError(
-            f"Raza inexistente en bestia {d.get('id')!r}: {race_name!r}"
+            f"Raza inexistente o inválida en bestia {beast_id!r}: {race_name!r}"
+        )
+    for field in ("x", "y", "hp", "power", "aggression"):
+        value = d[field]
+        if type(value) is not int or value < 0:
+            raise ValueError(
+                f"Campo {field!r} inválido para bestia {beast_id!r}: "
+                "se esperaba un entero no negativo"
+            )
+    if d["aggression"] > 2:
+        raise ValueError(
+            f"Agresividad inválida para bestia {beast_id!r}: se esperaba 0, 1 o 2"
         )
     return Beast(
-        id=d["id"],
-        name=d["name"],
+        id=beast_id,
+        name=name,
         race=races_by_name[race_name],
         x=d["x"],
         y=d["y"],
-        hp=int(d["hp"]),
-        power=int(d["power"]),
-        aggression=int(d["aggression"]),
+        hp=d["hp"],
+        power=d["power"],
+        aggression=d["aggression"],
     )
 
 
@@ -1518,6 +1535,12 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
         "bestia",
     )
     engine.beasts = list(beasts_by_id.values())
+    for beast in engine.beasts:
+        if not (0 <= beast.x < world_config.width and 0 <= beast.y < world_config.height):
+            raise ValueError(
+                f"Coordenadas fuera del mapa para bestia {beast.id!r}: "
+                f"({beast.x}, {beast.y})"
+            )
 
     # Los contadores deben ser enteros positivos y apuntar después del mayor
     # ID aún presente. No se exige continuidad: algunos objetos históricos
