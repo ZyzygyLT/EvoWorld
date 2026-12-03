@@ -482,14 +482,20 @@ def _deserialize_kingdom(
     )
 
     # Re-enlazar referencias y verificar que cada figura pertenece al reino.
-    if d.get("leader_id") is not None:
-        k.leader = leaders_by_id[d["leader_id"]]
+    leader_id = d.get("leader_id")
+    if leader_id is not None:
+        if type(leader_id) is not int or leader_id < 1:
+            raise ValueError(f"Referencia a líder inválida para el reino {k.id!r}: {leader_id!r}")
+        k.leader = leaders_by_id[leader_id]
         if k.leader.kingdom_id != k.id:
             raise ValueError(
                 f"El líder {k.leader.id!r} no pertenece al reino {k.id!r}"
             )
-    if d.get("hero_id") is not None:
-        k.hero = heroes_by_id[d["hero_id"]]
+    hero_id = d.get("hero_id")
+    if hero_id is not None:
+        if type(hero_id) is not int or hero_id < 1:
+            raise ValueError(f"Referencia a héroe inválida para el reino {k.id!r}: {hero_id!r}")
+        k.hero = heroes_by_id[hero_id]
         if k.hero.kingdom_id != k.id:
             raise ValueError(
                 f"El héroe {k.hero.id!r} no pertenece al reino {k.id!r}"
@@ -497,6 +503,8 @@ def _deserialize_kingdom(
     encoded_notable_ids = d.get("notable_ids", [])
     if not isinstance(encoded_notable_ids, list):
         raise ValueError(f"Lista de referencias a notables inválida para el reino {k.id!r}")
+    if any(type(nid) is not int or nid < 1 for nid in encoded_notable_ids):
+        raise ValueError(f"El reino {k.id!r} contiene una referencia a notable inválida")
     if len(encoded_notable_ids) != len(set(encoded_notable_ids)):
         raise ValueError(f"El reino {k.id!r} contiene referencias a notables duplicadas")
     k.notables = [notables_by_id[nid] for nid in encoded_notable_ids]
@@ -531,12 +539,19 @@ def _deserialize_war(
     d: dict[str, Any],
     kingdoms_by_id: dict[int, Kingdom],
 ) -> War:
-    side_a = kingdoms_by_id[d["side_a_id"]]
-    side_b = kingdoms_by_id[d["side_b_id"]]
+    side_a_id = d["side_a_id"]
+    side_b_id = d["side_b_id"]
+    if any(type(kid) is not int or kid < 0 for kid in (side_a_id, side_b_id)):
+        raise ValueError(f"Referencias a bandos inválidas para la guerra {d.get('id')!r}")
+    side_a = kingdoms_by_id[side_a_id]
+    side_b = kingdoms_by_id[side_b_id]
     if side_a is side_b:
         raise ValueError(f"La guerra {d['id']!r} no puede enfrentar un reino consigo mismo")
 
-    victor = kingdoms_by_id[d["victor_id"]] if d.get("victor_id") is not None else None
+    victor_id = d.get("victor_id")
+    if victor_id is not None and (type(victor_id) is not int or victor_id < 0):
+        raise ValueError(f"Referencia a vencedor inválida para la guerra {d['id']!r}: {victor_id!r}")
+    victor = kingdoms_by_id[victor_id] if victor_id is not None else None
     if victor is not None and victor not in (side_a, side_b):
         raise ValueError(
             f"El vencedor de la guerra {d['id']!r} no pertenece a ninguno de sus bandos principales"
@@ -544,6 +559,10 @@ def _deserialize_war(
 
     cob_ids_a = d.get("cobelligerents_a", [])
     cob_ids_b = d.get("cobelligerents_b", [])
+    if not isinstance(cob_ids_a, list) or not isinstance(cob_ids_b, list):
+        raise ValueError(f"Listas de cobeligerantes inválidas para la guerra {d['id']!r}")
+    if any(type(kid) is not int or kid < 0 for kid in cob_ids_a + cob_ids_b):
+        raise ValueError(f"Referencia a cobeligerante inválida para la guerra {d['id']!r}")
     if len(cob_ids_a) != len(set(cob_ids_a)):
         raise ValueError(f"La guerra {d['id']!r} contiene cobeligerantes duplicados en el bando A")
     if len(cob_ids_b) != len(set(cob_ids_b)):
