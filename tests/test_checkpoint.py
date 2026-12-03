@@ -3287,3 +3287,55 @@ def test_checkpoint_rejects_unsigned_occupancy_dtype(small_world, races, governm
 
     with pytest.raises(ValueError, match="enteros con signo no negativos"):
         engine_from_checkpoint(state)
+
+
+# ---------------------------------------------------------------------------
+# Tipado estricto de referencias entre entidades
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("field", ["leader_id", "hero_id"])
+def test_checkpoint_rejects_boolean_kingdom_figure_reference(
+    small_world, races, governments, field
+):
+    engine = SimEngine(small_world, races, governments, seed=211)
+    state = checkpoint_to_dict(engine)
+    kingdom = next((k for k in state["kingdoms"] if k[field] is not None), None)
+    if kingdom is None:
+        pytest.skip(f"No hay referencia {field} en el mundo inicial")
+    kingdom[field] = True
+
+    with pytest.raises(ValueError, match="Referencia a (líder|héroe) inválida"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_boolean_notable_reference(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=223)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = next((k for k in state["kingdoms"] if k["notable_ids"]), None)
+    if kingdom is None:
+        pytest.skip("No hay notables asociados en el checkpoint")
+    kingdom["notable_ids"][0] = True
+
+    with pytest.raises(ValueError, match="referencia a notable inválida"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_boolean_cobelligerent_reference(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=227)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    war = next((w for w in state["wars"] if w["cobelligerents_a"] or w["cobelligerents_b"]), None)
+    if war is None:
+        pytest.skip("No hay cobeligerantes en el checkpoint")
+    refs = war["cobelligerents_a"] or war["cobelligerents_b"]
+    refs[0] = True
+
+    with pytest.raises(ValueError, match="Referencia a cobeligerante inválida"):
+        engine_from_checkpoint(state)
