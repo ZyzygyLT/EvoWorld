@@ -3370,6 +3370,25 @@ def test_checkpoint_rejects_boolean_kingdom_figure_reference(
         engine_from_checkpoint(state)
 
 
+@pytest.mark.parametrize(
+    ("field", "missing_value", "message"),
+    [
+        ("race", "__checkpoint_missing_race__", "Raza inexistente"),
+        ("government", "__checkpoint_missing_government__", "Gobierno inexistente"),
+    ],
+)
+def test_checkpoint_rejects_missing_kingdom_race_or_government(
+    small_world, races, governments, field, missing_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=227)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"]
+    state["kingdoms"][0][field] = missing_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
 def test_checkpoint_rejects_boolean_notable_reference(
     small_world, races, governments
 ):
