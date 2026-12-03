@@ -300,15 +300,57 @@ def _serialize_site(s: Site) -> dict[str, Any]:
 
 
 def _deserialize_site(d: dict[str, Any]) -> Site:
+    site_name = d["name"]
+    if not isinstance(site_name, str) or not site_name:
+        raise ValueError("Nombre inválido para sitio en checkpoint")
+    category = d["category"]
+    if not isinstance(category, str) or not category:
+        raise ValueError(f"Categoría inválida para sitio {site_name!r}")
+    is_capital = d["is_capital"]
+    if type(is_capital) is not bool:
+        raise ValueError(f"Indicador de capital inválido para sitio {site_name!r}")
+
+    numeric_fields = {}
+    for field in ("population", "popcap"):
+        value = d[field]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            raise ValueError(
+                f"Campo {field!r} inválido para sitio {site_name!r}: "
+                "se esperaba un número finito no negativo"
+            )
+        numeric_fields[field] = float(value)
+
+    encoded_traits = d.get("traits", {})
+    if not isinstance(encoded_traits, dict):
+        raise ValueError(f"Rasgos inválidos para sitio {site_name!r}")
+    traits = {}
+    for key, value in encoded_traits.items():
+        if (
+            not isinstance(key, str)
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not 0.0 <= value <= 1.0
+        ):
+            raise ValueError(
+                f"Rasgo inválido para sitio {site_name!r}: {key!r}"
+            )
+        traits[key] = float(value)
+
     return Site(
         x=d["x"],
         y=d["y"],
-        name=d["name"],
-        category=d["category"],
-        population=float(d["population"]),
-        popcap=float(d["popcap"]),
-        is_capital=bool(d["is_capital"]),
-        traits={k: float(v) for k, v in d.get("traits", {}).items()},
+        name=site_name,
+        category=category,
+        population=numeric_fields["population"],
+        popcap=numeric_fields["popcap"],
+        is_capital=is_capital,
+        traits=traits,
     )
 
 
