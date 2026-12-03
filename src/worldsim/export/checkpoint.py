@@ -637,6 +637,21 @@ def _deserialize_war(
             f"Total de bajas inválido para la guerra {d.get('id')!r}: {total_dead!r}"
         )
 
+    battle_sites = d.get("battle_sites", [])
+    if not isinstance(battle_sites, list):
+        raise ValueError(f"Lista de sitios de batalla inválida para la guerra {d['id']!r}")
+    for battle_site in battle_sites:
+        if (
+            not isinstance(battle_site, (list, tuple))
+            or len(battle_site) != 2
+            or any(type(coordinate) is not int for coordinate in battle_site)
+        ):
+            raise ValueError(
+                f"Coordenadas inválidas de sitio de batalla para la guerra {d['id']!r}"
+            )
+        x, y = battle_site
+        # Las coordenadas históricas pertenecen al mapa del mundo y se validan
+        # contra sus dimensiones en engine_from_checkpoint.
     w = War(
         id=d["id"],
         side_a=side_a,
@@ -648,7 +663,7 @@ def _deserialize_war(
         victor=victor,
         battles=battles,
         total_dead=total_dead,
-        battle_sites=[tuple(bs) for bs in d.get("battle_sites", [])],
+        battle_sites=[tuple(bs) for bs in battle_sites],
         cobelligerents_a=cobelligerents_a,
         cobelligerents_b=cobelligerents_b,
     )
