@@ -3171,3 +3171,14 @@ def test_checkpoint_rejects_duplicate_sites_on_same_cell(
 
     with pytest.raises(ValueError, match="Sitios duplicados en mapa de ocupación"):
         engine_from_checkpoint(state)
+
+
+
+def test_checkpoint_rejects_unsigned_occupancy_dtype(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=197)
+    state = checkpoint_to_dict(engine)
+    encoded = state["_occupancy"]
+    encoded["dtype"] = "uint32"
+
+    with pytest.raises(ValueError, match="enteros con signo no negativos"):
+        engine_from_checkpoint(state)
