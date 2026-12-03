@@ -3334,6 +3334,7 @@ def test_checkpoint_rejects_unsigned_occupancy_dtype(small_world, races, governm
 # Tipado estricto de referencias entre entidades
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("field", ["leader_id", "hero_id"])
 def test_checkpoint_rejects_missing_kingdom_figure_reference(
     small_world, races, governments, field
 ):
@@ -3355,8 +3356,6 @@ def test_checkpoint_rejects_missing_kingdom_figure_reference(
 
 @pytest.mark.parametrize("field", ["leader_id", "hero_id"])
 
-
-@pytest.mark.parametrize("field", ["leader_id", "hero_id"])
 def test_checkpoint_rejects_boolean_kingdom_figure_reference(
     small_world, races, governments, field
 ):
