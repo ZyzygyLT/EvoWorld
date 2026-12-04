@@ -1258,6 +1258,22 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
     for kid, ev_list in engine.chronicle._by_kingdom.items():
         by_kingdom[str(kid)] = [e.id for e in ev_list]
 
+    # Los contadores de entidades deben conservar enteros positivos exactos.
+    # No se convierten valores: hacerlo ocultaría corrupción del estado en memoria.
+    for counter_name in (
+        "_next_war_id",
+        "_next_leader_id",
+        "_next_hero_id",
+        "_next_beast_id",
+        "_next_notable_id",
+    ):
+        counter_value = getattr(engine, counter_name, None)
+        if type(counter_value) is not int or counter_value < 1:
+            raise ValueError(
+                f"Contador {counter_name!r} inválido al serializar checkpoint: "
+                "se esperaba un entero positivo"
+            )
+
     # Siguiente ID de evento del contador de instancia de Chronicle
     next_event_id = getattr(engine.chronicle, "_next_event_id", 1)
     if type(next_event_id) is not int or next_event_id < 1:
