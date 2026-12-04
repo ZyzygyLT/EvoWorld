@@ -3820,3 +3820,23 @@ def test_checkpoint_serializer_rejects_entity_counter_not_above_max_id(
     ):
         checkpoint_to_dict(engine)
 
+@pytest.mark.parametrize("invalid_counter", [True, False, 1.5, "3", -1, None])
+def test_checkpoint_serializer_rejects_invalid_color_counter(
+    engine, invalid_counter
+):
+    engine._color_counter = invalid_counter
+
+    with pytest.raises(
+        ValueError,
+        match="Contador de colores inválido al serializar checkpoint",
+    ):
+        checkpoint_to_dict(engine)
+
+
+def test_checkpoint_serializer_accepts_zero_color_counter(engine):
+    engine._color_counter = 0
+
+    state = checkpoint_to_dict(engine)
+
+    assert state["_color_counter"] == 0
+
