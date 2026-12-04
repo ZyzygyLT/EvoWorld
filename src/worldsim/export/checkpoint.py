@@ -1252,7 +1252,9 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
         by_kingdom[str(kid)] = [e.id for e in ev_list]
 
     # Siguiente ID de evento del contador de instancia de Chronicle
-    next_event_id = int(getattr(engine.chronicle, "_next_event_id", 1))
+    next_event_id = getattr(engine.chronicle, "_next_event_id", 1)
+    if type(next_event_id) is not int or next_event_id < 1:
+        raise ValueError("Contador de eventos inválido al serializar checkpoint")
     # Defensa: si por algún motivo el contador está por debajo del máximo ID
     # existente, adelantarlo para evitar colisiones.
     max_event_id = max((e.id for e in engine.chronicle.events), default=0)
@@ -1527,7 +1529,10 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
         if type(item["at_war"]) is not bool:
             raise ValueError("Estado de guerra inválido en registro de reino caído")
     engine.fallen = list(encoded_fallen)
-    engine._color_counter = int(state.get("_color_counter", 0))
+    color_counter = state.get("_color_counter", 0)
+    if type(color_counter) is not int or color_counter < 0:
+        raise ValueError("Contador de colores inválido en checkpoint")
+    engine._color_counter = color_counter
 
     # Recrear NameGenerator con el RNG restaurado
     from worldsim.data.namegen import NameGenerator
