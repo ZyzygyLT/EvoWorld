@@ -1279,6 +1279,29 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
                 f"debe superar el ID máximo de {entity_name} ({max_id})"
             )
 
+    # Validar el memorial de reinos caídos con las mismas reglas que el restaurador.
+    fallen_records = engine.fallen
+    if not isinstance(fallen_records, list):
+        raise ValueError("Lista de reinos caídos inválida al serializar checkpoint")
+    for item in fallen_records:
+        if not isinstance(item, dict):
+            raise ValueError("Registro de reino caído inválido al serializar checkpoint")
+        if not {"name", "race", "color", "month", "at_war"}.issubset(item):
+            raise ValueError("Registro de reino caído incompleto al serializar checkpoint")
+        if not isinstance(item["name"], str) or not isinstance(item["race"], str):
+            raise ValueError("Nombre o raza inválidos en registro de reino caído")
+        color = item["color"]
+        if (
+            not isinstance(color, (list, tuple))
+            or len(color) != 3
+            or any(type(channel) is not int or not 0 <= channel <= 255 for channel in color)
+        ):
+            raise ValueError("Color inválido en registro de reino caído")
+        if type(item["month"]) is not int or item["month"] < 0:
+            raise ValueError("Mes inválido en registro de reino caído")
+        if type(item["at_war"]) is not bool:
+            raise ValueError("Estado de guerra inválido en registro de reino caído")
+
     # El contador de colores también forma parte del estado persistente.
     # Cero es válido para un motor recién creado; bool no es un entero válido.
     color_counter = getattr(engine, "_color_counter", None)
@@ -1323,7 +1346,7 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
             "events": event_dicts,
             "_by_kingdom": by_kingdom,
         },
-        "fallen": list(engine.fallen),
+        "fallen": list(fallen_records),
         "_next_war_id": engine._next_war_id,
         "_next_leader_id": engine._next_leader_id,
         "_next_hero_id": engine._next_hero_id,
