@@ -3840,3 +3840,27 @@ def test_checkpoint_serializer_accepts_zero_color_counter(engine):
 
     assert state["_color_counter"] == 0
 
+@pytest.mark.parametrize(
+    ("fallen_records", "message"),
+    [
+        (None, "Lista de reinos caídos inválida al serializar checkpoint"),
+        ([None], "Registro de reino caído inválido al serializar checkpoint"),
+        ([{}], "Registro de reino caído incompleto al serializar checkpoint"),
+        ([{"name": 7, "race": "Human", "color": [1, 2, 3], "month": 0, "at_war": False}],
+         "Nombre o raza inválidos en registro de reino caído"),
+        ([{"name": "A", "race": "Human", "color": [1, 2, 256], "month": 0, "at_war": False}],
+         "Color inválido en registro de reino caído"),
+        ([{"name": "A", "race": "Human", "color": [1, 2, 3], "month": -1, "at_war": False}],
+         "Mes inválido en registro de reino caído"),
+        ([{"name": "A", "race": "Human", "color": [1, 2, 3], "month": 0, "at_war": 1}],
+         "Estado de guerra inválido en registro de reino caído"),
+    ],
+)
+def test_checkpoint_serializer_rejects_invalid_fallen_records(
+    engine, fallen_records, message
+):
+    engine.fallen = fallen_records
+
+    with pytest.raises(ValueError, match=message):
+        checkpoint_to_dict(engine)
+
