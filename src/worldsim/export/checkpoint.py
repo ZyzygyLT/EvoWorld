@@ -542,6 +542,13 @@ def _deserialize_kingdom(
     government = governments_by_name[government_name]
     color = tuple(d["color"])
 
+    for field in ("at_war", "civilized", "collapsed"):
+        if type(d[field]) is not bool:
+            raise ValueError(
+                f"Indicador {field!r} inválido para reino {d.get('id')!r}: "
+                "se esperaba un booleano"
+            )
+
     k = Kingdom(
         id=d["id"],
         name=d["name"],
@@ -550,7 +557,7 @@ def _deserialize_kingdom(
         color=color,
         sites=sites,
         total_population=float(d["total_population"]),
-        at_war=bool(d["at_war"]),
+        at_war=d["at_war"],
         army_size=float(d["army_size"]),
         army_pos=tuple(d["army_pos"]) if d["army_pos"] is not None else None,
         war_exhaustion=int(d["war_exhaustion"]),
@@ -566,7 +573,7 @@ def _deserialize_kingdom(
         techs=set(d.get("techs", [])),
         mods={ak: float(av) for ak, av in d.get("mods", {}).items()},
         culture={ak: float(av) for ak, av in d.get("culture", {}).items()},
-        civilized=bool(d["civilized"]),
+        civilized=d["civilized"],
         golden_age_until=int(d["golden_age_until"]),
         drought_until=int(d["drought_until"]),
         happiness=float(d["happiness"]),
@@ -578,7 +585,7 @@ def _deserialize_kingdom(
         _last_plague_month=int(d.get("_last_plague_month", -9999)),
         wars_won=int(d["wars_won"]),
         wars_lost=int(d["wars_lost"]),
-        collapsed=bool(d["collapsed"]),
+        collapsed=d["collapsed"],
     )
 
     # Re-enlazar referencias y verificar que cada figura pertenece al reino.
