@@ -1299,7 +1299,7 @@ def test_ps_r7_logical_delete_race_rolls_back_checkpoint_and_metadata(
         with pytest.raises(PersistenceWriteError) as excinfo:
             service.wait_pending_writes()
         assert world_id in excinfo.value.failures
-        assert isinstance(excinfo.value.failures[0], ValueError)
+        assert isinstance(excinfo.value.failures[world_id][0], ValueError)
 
     # El INSERT ya se había ejecutado y flusheado antes del UPDATE simulado;
     # el rollback del servicio debe eliminarlo y preservar metadatos previos.
