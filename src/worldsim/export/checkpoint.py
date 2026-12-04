@@ -1279,6 +1279,15 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
                 f"debe superar el ID máximo de {entity_name} ({max_id})"
             )
 
+    # El contador de colores también forma parte del estado persistente.
+    # Cero es válido para un motor recién creado; bool no es un entero válido.
+    color_counter = getattr(engine, "_color_counter", None)
+    if type(color_counter) is not int or color_counter < 0:
+        raise ValueError(
+            "Contador de colores inválido al serializar checkpoint: "
+            "se esperaba un entero no negativo"
+        )
+
     # Siguiente ID de evento del contador de instancia de Chronicle
     next_event_id = getattr(engine.chronicle, "_next_event_id", 1)
     if type(next_event_id) is not int or next_event_id < 1:
