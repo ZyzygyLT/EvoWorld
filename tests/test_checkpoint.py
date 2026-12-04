@@ -3781,3 +3781,42 @@ def test_checkpoint_serializer_rejects_invalid_entity_id_counters(
     ):
         checkpoint_to_dict(engine)
 
+@pytest.mark.parametrize(
+    "counter_name",
+    [
+        "_next_war_id",
+        "_next_leader_id",
+        "_next_hero_id",
+        "_next_beast_id",
+        "_next_notable_id",
+    ],
+)
+def test_checkpoint_serializer_rejects_entity_counter_not_above_max_id(
+    small_world, races, governments, counter_name
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(320):
+        engine.tick()
+
+    records_by_counter = {
+        "_next_war_id": engine.wars,
+        "_next_leader_id": [k.leader for k in engine.kingdoms if k.leader is not None],
+        "_next_hero_id": [k.hero for k in engine.kingdoms if k.hero is not None],
+        "_next_beast_id": engine.beasts,
+        "_next_notable_id": [
+            notable for kingdom in engine.kingdoms for notable in kingdom.notables
+        ],
+    }
+    records = records_by_counter[counter_name]
+    if not records:
+        pytest.skip(f"No hay entidades para validar {counter_name}")
+
+    max_id = max(record.id for record in records)
+    setattr(engine, counter_name, max_id)
+
+    with pytest.raises(
+        ValueError,
+        match=f"Contador {counter_name!r} inconsistente al serializar checkpoint",
+    ):
+        checkpoint_to_dict(engine)
+
