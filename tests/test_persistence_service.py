@@ -14,13 +14,14 @@ import threading
 import time
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session as SQLAlchemySession, sessionmaker
 
 from worldsim.data.loaders import load_governments, load_races
 from worldsim.export.checkpoint import (
@@ -1241,6 +1242,83 @@ def test_ps_r6_failure_before_commit_leaves_no_partial_state(
         world_id=world_id, engine=eng, checkpoint_type="periodic",
     )
     assert retry.result() is not None
+    with Session() as s2:
+        cps = s2.scalars(
+            select(WorldCheckpoint).where(WorldCheckpoint.world_id == world_id)
+        ).all()
+        assert len(cps) == 1
+        world_row = s2.get(WorldRow, world_id)
+        assert world_row.checkpoint_count == 1
+
+    service.close()
+
+
+# ---------------------------------------------------------------------------
+# PS-R7 — Borrado lógico concurrente durante save_checkpoint
+# ---------------------------------------------------------------------------
+
+def test_ps_r7_logical_delete_race_rolls_back_checkpoint_and_metadata(
+    engine_obj, small_world, races, governments
+):
+    """PS-R7: rowcount=0 en el UPDATE condicional aborta toda la transacción.
+
+    Se simula determinísticamente el resultado que produciría un borrado
+    lógico concurrente después del SELECT inicial: el UPDATE protegido por
+    deleted_at IS NULL no encuentra la fila. Así se comprueban el error
+    contractual, el rollback del INSERT previo y la propagación del fallo.
+    """
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "PS-R7 Logical Delete Race", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session)
+
+    real_execute = SQLAlchemySession.execute
+    update_attempted = threading.Event()
+
+    def return_no_matching_world(session, statement, *args, **kwargs):
+        sql = str(statement)
+        if (
+            "UPDATE worlds" in sql
+            and "deleted_at IS NULL" in sql
+        ):
+            update_attempted.set()
+            return SimpleNamespace(rowcount=0)
+        return real_execute(session, statement, *args, **kwargs)
+
+    with mock.patch.object(
+        SQLAlchemySession, "execute", autospec=True,
+        side_effect=return_no_matching_world,
+    ):
+        future = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+        with pytest.raises(ValueError, match=f"World {world_id} does not exist"):
+            future.result(timeout=10)
+
+        assert update_attempted.is_set()
+        with pytest.raises(PersistenceWriteError) as excinfo:
+            service.wait_pending_writes()
+        assert world_id in excinfo.value.failures
+        assert isinstance(excinfo.value.failures[0], ValueError)
+
+    # El INSERT ya se había ejecutado y flusheado antes del UPDATE simulado;
+    # el rollback del servicio debe eliminarlo y preservar metadatos previos.
+    with Session() as s2:
+        cps = s2.scalars(
+            select(WorldCheckpoint).where(WorldCheckpoint.world_id == world_id)
+        ).all()
+        assert cps == []
+        world_row = s2.get(WorldRow, world_id)
+        assert world_row is not None
+        assert world_row.deleted_at is None
+        assert world_row.checkpoint_count == 0
+        assert world_row.months_simulated == 0
+
+    # La sesión/servicio siguen operativos después de drenar el fallo.
+    retry = service.save_checkpoint_now(
+        world_id=world_id, engine=eng, checkpoint_type="manual",
+    )
+    assert retry.result(timeout=10) is not None
     with Session() as s2:
         cps = s2.scalars(
             select(WorldCheckpoint).where(WorldCheckpoint.world_id == world_id)
