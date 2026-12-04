@@ -1260,18 +1260,23 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
 
     # Los contadores de entidades deben conservar enteros positivos exactos.
     # No se convierten valores: hacerlo ocultaría corrupción del estado en memoria.
-    for counter_name in (
-        "_next_war_id",
-        "_next_leader_id",
-        "_next_hero_id",
-        "_next_beast_id",
-        "_next_notable_id",
+    for counter_name, counter_value, records, entity_name in (
+        ("_next_war_id", engine._next_war_id, war_dicts, "guerra"),
+        ("_next_leader_id", engine._next_leader_id, list(leaders_by_id.values()), "líder"),
+        ("_next_hero_id", engine._next_hero_id, list(heroes_by_id.values()), "héroe"),
+        ("_next_beast_id", engine._next_beast_id, beast_dicts, "bestia"),
+        ("_next_notable_id", engine._next_notable_id, list(notables_by_id.values()), "notable"),
     ):
-        counter_value = getattr(engine, counter_name, None)
         if type(counter_value) is not int or counter_value < 1:
             raise ValueError(
                 f"Contador {counter_name!r} inválido al serializar checkpoint: "
                 "se esperaba un entero positivo"
+            )
+        max_id = max((record["id"] for record in records), default=0)
+        if counter_value <= max_id:
+            raise ValueError(
+                f"Contador {counter_name!r} inconsistente al serializar checkpoint: "
+                f"debe superar el ID máximo de {entity_name} ({max_id})"
             )
 
     # Siguiente ID de evento del contador de instancia de Chronicle
