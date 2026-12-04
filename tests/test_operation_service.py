@@ -396,6 +396,39 @@ def test_t2_checkpoint_failure_rolls_back_before_any_write(f7c, engine, monkeypa
     assert f7c.event_rows(wid) == []
 
 
+def test_t2_event_staging_failure_rolls_back_checkpoint_and_status(f7c, engine, monkeypatch):
+    """A failure after checkpoint INSERT but while staging its event delta
+    must roll back the checkpoint and leave the operation recoverable."""
+    from types import SimpleNamespace
+    from sqlalchemy.orm import Session
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    event = SimpleNamespace(
+        month=engine.month,
+        type=SimpleNamespace(name="INJECTED"),
+        text="injected event",
+        kingdom_ids=[],
+        params={},
+        msg_key=None,
+    )
+    original_add_all = Session.add_all
+
+    def _boom_on_event_staging(self, instances):
+        raise RuntimeError("injected T2 event staging failure")
+
+    monkeypatch.setattr(Session, "add_all", _boom_on_event_staging)
+    with pytest.raises(RuntimeError, match="event staging"):
+        f7c.service.confirm_operation(wid, op.operation_id, engine, [event])
+    monkeypatch.setattr(Session, "add_all", original_add_all)
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.confirmed_at is None
+    assert row.checkpoint_id is None
+    assert len(f7c.cp_rows(wid)) == 1  # baseline only: inserted T2 row rolled back
+    assert f7c.event_rows(wid) == []
+
+
 # ---------------------------------------------------------------------------
 # Baseline checkpoint (§16.14 condition 1)
 # ---------------------------------------------------------------------------
