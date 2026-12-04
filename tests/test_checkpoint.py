@@ -3690,3 +3690,23 @@ def test_checkpoint_rejects_invalid_government_fields(
 
     with pytest.raises(ValueError, match=message):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_counter", [True, False, 1.5, "3", 0, -1, None])
+def test_checkpoint_serializer_rejects_invalid_next_event_counter(engine, invalid_counter):
+    engine.chronicle._next_event_id = invalid_counter
+
+    with pytest.raises(ValueError, match="Contador de eventos inválido"):
+        checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize("invalid_counter", [True, False, 1.5, "3", -1, None])
+def test_checkpoint_rejects_invalid_color_counter(
+    small_world, races, governments, invalid_counter
+):
+    engine = SimEngine(small_world, races, governments, seed=239)
+    state = checkpoint_to_dict(engine)
+    state["_color_counter"] = invalid_counter
+
+    with pytest.raises(ValueError, match="Contador de colores inválido"):
+        engine_from_checkpoint(state)
