@@ -1496,12 +1496,21 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
             "Valores inválidos para mapa interno '_battle_heat': "
             "se esperaban flotantes finitos no negativos"
         )
-    # Se validan como enteros estrictos; no convertir bool/float/string a int.
-    engine._next_war_id = state["_next_war_id"]
-    engine._next_leader_id = state["_next_leader_id"]
-    engine._next_hero_id = state["_next_hero_id"]
-    engine._next_beast_id = state["_next_beast_id"]
-    engine._next_notable_id = state["_next_notable_id"]
+    # Los siguientes IDs deben ser enteros positivos exactos; bool es subtipo de int.
+    for counter_name in (
+        "_next_war_id",
+        "_next_leader_id",
+        "_next_hero_id",
+        "_next_beast_id",
+        "_next_notable_id",
+    ):
+        counter_value = state.get(counter_name)
+        if type(counter_value) is not int or counter_value < 1:
+            raise ValueError(
+                f"Contador {counter_name!r} inválido en checkpoint: "
+                "se esperaba un entero positivo"
+            )
+        setattr(engine, counter_name, counter_value)
     encoded_milestones = state.get("_milestones", [])
     if not isinstance(encoded_milestones, list):
         raise ValueError("Lista de hitos inválida en checkpoint")
