@@ -3375,6 +3375,32 @@ def test_checkpoint_rejects_invalid_site_fields(
 
 
 @pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("at_war", 1),
+        ("at_war", "false"),
+        ("at_war", None),
+        ("civilized", 1),
+        ("civilized", "false"),
+        ("civilized", None),
+        ("collapsed", 1),
+        ("collapsed", "false"),
+        ("collapsed", None),
+    ],
+)
+def test_checkpoint_rejects_non_boolean_kingdom_flags(
+    small_world, races, governments, field, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=181)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"]
+    state["kingdoms"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match=f"Indicador '{field}' inválido para reino"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
     ("trait_value", "message"),
     [
         (True, "Rasgo inválido para sitio"),
