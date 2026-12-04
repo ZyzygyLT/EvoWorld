@@ -456,3 +456,53 @@ def test_recovery_reexecution_matches_reference_engine(f7c, engine, races, gover
         (e.month, e.event_type, e.event_text) for e in f7c.event_rows(wid)
     ]
     assert recovered_delta == ref_delta
+
+
+
+def test_recover_after_t2_event_staging_failure_reexecutes_once(
+    f7c, engine, monkeypatch
+):
+    """A failure after checkpoint INSERT but during event staging leaves
+    T2 wholly unpublished; recovery replays once from the durable baseline."""
+    from types import SimpleNamespace
+    from sqlalchemy.orm import Session
+
+    wid, op, baseline = _prepare_executing(f7c, engine, mutate=True)
+    engine.tick()  # volatile state that recovery must discard
+    injected_event = SimpleNamespace(
+        month=engine.month,
+        type=SimpleNamespace(name="INJECTED"),
+        text="injected event",
+        kingdom_ids=[],
+        params={},
+        msg_key=None,
+    )
+
+    original_add_all = Session.add_all
+
+    def _boom_on_event_staging(self, instances):
+        raise RuntimeError("crash during T2 event staging")
+
+    monkeypatch.setattr(Session, "add_all", _boom_on_event_staging)
+    with pytest.raises(RuntimeError, match="event staging"):
+        f7c.service.confirm_operation(
+            wid, op.operation_id, engine, [injected_event]
+        )
+    monkeypatch.setattr(Session, "add_all", original_add_all)
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.checkpoint_id is None
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+    recovered_engine, t2 = f7c.service.recover_operation(
+        wid, op.operation_id, _params(wid), target_engine=engine
+    )
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "confirmed"
+    assert row.recovery_generation == 1
+    assert row.checkpoint_id == t2.checkpoint_id
+    assert len(f7c.cp_rows(wid)) == 2  # baseline + exactly one T2
+    assert len(f7c.event_rows(wid)) == len(t2.events)
+    assert recovered_engine.month == f7c.cp_rows(wid)[-1].month
