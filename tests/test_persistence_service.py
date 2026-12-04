@@ -530,6 +530,78 @@ def test_checkpoint_snapshot_order_matches_submission_sequence(
     service.close()
 
 
+
+def test_later_checkpoint_recovers_after_failed_predecessor(
+    engine_obj, small_world, races, governments
+):
+    """A failed same-world write must not poison a later queued checkpoint."""
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "Failed Predecessor Recovery Test", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session, max_workers=2)
+
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    real_write = service._write_checkpoint
+    calls_lock = threading.Lock()
+    calls = 0
+
+    def fail_first_then_write(*args, **kwargs):
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+            current = calls
+        if current == 1:
+            first_entered.set()
+            assert release_first.wait(timeout=10), "first write was not released"
+            raise RuntimeError("simulated first checkpoint failure")
+        return real_write(*args, **kwargs)
+
+    with mock.patch.object(
+        service, "_write_checkpoint", side_effect=fail_first_then_write
+    ):
+        first = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+        assert first_entered.wait(timeout=10)
+
+        eng.tick()
+        second_month = int(eng.month)
+        second = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+
+        # The second worker is queued and chained behind the first.
+        assert not second.done()
+        release_first.set()
+
+        with pytest.raises(RuntimeError, match="simulated first checkpoint failure"):
+            first.result(timeout=10)
+        second_id = second.result(timeout=10)
+        assert second_id > 0
+
+    with pytest.raises(PersistenceWriteError) as excinfo:
+        service.wait_pending_writes()
+    assert world_id in excinfo.value.failures
+    assert any(
+        isinstance(exc, RuntimeError) and "simulated first checkpoint failure" in str(exc)
+        for exc in excinfo.value.failures[world_id]
+    )
+
+    with Session() as s2:
+        checkpoints = s2.scalars(
+            select(WorldCheckpoint)
+            .where(WorldCheckpoint.world_id == world_id)
+            .order_by(WorldCheckpoint.sequence)
+        ).all()
+        assert len(checkpoints) == 1
+        assert checkpoints[0].id == second_id
+        assert checkpoints[0].sequence == 1
+        assert checkpoints[0].month == second_month
+
+    service.close()
+
+
 def test_checkpoint_workers_cannot_overtake_prior_world_write(
     engine_obj, small_world, races, governments
 ):
