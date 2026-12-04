@@ -3736,3 +3736,25 @@ def test_checkpoint_rejects_invalid_color_counter(
 
     with pytest.raises(ValueError, match="Contador de colores inválido"):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("counter_name", "invalid_counter"),
+    [
+        (counter_name, invalid_counter)
+        for counter_name in (
+            "_next_war_id", "_next_leader_id", "_next_hero_id",
+            "_next_beast_id", "_next_notable_id",
+        )
+        for invalid_counter in (True, False, 1.5, "2", 0, -1, None)
+    ],
+)
+def test_checkpoint_rejects_invalid_entity_id_counters(
+    small_world, races, governments, counter_name, invalid_counter
+):
+    engine = SimEngine(small_world, races, governments, seed=241)
+    state = checkpoint_to_dict(engine)
+    state[counter_name] = invalid_counter
+
+    with pytest.raises(ValueError, match=f"Contador {counter_name!r} inválido"):
+        engine_from_checkpoint(state)
