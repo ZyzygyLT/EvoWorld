@@ -39,6 +39,17 @@ def _coverage(env, world_id: int) -> dict:
 def _prepare_pending(f7c, engine, key="K1"):
     """World + baseline + T1 reserved, execution NOT started (scenario B)."""
     wid = f7c.create_world()
+    # Keep the synthetic DB row aligned with the engine's real generation
+    # config, as the production world-creation endpoint does.
+    from worldsim.server.db import WorldRow
+    with f7c.Session() as session:
+        world_row = session.get(WorldRow, wid)
+        config = engine.world.config
+        world_row.seed = config.seed
+        world_row.width = config.width
+        world_row.height = config.height
+        world_row.sea_level = config.sea_level
+        session.commit()
     baseline = f7c.service.ensure_baseline_checkpoint(wid, engine)
     op = f7c.service.reserve_operation(wid, 0, key, _params(wid)).operation
     return wid, op, baseline
@@ -773,6 +784,44 @@ def test_non_integer_checkpoint_version_blocks_before_acquiring_generation(
     assert row.recovery_attempt_id is None
     assert json.loads(row.recovery_state)["blocked_reason"] == (
         "checkpoint_version_incompatible"
+    )
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("seed", 999),
+        ("width", 101),
+        ("height", 51),
+        ("sea_level", 0.3),
+    ],
+)
+def test_world_metadata_mismatch_blocks_before_acquiring_generation(
+    f7c, engine, field, value
+):
+    """Recovery refuses a checkpoint incompatible with the durable world row."""
+    from worldsim.server.db import WorldRow
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    with f7c.Session() as session:
+        world_row = session.get(WorldRow, wid)
+        setattr(world_row, field, value)
+        session.commit()
+
+    with pytest.raises(
+        DeterminismBlocked, match="world_metadata_mismatch"
+    ):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "blocked"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+    assert json.loads(row.recovery_state)["blocked_reason"] == (
+        "world_metadata_mismatch"
     )
     assert len(f7c.cp_rows(wid)) == 1
     assert f7c.event_rows(wid) == []
