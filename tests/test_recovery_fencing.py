@@ -581,28 +581,33 @@ def test_blocked_transition_commit_failure_preserves_recoverable_state(
 def test_reconstruction_failure_block_commit_failure_keeps_attempt_recoverable(
     f7c, engine, monkeypatch
 ):
-    """If reconstruction fails and persisting the blocked state also fails,
-    the acquired attempt remains durable and the operation stays recoverable."""
+    """If reconstruction and persisting the blocked state fail, the acquired
+    attempt remains durable and the operation stays recoverable."""
     from sqlalchemy.orm import Session
     import worldsim.server.operation_service as service_module
 
     wid, op, _ = _prepare_executing(f7c, engine)
     original_reconstruct = service_module.engine_from_checkpoint
     original_commit = Session.commit
+    commit_calls = 0
 
     def _boom_reconstruct(_state):
         raise ValueError("injected reconstruction failure")
 
-    def _boom_commit(self):
-        raise RuntimeError("injected block commit failure")
+    def _fail_second_commit(self):
+        nonlocal commit_calls
+        commit_calls += 1
+        if commit_calls == 2:
+            raise RuntimeError("injected block commit failure")
+        return original_commit(self)
 
     monkeypatch.setattr(service_module, "engine_from_checkpoint", _boom_reconstruct)
-    monkeypatch.setattr(Session, "commit", _boom_commit)
+    monkeypatch.setattr(Session, "commit", _fail_second_commit)
     with pytest.raises(RuntimeError, match="block commit failure"):
         f7c.service.recover_operation(
             wid, op.operation_id, _params(wid), target_engine=engine
         )
-    monkeypatch.setattr(Session, "commit", original_commit)
+    assert commit_calls == 2
 
     row = f7c.op_row(wid, op.operation_id)
     assert row.status == "executing"
@@ -612,6 +617,7 @@ def test_reconstruction_failure_block_commit_failure_keeps_attempt_recoverable(
     assert f7c.event_rows(wid) == []
 
     # A subsequent acquisition gets a fresh fencing generation.
+    monkeypatch.setattr(Session, "commit", original_commit)
     monkeypatch.setattr(service_module, "engine_from_checkpoint", original_reconstruct)
     acquired = f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
     row = f7c.op_row(wid, op.operation_id)
