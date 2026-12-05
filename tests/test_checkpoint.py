@@ -2647,6 +2647,8 @@ def test_checkpoint_rejects_war_month_after_checkpoint(
     future_month = state["month"] + 1
     if field == "start_month":
         war["start_month"] = future_month
+        if war["end_month"] is not None:
+            war["end_month"] = max(war["end_month"], future_month)
     else:
         war["end_month"] = max(war["start_month"], future_month)
 
