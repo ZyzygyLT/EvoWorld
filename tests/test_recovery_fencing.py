@@ -576,3 +576,45 @@ def test_blocked_transition_commit_failure_preserves_recoverable_state(
     assert json.loads(row.recovery_state)["blocked_reason"] == (
         "request_params_ambiguous"
     )
+
+
+def test_reconstruction_failure_block_commit_failure_keeps_attempt_recoverable(
+    f7c, engine, monkeypatch
+):
+    """If reconstruction fails and persisting the blocked state also fails,
+    the acquired attempt remains durable and the operation stays recoverable."""
+    from sqlalchemy.orm import Session
+    import worldsim.server.operation_service as service_module
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    original_reconstruct = service_module.engine_from_checkpoint
+    original_commit = Session.commit
+
+    def _boom_reconstruct(_state):
+        raise ValueError("injected reconstruction failure")
+
+    def _boom_commit(self):
+        raise RuntimeError("injected block commit failure")
+
+    monkeypatch.setattr(service_module, "engine_from_checkpoint", _boom_reconstruct)
+    monkeypatch.setattr(Session, "commit", _boom_commit)
+    with pytest.raises(RuntimeError, match="block commit failure"):
+        f7c.service.recover_operation(
+            wid, op.operation_id, _params(wid), target_engine=engine
+        )
+    monkeypatch.setattr(Session, "commit", original_commit)
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.recovery_generation == 1
+    assert row.recovery_attempt_id is not None
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+    # A subsequent acquisition gets a fresh fencing generation.
+    monkeypatch.setattr(service_module, "engine_from_checkpoint", original_reconstruct)
+    acquired = f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+    row = f7c.op_row(wid, op.operation_id)
+    assert acquired.generation == 2
+    assert row.recovery_generation == 2
+    assert row.recovery_attempt_id == acquired.attempt_id
