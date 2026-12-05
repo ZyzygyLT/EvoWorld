@@ -2638,6 +2638,22 @@ def test_checkpoint_rejects_war_end_month_before_start(
         engine_from_checkpoint(state)
 
 
+@pytest.mark.parametrize("field", ["start_month", "end_month"])
+def test_checkpoint_rejects_war_month_after_checkpoint(
+    small_world, races, governments, field
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    future_month = state["month"] + 1
+    if field == "start_month":
+        war["start_month"] = future_month
+    else:
+        war["end_month"] = max(war["start_month"], future_month)
+
+    with pytest.raises(ValueError, match="meses posteriores al checkpoint"):
+        engine_from_checkpoint(state)
+
+
 @pytest.mark.parametrize(
     ("field", "invalid_value"),
     [
@@ -2846,6 +2862,14 @@ def test_checkpoint_rejects_invalid_chronicle_event_payload(
     state["chronicle"]["events"][-1][field] = value
 
     with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_chronicle_event_after_checkpoint_month(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1]["month"] = state["month"] + 1
+
+    with pytest.raises(ValueError, match="mes posterior al checkpoint"):
         engine_from_checkpoint(state)
 
 
