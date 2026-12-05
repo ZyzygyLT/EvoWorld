@@ -3286,6 +3286,36 @@ def test_checkpoint_accepts_valid_world_config(small_world, races, governments):
     assert restored.world.config == engine.world.config
 
 
+@pytest.mark.parametrize("invalid_seed", [True, False, 1.0, "42", None, -1])
+def test_checkpoint_rejects_invalid_top_level_seed(
+    small_world, races, governments, invalid_seed
+):
+    engine = SimEngine(small_world, races, governments, seed=151)
+    state = checkpoint_to_dict(engine)
+    state["seed"] = invalid_seed
+
+    with pytest.raises(ValueError, match="Semilla del checkpoint inválida"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_top_level_seed_mismatch(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=151)
+    state = checkpoint_to_dict(engine)
+    state["seed"] = state["seed"] + 1
+
+    with pytest.raises(ValueError, match="Semilla del checkpoint inconsistente"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_missing_top_level_seed(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=151)
+    state = checkpoint_to_dict(engine)
+    del state["seed"]
+
+    with pytest.raises(ValueError, match="Semilla del checkpoint inválida"):
+        engine_from_checkpoint(state)
+
+
 # ---------------------------------------------------------------------------
 # Integridad de valores en los mapas del checkpoint
 # ---------------------------------------------------------------------------
