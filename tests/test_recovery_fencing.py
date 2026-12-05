@@ -624,3 +624,46 @@ def test_reconstruction_failure_block_commit_failure_keeps_attempt_recoverable(
     assert acquired.generation == 2
     assert row.recovery_generation == 2
     assert row.recovery_attempt_id == acquired.attempt_id
+
+
+def test_stale_recovery_cannot_block_newer_generation(f7c, engine, monkeypatch):
+    """A stale attempt that fails reconstruction cannot block a newer owner."""
+    import worldsim.server.operation_service as service_module
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    original_reconstruct = service_module.engine_from_checkpoint
+    rival = {}
+
+    def _rival_acquires_then_reconstruction_fails(state):
+        rival["acquired"] = f7c.service.acquire_recovery(
+            wid, op.operation_id, _params(wid)
+        )
+        raise ValueError("injected stale reconstruction failure")
+
+    monkeypatch.setattr(
+        service_module, "engine_from_checkpoint",
+        _rival_acquires_then_reconstruction_fails,
+    )
+    with pytest.raises(FencingError):
+        f7c.service.recover_operation(
+            wid, op.operation_id, _params(wid), target_engine=engine
+        )
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert rival["acquired"].generation == 2
+    assert row.status == "executing"
+    assert row.recovery_generation == 2
+    assert row.recovery_attempt_id == rival["acquired"].attempt_id
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+    monkeypatch.setattr(
+        service_module, "engine_from_checkpoint", original_reconstruct
+    )
+    recovered_engine, result = f7c.service.recover_operation(
+        wid, op.operation_id, _params(wid), target_engine=engine
+    )
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "confirmed"
+    assert row.recovery_generation == 3
+    assert row.checkpoint_id == result.checkpoint_id
