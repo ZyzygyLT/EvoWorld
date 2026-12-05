@@ -418,11 +418,20 @@ def _serialize_leader(l: Leader) -> dict[str, Any]:
     }
 
 
+def _deserialize_figure_kingdom_id(d: dict[str, Any], figure_name: str) -> int:
+    kingdom_id = d["kingdom_id"]
+    if type(kingdom_id) is not int or kingdom_id < 0:
+        raise ValueError(
+            f"Referencia a reino inválida para {figure_name}: {kingdom_id!r}"
+        )
+    return kingdom_id
+
+
 def _deserialize_leader(d: dict[str, Any]) -> Leader:
     return Leader(
         id=d["id"],
         name=d["name"],
-        kingdom_id=d["kingdom_id"],
+        kingdom_id=_deserialize_figure_kingdom_id(d, "líder"),
         title=d["title"],
         born_month=d["born_month"],
         died_month=d["died_month"],
@@ -446,7 +455,7 @@ def _deserialize_hero(d: dict[str, Any]) -> Hero:
     return Hero(
         id=d["id"],
         name=d["name"],
-        kingdom_id=d["kingdom_id"],
+        kingdom_id=_deserialize_figure_kingdom_id(d, "héroe"),
         strength=float(d["strength"]),
         battle_deeds=list(d.get("battle_deeds", [])),
     )
@@ -470,7 +479,7 @@ def _deserialize_notable(d: dict[str, Any]) -> Notable:
     return Notable(
         id=d["id"],
         name=d["name"],
-        kingdom_id=d["kingdom_id"],
+        kingdom_id=_deserialize_figure_kingdom_id(d, "notable"),
         role=d["role"],
         ambition=float(d["ambition"]),
         piety=float(d["piety"]),
