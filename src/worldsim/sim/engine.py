@@ -1316,9 +1316,9 @@ class SimEngine:
         # object (avoids double-counting battles/losses for the same conflict)
         if joiner not in war.cobelligerents_a and joiner not in war.cobelligerents_b:
             if war.side_a is enemy:
-                war.cobelligerents_a.append(joiner)
-            else:
                 war.cobelligerents_b.append(joiner)
+            else:
+                war.cobelligerents_a.append(joiner)
         self._ev(
             EventType.ALLIANCE_JOINED_WAR, "alliance_joined_war",
             {"joiner": joiner.name, "war": war.name, "enemy": enemy.name},
