@@ -929,6 +929,17 @@ class OperationService:
             return False, "initial_checkpoint_corrupt", {}
         if "rng_state" not in state:
             return False, "rng_state_missing", {}
+        checkpoint_seed = state.get("seed")
+        world_config = state.get("world_config")
+        if type(checkpoint_seed) is not int or checkpoint_seed < 0:
+            return False, "checkpoint_seed_invalid", {}
+        if not isinstance(world_config, dict):
+            return False, "checkpoint_seed_invalid", {}
+        config_seed = world_config.get("seed")
+        if type(config_seed) is not int or config_seed < 0:
+            return False, "checkpoint_seed_invalid", {}
+        if checkpoint_seed != config_seed:
+            return False, "checkpoint_seed_mismatch", {}
         checkpoint_month = state.get("month")
         if type(checkpoint_month) is not int or checkpoint_month < 0:
             return False, "checkpoint_month_invalid", {}
