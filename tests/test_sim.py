@@ -107,6 +107,28 @@ def test_ending_primary_war_keeps_cobelligerent_at_war(engine):
     assert cobelligerent.at_war is True
 
 
+def test_ending_war_clears_cobelligerent_at_war_flag(engine):
+    primary, enemy, cobelligerent, _ = engine.kingdoms
+    war = War(
+        id=1,
+        side_a=primary,
+        side_b=enemy,
+        start_month=1,
+        end_month=2,
+        cobelligerents_a=[cobelligerent],
+    )
+    engine.wars = [war]
+    primary.at_war = True
+    enemy.at_war = True
+    cobelligerent.at_war = True
+
+    engine._end_war(war)
+
+    assert primary.at_war is False
+    assert enemy.at_war is False
+    assert cobelligerent.at_war is False
+
+
 def test_relations_valid(engine):
     for _ in range(100):
         engine.tick()
