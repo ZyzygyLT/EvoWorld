@@ -1435,36 +1435,32 @@ class SimEngine:
             )
             for w in self.wars
         )
-        # diplomacy resets: former enemies can fight again or become allies
-        a_still_war = any(
-            w is not war and not w.is_over and (
-                (war.side_a is w.side_a and war.side_b is w.side_b)
-                or (war.side_a is w.side_b and war.side_b is w.side_a)
+        # Keep WAR while the pair remains on opposing sides of any active
+        # conflict, including participation as a co-belligerent.
+        def still_at_war_between(first: Kingdom, second: Kingdom) -> bool:
+            return any(
+                w is not war
+                and not w.is_over
+                and (
+                    (
+                        first in [w.side_a, *w.cobelligerents_a]
+                        and second in [w.side_b, *w.cobelligerents_b]
+                    )
+                    or (
+                        second in [w.side_a, *w.cobelligerents_a]
+                        and first in [w.side_b, *w.cobelligerents_b]
+                    )
+                )
+                for w in self.wars
             )
-            for w in self.wars
-        )
-        if not a_still_war:
+
+        if not still_at_war_between(war.side_a, war.side_b):
             self._set_relation(war.side_a, war.side_b, Relation.PEACE)
-        # cobelligerents: clear their at_war and relations if no other war
+        # Co-belligerents retain their relation to the opposing primary side
+        # only while another active conflict still places the pair at war.
         for coblist, enemy in [(war.cobelligerents_a, war.side_b), (war.cobelligerents_b, war.side_a)]:
             for cob in coblist:
-                cob.at_war = any(
-                    w is not war and not w.is_over and cob in (w.side_a, w.side_b)
-                    or w is not war and not w.is_over and (
-                        cob in w.cobelligerents_a or cob in w.cobelligerents_b
-                    )
-                    for w in self.wars
-                )
-                still_vs_enemy = any(
-                    w is not war and not w.is_over and (
-                        (cob is w.side_a and enemy is w.side_b)
-                        or (cob is w.side_b and enemy is w.side_a)
-                        or (cob in w.cobelligerents_a and enemy is w.side_b)
-                        or (cob in w.cobelligerents_b and enemy is w.side_a)
-                    )
-                    for w in self.wars
-                )
-                if not still_vs_enemy:
+                if not still_at_war_between(cob, enemy):
                     self._set_relation(cob, enemy, Relation.PEACE)
         war.cobelligerents_a = []
         war.cobelligerents_b = []
