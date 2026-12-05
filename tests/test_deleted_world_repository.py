@@ -293,6 +293,31 @@ def test_r5_save_checkpoint_deleted_world_raises_contractual_valueerror(
     assert _snapshot(s, world_id) == before
 
 
+def test_r5_save_checkpoint_rechecks_deleted_at_in_metadata_update():
+    """The final metadata write must arbitrate a concurrent soft delete."""
+    source = REPO_PATH.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    fn = _fn(tree, "save_checkpoint")
+    sql_literals = [
+        node.value
+        for node in ast.walk(fn)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and "UPDATE worlds" in node.value
+    ]
+    assert sql_literals, "save_checkpoint must update world metadata"
+    assert any("deleted_at IS NULL" in sql for sql in sql_literals), (
+        "the metadata UPDATE must exclude a world deleted after the initial read"
+    )
+    assert any(
+        isinstance(node, ast.Compare)
+        and isinstance(node.left, ast.Attribute)
+        and node.left.attr == "rowcount"
+        and any(isinstance(op, ast.NotEq) for op in node.ops)
+        for node in ast.walk(fn)
+    ), "a zero-row metadata update must abort the checkpoint transaction"
+
+
 def test_r5_save_checkpoint_alive_world_keeps_previous_behavior(repo_session_factory):
     s = repo_session_factory()
     world_id = _make_world(s, deleted=False)

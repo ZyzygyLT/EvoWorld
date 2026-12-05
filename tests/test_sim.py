@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from worldsim.sim.models import EventType, Relation
+from worldsim.sim.models import EventType, Relation, War
 
 
 def test_initial_setup(engine):
@@ -67,10 +67,87 @@ def test_wars_resolve_and_flag_consistent(engine):
         engine.tick()
     for k in engine.kingdoms:
         in_war = any(
-            not w.is_over and k in (w.side_a, w.side_b) for w in engine.wars
+            not w.is_over
+            and (
+                k in (w.side_a, w.side_b)
+                or k in w.cobelligerents_a
+                or k in w.cobelligerents_b
+            )
+            for w in engine.wars
         )
         assert k.at_war == in_war, f"{k.name} at_war={k.at_war} but in_war={in_war}"
 
+
+def test_ending_primary_war_keeps_cobelligerent_at_war(engine):
+    primary, enemy, cobelligerent, other_enemy = engine.kingdoms
+
+    finished = War(
+        id=1,
+        side_a=primary,
+        side_b=enemy,
+        start_month=1,
+        end_month=2,
+    )
+    ongoing = War(
+        id=2,
+        side_a=other_enemy,
+        side_b=enemy,
+        start_month=1,
+        cobelligerents_a=[cobelligerent],
+    )
+    engine.wars = [finished, ongoing]
+
+    primary.at_war = True
+    enemy.at_war = True
+    cobelligerent.at_war = True
+
+    engine._end_war(finished)
+
+    assert primary.at_war is False
+    assert cobelligerent.at_war is True
+
+
+def test_ending_war_clears_cobelligerent_at_war_flag(engine):
+    primary, enemy, cobelligerent, _ = engine.kingdoms
+    war = War(
+        id=1,
+        side_a=primary,
+        side_b=enemy,
+        start_month=1,
+        end_month=2,
+        cobelligerents_a=[cobelligerent],
+    )
+    engine.wars = [war]
+    primary.at_war = True
+    enemy.at_war = True
+    cobelligerent.at_war = True
+
+    engine._end_war(war)
+
+    assert primary.at_war is False
+    assert enemy.at_war is False
+    assert cobelligerent.at_war is False
+
+
+
+def test_ending_war_preserves_historical_cobelligerents(engine):
+    primary, enemy, ally_a, ally_b = engine.kingdoms
+    war = War(
+        id=1,
+        side_a=primary,
+        side_b=enemy,
+        start_month=1,
+        end_month=2,
+        cobelligerents_a=[ally_a],
+        cobelligerents_b=[ally_b],
+    )
+    engine.wars = [war]
+
+    engine._end_war(war)
+
+    assert war.is_over
+    assert war.cobelligerents_a == [ally_a]
+    assert war.cobelligerents_b == [ally_b]
 
 def test_relations_valid(engine):
     for _ in range(100):
@@ -112,3 +189,32 @@ def test_long_run_stable(small_world, races, governments):
         assert len(k.sites) <= MAX_SITES
         max_pop = sum(s.popcap for s in k.sites)
         assert k.total_population <= max_pop + 50  # small slack for intra-month growth
+
+def test_ending_primary_war_preserves_relation_for_active_cobelligerent(engine):
+    primary, enemy, ally, other_enemy = engine.kingdoms
+
+    finished = War(
+        id=1,
+        side_a=primary,
+        side_b=enemy,
+        start_month=1,
+        end_month=2,
+    )
+    ongoing = War(
+        id=2,
+        side_a=enemy,
+        side_b=other_enemy,
+        start_month=1,
+    )
+    engine.wars = [finished, ongoing]
+
+    # The primary kingdom joins the second war against the same enemy.
+    engine._join_war(ongoing, primary, enemy)
+    assert engine.get_relation(primary, enemy) == Relation.WAR
+
+    engine._end_war(finished)
+
+    assert not ongoing.is_over
+    assert primary in ongoing.cobelligerents_b
+    assert engine.get_relation(primary, enemy) == Relation.WAR
+

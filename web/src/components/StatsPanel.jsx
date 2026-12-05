@@ -1,15 +1,15 @@
 import React from 'react';
-import { vocab, techName, TECH_BRANCH, BRANCH_COLORS } from '../i18n.js';
+import { t, vocab, techName, TECH_BRANCH, BRANCH_COLORS } from '../i18n.js';
 import PopulationChart from './PopulationChart.jsx';
 
 const REL_COLORS = { ALLIANCE: '#3fb950', PEACE: '#8b949e', TENSION: '#d29922', WAR: '#f85149' };
 
 const TABS = [
-    { id: 'overview', label: 'Info' },
-    { id: 'sites', label: 'Sites' },
-    { id: 'culture', label: 'Cultura' },
-    { id: 'diplo', label: 'Diplo' },
-    { id: 'history', label: 'Log' },
+    { id: 'overview', key: 'tabInfo' },
+    { id: 'sites', key: 'tabSites' },
+    { id: 'culture', key: 'tabCulture' },
+    { id: 'diplo', key: 'tabDiplomacy' },
+    { id: 'history', key: 'tabHistory' },
 ];
 
 /**
@@ -27,37 +27,37 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ ...dot, background: kcolor }} />
                 <strong style={{ color: kcolor }}>{stats.name}</strong>
-                {stats.golden_age && <span title="Golden Age">✨</span>}
-                {stats.drought && <span title="Drought — growth suppressed">🏜️</span>}
-                {claimedBy && <span title={`claimed by ${claimedBy}`} style={{ fontSize: 13 }}>👑</span>}
+                {stats.golden_age && <span title={t(lang, 'goldenAge')}>✨</span>}
+                {stats.drought && <span title={t(lang, 'droughtGrowthSuppressed')}>🏜️</span>}
+                {claimedBy && <span title={`${t(lang, 'claimedBy')} ${claimedBy}`} style={{ fontSize: 13 }}>👑</span>}
                 <span style={{ flex: 1 }} />
                 <button style={closeBtn} onClick={onClose}>✕</button>
             </div>
-            {claimable && <button style={claimBtn} onClick={() => onClaim && onClaim(stats.id)}>⚽ claim this realm for the league</button>}
-            {claimedBy && !claimable && <div style={{ fontSize: 10, color: '#f0c674' }}>claimed by {claimedBy}</div>}
-            <div style={sub}>{vocab(lang, stats.race)} · {vocab(lang, stats.government)}{stats.civilized ? ' (civilized)' : ''}</div>
+            {claimable && <button style={claimBtn} onClick={() => onClaim && onClaim(stats.id)}>⚽ {t(lang, 'claimRealmForLeague')}</button>}
+            {claimedBy && !claimable && <div style={{ fontSize: 10, color: '#f0c674' }}>{t(lang, 'claimedBy')} {claimedBy}</div>}
+            <div style={sub}>{vocab(lang, stats.race)} · {vocab(lang, stats.government)}{stats.civilized ? ` (${t(lang, 'civilizedLower')})` : ''}</div>
             {govDesc && <div style={desc}>"{govDesc}"</div>}
 
             {/* happiness */}
             {stats.happiness !== undefined && (
                 <div style={{ marginBottom: 6 }}>
                     <div style={{ fontSize: 9, color: '#8b949e', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                        felicidad — {Math.round(stats.happiness)}%
+                        {t(lang, 'happiness')} — {Math.round(stats.happiness)}%
                     </div>
                     <div style={bar}><div style={{ ...barFill, width: `${Math.max(0, Math.min(100, stats.happiness))}%`, background: stats.happiness >= 65 ? '#3fb950' : stats.happiness >= 35 ? '#d29922' : '#f85149' }} /></div>
                 </div>
             )}
             {/* era */}
             <div style={{ marginBottom: 8 }}>
-                <div style={{ fontSize: 10, color: '#8b949e', marginBottom: 2 }}>conocimiento: {stats.era}</div>
+                <div style={{ fontSize: 10, color: '#8b949e', marginBottom: 2 }}>{t(lang, 'knowledge')}: {vocab(lang, stats.era)}</div>
                 <div style={bar}><div style={{ ...barFill, width: `${stats.era_progress * 100}%`, background: '#d2a8ff' }} /></div>
             </div>
 
             {/* tab bar */}
             <div style={{ display: 'flex', gap: 3, marginBottom: 8, borderBottom: '1px solid #21262d', paddingBottom: 6 }}>
-                {TABS.map(t => (
-                    <button key={t.id} onClick={() => setTab(t.id)}
-                        style={{ ...tabBtn, background: tab === t.id ? '#2f81f7' : '#21262d', color: tab === t.id ? '#fff' : '#8b949e' }}>{t.label}</button>
+                {TABS.map(tabItem => (
+                    <button key={tabItem.id} onClick={() => setTab(tabItem.id)}
+                        style={{ ...tabBtn, background: tab === tabItem.id ? '#2f81f7' : '#21262d', color: tab === tabItem.id ? '#fff' : '#8b949e' }}>{t(lang, tabItem.key)}</button>
                 ))}
             </div>
 
@@ -65,14 +65,14 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
             <div style={tabContent}>
                 {tab === 'overview' && (
                     <>
-                        <div style={row}><Stat label="Population" value={stats.population.toLocaleString()} /><Stat label="Peak" value={stats.peak_population.toLocaleString()} /><Stat label="Sites" value={stats.sites} /><Stat label="Territory" value={`${stats.influence_tiles} tiles`} /></div>
-                        <div style={row}><Stat label="Era" value={stats.era} /><Stat label="Era progress" value={`${Math.round(stats.era_progress * 100)}%`} /><Stat label="Army" value={(stats.army_size ?? stats.military_power ?? 0).toLocaleString()} /><Stat label="Power" value={(stats.military_power ?? 0).toLocaleString()} /></div>
-                        <div style={row}><Stat label="Militarization" value={`${stats.militarization_pct}%`} />{stats.faith && <Stat label="Faith" value={vocab(lang, stats.faith)} />}{stats.temples && <Stat label="Temples" value={stats.temples.length} />}</div>
-                        <div style={row}><Stat label="Wars W/L" value={`${stats.wars_won}/${stats.wars_lost}`} highlight={stats.ongoing_wars > 0} /><Stat label="Ongoing" value={stats.ongoing_wars} />{stats.leader && <Stat label={stats.leader.title} value={`${stats.leader.name} · ${stats.leader.reign_years}y (${stats.leader.battles_won}W)`} />}{stats.hero && <Stat label="Champion" value={`${stats.hero.name} ×${stats.hero.strength}`} />}</div>
-                        {stats.population_history?.length > 1 && <PopulationChart values={stats.population_history} color={kcolor} />}
+                        <div style={row}><Stat label={t(lang, 'population')} value={stats.population.toLocaleString()} /><Stat label={t(lang, 'peak')} value={stats.peak_population.toLocaleString()} /><Stat label={t(lang, 'sites')} value={stats.sites} /><Stat label={t(lang, 'territory')} value={`${stats.influence_tiles} ${t(lang, 'tiles')}`} /></div>
+                        <div style={row}><Stat label={t(lang, 'era')} value={stats.era} /><Stat label={t(lang, 'eraProgress')} value={`${Math.round(stats.era_progress * 100)}%`} /><Stat label={t(lang, 'army')} value={(stats.army_size ?? stats.military_power ?? 0).toLocaleString()} /><Stat label={t(lang, 'power')} value={(stats.military_power ?? 0).toLocaleString()} /></div>
+                        <div style={row}><Stat label={t(lang, 'militarization')} value={`${stats.militarization_pct}%`} />{stats.faith && <Stat label={t(lang, 'faith')} value={vocab(lang, stats.faith)} />}{stats.temples && <Stat label={t(lang, 'temples')} value={stats.temples.length} />}</div>
+                        <div style={row}><Stat label={t(lang, 'warsWonLost')} value={`${stats.wars_won}/${stats.wars_lost}`} highlight={stats.ongoing_wars > 0} /><Stat label={t(lang, 'ongoing')} value={stats.ongoing_wars} />{stats.leader && <Stat label={stats.leader.title} value={`${stats.leader.name} · ${stats.leader.reign_years} ${t(lang, 'yearsShort')} (${stats.leader.battles_won} ${t(lang, 'victoriesShort')})`} />}{stats.hero && <Stat label={t(lang, 'champion')} value={`${stats.hero.name} ×${stats.hero.strength}`} />}</div>
+                        {stats.population_history?.length > 1 && <PopulationChart values={stats.population_history} color={kcolor} lang={lang} />}
                         {stats.trade_routes?.length > 0 && (
                             <div style={{ marginTop: 8 }}>
-                                <div style={sectionLabel}>Trade routes</div>
+                                <div style={sectionLabel}>{t(lang, 'tradeRoutes')}</div>
                                 {stats.trade_routes.map(r => (
                                     <div key={r.partner_id} style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
                                         <span style={{ ...dot, background: `rgb(${r.color[0]},${r.color[1]},${r.color[2]})` }} /><span>↔ {r.partner}</span><span style={{ color: '#8b949e', fontSize: 10 }}>{Math.floor(r.months / 12)}y</span>
@@ -82,7 +82,7 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                         )}
                         {stats.techs?.length > 0 && (
                             <div style={{ marginTop: 8 }}>
-                                <div style={sectionLabel}>Tech ({stats.techs.length})</div>
+                                <div style={sectionLabel}>{t(lang, 'technology')} ({stats.techs.length})</div>
                                 {['warfare', 'craft', 'trade', 'lore'].map(br => {
                                     const nodes = stats.techs.filter(tt => TECH_BRANCH[tt] === br);
                                     if (!nodes.length) return null;
@@ -95,7 +95,7 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                 {tab === 'sites' && (
                     stats.sites_list?.length > 0 ? (
                         <div>
-                            <div style={sectionLabel}>Settlements ({stats.sites_list.length})</div>
+                            <div style={sectionLabel}>{t(lang, 'settlements')} ({stats.sites_list.length})</div>
                             {stats.sites_list.map((s, i) => {
                                 const hasTemple = (stats.temples || []).includes(s.name);
                                 return (
@@ -108,12 +108,12 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                                 );
                             })}
                         </div>
-                    ) : <div style={{ fontSize: 11, color: '#6e7681' }}>No settlements.</div>
+                    ) : <div style={{ fontSize: 11, color: '#6e7681' }}>{t(lang, 'noSettlements')}</div>
                 )}
                 {tab === 'culture' && (
                     stats.culture && Object.keys(stats.culture).length > 0 ? (
                         <div>
-                            <div style={sectionLabel}>Culture</div>
+                            <div style={sectionLabel}>{t(lang, 'culture')}</div>
                             <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
                                 {Object.entries(stats.culture).map(([axis, v]) => (
                                     <div key={axis} style={{ flex: 1, textAlign: 'center' }}>
@@ -125,7 +125,7 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                             </div>
                             {stats.techs?.length > 0 && (
                                 <div style={{ marginTop: 10 }}>
-                                    <div style={sectionLabel}>Tech ({stats.techs.length})</div>
+                                    <div style={sectionLabel}>{t(lang, 'technology')} ({stats.techs.length})</div>
                                     {['warfare', 'craft', 'trade', 'lore'].map(br => {
                                         const nodes = stats.techs.filter(tt => TECH_BRANCH[tt] === br);
                                         if (!nodes.length) return null;
@@ -134,12 +134,12 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                                 </div>
                             )}
                         </div>
-                    ) : <div style={{ fontSize: 11, color: '#6e7681' }}>No culture data.</div>
+                    ) : <div style={{ fontSize: 11, color: '#6e7681' }}>{t(lang, 'noCultureData')}</div>
                 )}
                 {tab === 'diplo' && (
                     stats.relations?.length > 0 ? (
                         <div>
-                            <div style={sectionLabel}>Diplomacy</div>
+                            <div style={sectionLabel}>{t(lang, 'diplomacy')}</div>
                             {stats.relations.map(r => (
                                 <div key={r.name} style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, padding: '2px 0' }}>
                                     <span style={{ ...dot, background: `rgb(${r.color[0]},${r.color[1]},${r.color[2]})` }} /><span>{r.name}</span><span style={{ color: REL_COLORS[r.relation] || '#8b949e' }}>{r.relation}</span>
@@ -147,7 +147,7 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                             ))}
                             {stats.trade_routes?.length > 0 && (
                                 <div style={{ marginTop: 8 }}>
-                                    <div style={sectionLabel}>Trade routes</div>
+                                    <div style={sectionLabel}>{t(lang, 'tradeRoutes')}</div>
                                     {stats.trade_routes.map(r => (
                                         <div key={r.partner_id} style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
                                             <span style={{ ...dot, background: `rgb(${r.color[0]},${r.color[1]},${r.color[2]})` }} /><span>↔ {r.partner}</span><span style={{ color: '#8b949e', fontSize: 10 }}>{Math.floor(r.months / 12)}y</span>
@@ -156,19 +156,19 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                                 </div>
                             )}
                         </div>
-                    ) : <div style={{ fontSize: 11, color: '#6e7681' }}>No relations.</div>
+                    ) : <div style={{ fontSize: 11, color: '#6e7681' }}>{t(lang, 'noRelations')}</div>
                 )}
                 {tab === 'history' && (
                     stats.recent_events?.length > 0 ? (
                         <div>
-                            <div style={sectionLabel}>Recent history</div>
+                            <div style={sectionLabel}>{t(lang, 'recentHistory')}</div>
                             {stats.recent_events.slice().reverse().map((ev, _idx) => (
                                 <div key={ev.id ?? `${_idx}-${ev.month}-${ev.type}`} style={{ fontSize: 10, opacity: 0.9, padding: '2px 0', borderBottom: '1px solid #21262d' }}>
                                     <span style={{ color: '#58a6ff' }}>[y{Math.floor(ev.month / 12)}]</span> {ev.text}
                                 </div>
                             ))}
                         </div>
-                    ) : <div style={{ fontSize: 11, color: '#6e7681' }}>No recent events.</div>
+                    ) : <div style={{ fontSize: 11, color: '#6e7681' }}>{t(lang, 'noRecentEvents')}</div>
                 )}
             </div>
         </div>

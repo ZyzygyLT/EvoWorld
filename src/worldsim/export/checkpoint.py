@@ -84,7 +84,8 @@ def _is_encoded_ndarray(d: Any) -> bool:
     NumPy codificado con el marcador reservado."""
     return (
         isinstance(d, dict)
-        and d.get("__checkpoint_array__") == 1
+        and type(d.get("__checkpoint_array__")) is int
+        and d["__checkpoint_array__"] == 1
         and "dtype" in d
         and "shape" in d
         and "data" in d
@@ -92,13 +93,33 @@ def _is_encoded_ndarray(d: Any) -> bool:
 
 
 def _decode_ndarray(d: dict[str, Any]) -> np.ndarray:
-    """Reconstruye un array NumPy desde su codificación."""
+    """Reconstruye un array NumPy y valida sus metadatos serializados."""
     if not _is_encoded_ndarray(d):
         raise ValueError(
             "Formato de array NumPy codificado inválido: "
             "se esperaba el marcador '__checkpoint_array__'"
         )
-    return np.array(d["data"], dtype=np.dtype(d["dtype"])).reshape(d["shape"])
+
+    dtype = d["dtype"]
+    shape = d["shape"]
+    if not isinstance(dtype, str) or not dtype:
+        raise ValueError("Formato de array NumPy inválido: 'dtype' debe ser texto")
+    if (
+        not isinstance(shape, list)
+        or any(not isinstance(dim, int) or isinstance(dim, bool) or dim < 0 for dim in shape)
+    ):
+        raise ValueError(
+            "Formato de array NumPy inválido: 'shape' debe ser una lista "
+            "de dimensiones enteras no negativas"
+        )
+
+    try:
+        decoded_dtype = np.dtype(dtype)
+        if decoded_dtype.kind not in "biuf":
+            raise ValueError("dtype no numérico compatible")
+        return np.array(d["data"], dtype=decoded_dtype).reshape(shape)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Formato de array NumPy inválido: dtype, shape o data incompatibles") from exc
 
 
 def _encode_rng_state(rng: np.random.Generator) -> dict[str, Any]:
@@ -129,21 +150,26 @@ _COMPATIBLE_BIT_GENERATORS = {"PCG64"}
 
 
 def _decode_rng_state(d: dict[str, Any]) -> np.random.Generator:
-    """Reconstruye un generador aleatorio desde su estado codificado.
-
-    Valida el tipo de BitGenerator antes de restaurar el estado, para evitar
-    instalar estados de generadores desconocidos o incompatibles.
-    """
-    bit_gen_name = d["bit_generator"]
-    if bit_gen_name not in _COMPATIBLE_BIT_GENERATORS:
+    """Reconstruye un generador aleatorio y normaliza errores de formato."""
+    if not isinstance(d, dict):
+        raise ValueError("Estado RNG inválido en checkpoint")
+    bit_gen_name = d.get("bit_generator")
+    if not isinstance(bit_gen_name, str) or bit_gen_name not in _COMPATIBLE_BIT_GENERATORS:
         raise ValueError(
             f"BitGenerator no compatible en checkpoint: {bit_gen_name!r}. "
             f"Tipos soportados: {sorted(_COMPATIBLE_BIT_GENERATORS)}"
         )
+    inner_state = d.get("state")
+    if not isinstance(inner_state, dict):
+        raise ValueError("Estado interno RNG inválido en checkpoint")
+    if not {"state", "inc"}.issubset(inner_state):
+        raise ValueError("Estado interno PCG64 incompleto en checkpoint")
+    if "has_uint32" not in d or "uinteger" not in d:
+        raise ValueError("Metadatos RNG incompletos en checkpoint")
 
     rng = np.random.default_rng(0)  # semilla dummy; se sobreescribe el estado
     inner: dict[str, Any] = {}
-    for key, val in d["state"].items():
+    for key, val in inner_state.items():
         if key == "state" and _is_encoded_ndarray(val):
             inner[key] = _decode_ndarray(val)
         else:
@@ -154,7 +180,10 @@ def _decode_rng_state(d: dict[str, Any]) -> np.random.Generator:
         "has_uint32": d["has_uint32"],
         "uinteger": d["uinteger"],
     }
-    rng.bit_generator.state = state
+    try:
+        rng.bit_generator.state = state
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Estado RNG inválido en checkpoint") from exc
     return rng
 
 
@@ -176,6 +205,31 @@ def _serialize_world_config(cfg: WorldConfig) -> dict[str, Any]:
 
 
 def _deserialize_world_config(d: dict[str, Any]) -> WorldConfig:
+    if not isinstance(d, dict):
+        raise ValueError("Configuración de mundo inválida en checkpoint: se esperaba un objeto/diccionario")
+    required_ints = ("width", "height", "seed")
+    for field in required_ints:
+        value = d.get(field)
+        if type(value) is not int:
+            raise ValueError(
+                f"Configuración de mundo inválida en checkpoint: {field!r} debe ser un entero"
+            )
+    if d["width"] <= 0 or d["height"] <= 0 or d["seed"] < 0:
+        raise ValueError(
+            "Configuración de mundo inválida en checkpoint: dimensiones positivas y seed no negativa requeridas"
+        )
+    for field, default in (("big_hills", 250), ("small_hills", 1000), ("rivers", 12)):
+        value = d.get(field, default)
+        if type(value) is not int or value < 0:
+            raise ValueError(
+                f"Configuración de mundo inválida en checkpoint: {field!r} debe ser un entero no negativo"
+            )
+    for field, default in (("margin", 0.1), ("sea_level", 0.2)):
+        value = d.get(field, default)
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError(
+                f"Configuración de mundo inválida en checkpoint: {field!r} debe ser un número finito"
+            )
     return WorldConfig(
         width=d["width"],
         height=d["height"],
@@ -201,14 +255,47 @@ def _serialize_race(r: Race) -> dict[str, Any]:
 
 
 def _deserialize_race(d: dict[str, Any]) -> Race:
+    name = d["name"]
+    if not isinstance(name, str) or not name:
+        raise ValueError("Nombre inválido para raza en checkpoint")
+
+    from worldsim.worldgen.biomes import Biome
+
+    encoded_biomes = d["preferred_biomes"]
+    valid_biomes = {int(biome) for biome in Biome}
+    if (
+        not isinstance(encoded_biomes, list)
+        or any(type(biome) is not int or biome not in valid_biomes
+               for biome in encoded_biomes)
+    ):
+        raise ValueError(f"Biomas preferidos inválidos para raza {name!r}")
+
+    form = d["form"]
+    if not isinstance(form, str) or form not in {"civilized", "tribal", "site"}:
+        raise ValueError(f"Forma inválida para raza {name!r}")
+
+    numeric_fields = {}
+    for field, minimum, maximum in (
+        ("strength", 1, 3),
+        ("size", 1, None),
+        ("reproduction", 1, None),
+        ("aggressiveness", 0, 2),
+    ):
+        value = d[field]
+        if type(value) is not int or value < minimum or (
+            maximum is not None and value > maximum
+        ):
+            raise ValueError(f"Campo {field!r} inválido para raza {name!r}")
+        numeric_fields[field] = value
+
     return Race(
-        name=d["name"],
-        preferred_biomes=tuple(d["preferred_biomes"]),
-        strength=d["strength"],
-        size=d["size"],
-        reproduction=d["reproduction"],
-        aggressiveness=d["aggressiveness"],
-        form=d["form"],
+        name=name,
+        preferred_biomes=tuple(encoded_biomes),
+        strength=numeric_fields["strength"],
+        size=numeric_fields["size"],
+        reproduction=numeric_fields["reproduction"],
+        aggressiveness=numeric_fields["aggressiveness"],
+        form=form,
     )
 
 
@@ -223,12 +310,29 @@ def _serialize_government(g: GovernmentType) -> dict[str, Any]:
 
 
 def _deserialize_government(d: dict[str, Any]) -> GovernmentType:
+    name = d["name"]
+    if not isinstance(name, str) or not name:
+        raise ValueError("Nombre inválido para gobierno en checkpoint")
+    description = d["description"]
+    if not isinstance(description, str):
+        raise ValueError(f"Descripción inválida para gobierno {name!r}")
+
+    aggressiveness = d["aggressiveness"]
+    if type(aggressiveness) is not int or aggressiveness not in (1, 2):
+        raise ValueError(f"Agresividad inválida para gobierno {name!r}")
+    militarization = d["militarization"]
+    if type(militarization) is not int or not 0 <= militarization <= 100:
+        raise ValueError(f"Militarización inválida para gobierno {name!r}")
+    tech_bonus = d["tech_bonus"]
+    if type(tech_bonus) is not int:
+        raise ValueError(f"Bonificación tecnológica inválida para gobierno {name!r}")
+
     return GovernmentType(
-        name=d["name"],
-        description=d["description"],
-        aggressiveness=d["aggressiveness"],
-        militarization=d["militarization"],
-        tech_bonus=d["tech_bonus"],
+        name=name,
+        description=description,
+        aggressiveness=aggressiveness,
+        militarization=militarization,
+        tech_bonus=tech_bonus,
     )
 
 
@@ -246,15 +350,57 @@ def _serialize_site(s: Site) -> dict[str, Any]:
 
 
 def _deserialize_site(d: dict[str, Any]) -> Site:
+    site_name = d["name"]
+    if not isinstance(site_name, str) or not site_name:
+        raise ValueError("Nombre inválido para sitio en checkpoint")
+    category = d["category"]
+    if not isinstance(category, str) or not category:
+        raise ValueError(f"Categoría inválida para sitio {site_name!r}")
+    is_capital = d["is_capital"]
+    if type(is_capital) is not bool:
+        raise ValueError(f"Indicador de capital inválido para sitio {site_name!r}")
+
+    numeric_fields = {}
+    for field in ("population", "popcap"):
+        value = d[field]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            raise ValueError(
+                f"Campo {field!r} inválido para sitio {site_name!r}: "
+                "se esperaba un número finito no negativo"
+            )
+        numeric_fields[field] = float(value)
+
+    encoded_traits = d.get("traits", {})
+    if not isinstance(encoded_traits, dict):
+        raise ValueError(f"Rasgos inválidos para sitio {site_name!r}")
+    traits = {}
+    for key, value in encoded_traits.items():
+        if (
+            not isinstance(key, str)
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not 0.0 <= value <= 1.0
+        ):
+            raise ValueError(
+                f"Rasgo inválido para sitio {site_name!r}: {key!r}"
+            )
+        traits[key] = float(value)
+
     return Site(
         x=d["x"],
         y=d["y"],
-        name=d["name"],
-        category=d["category"],
-        population=float(d["population"]),
-        popcap=float(d["popcap"]),
-        is_capital=bool(d["is_capital"]),
-        traits={k: float(v) for k, v in d.get("traits", {}).items()},
+        name=site_name,
+        category=category,
+        population=numeric_fields["population"],
+        popcap=numeric_fields["popcap"],
+        is_capital=is_capital,
+        traits=traits,
     )
 
 
@@ -272,11 +418,20 @@ def _serialize_leader(l: Leader) -> dict[str, Any]:
     }
 
 
+def _deserialize_figure_kingdom_id(d: dict[str, Any], figure_name: str) -> int:
+    kingdom_id = d["kingdom_id"]
+    if type(kingdom_id) is not int or kingdom_id < 0:
+        raise ValueError(
+            f"Referencia a reino inválida para {figure_name}: {kingdom_id!r}"
+        )
+    return kingdom_id
+
+
 def _deserialize_leader(d: dict[str, Any]) -> Leader:
     return Leader(
         id=d["id"],
         name=d["name"],
-        kingdom_id=d["kingdom_id"],
+        kingdom_id=_deserialize_figure_kingdom_id(d, "líder"),
         title=d["title"],
         born_month=d["born_month"],
         died_month=d["died_month"],
@@ -300,7 +455,7 @@ def _deserialize_hero(d: dict[str, Any]) -> Hero:
     return Hero(
         id=d["id"],
         name=d["name"],
-        kingdom_id=d["kingdom_id"],
+        kingdom_id=_deserialize_figure_kingdom_id(d, "héroe"),
         strength=float(d["strength"]),
         battle_deeds=list(d.get("battle_deeds", [])),
     )
@@ -324,7 +479,7 @@ def _deserialize_notable(d: dict[str, Any]) -> Notable:
     return Notable(
         id=d["id"],
         name=d["name"],
-        kingdom_id=d["kingdom_id"],
+        kingdom_id=_deserialize_figure_kingdom_id(d, "notable"),
         role=d["role"],
         ambition=float(d["ambition"]),
         piety=float(d["piety"]),
@@ -384,9 +539,24 @@ def _deserialize_kingdom(
     notables_by_id: dict[int, Notable],
 ) -> Kingdom:
     sites = [_deserialize_site(sd) for sd in d["sites"]]
-    race = races_by_name[d["race"]]
-    government = governments_by_name[d["government"]]
+    race_name = d["race"]
+    if race_name not in races_by_name:
+        raise ValueError(f"Raza inexistente en reino {d.get('id')!r}: {race_name!r}")
+    government_name = d["government"]
+    if government_name not in governments_by_name:
+        raise ValueError(
+            f"Gobierno inexistente en reino {d.get('id')!r}: {government_name!r}"
+        )
+    race = races_by_name[race_name]
+    government = governments_by_name[government_name]
     color = tuple(d["color"])
+
+    for field in ("at_war", "civilized", "collapsed"):
+        if type(d[field]) is not bool:
+            raise ValueError(
+                f"Indicador {field!r} inválido para reino {d.get('id')!r}: "
+                "se esperaba un booleano"
+            )
 
     k = Kingdom(
         id=d["id"],
@@ -396,7 +566,7 @@ def _deserialize_kingdom(
         color=color,
         sites=sites,
         total_population=float(d["total_population"]),
-        at_war=bool(d["at_war"]),
+        at_war=d["at_war"],
         army_size=float(d["army_size"]),
         army_pos=tuple(d["army_pos"]) if d["army_pos"] is not None else None,
         war_exhaustion=int(d["war_exhaustion"]),
@@ -412,7 +582,7 @@ def _deserialize_kingdom(
         techs=set(d.get("techs", [])),
         mods={ak: float(av) for ak, av in d.get("mods", {}).items()},
         culture={ak: float(av) for ak, av in d.get("culture", {}).items()},
-        civilized=bool(d["civilized"]),
+        civilized=d["civilized"],
         golden_age_until=int(d["golden_age_until"]),
         drought_until=int(d["drought_until"]),
         happiness=float(d["happiness"]),
@@ -424,15 +594,54 @@ def _deserialize_kingdom(
         _last_plague_month=int(d.get("_last_plague_month", -9999)),
         wars_won=int(d["wars_won"]),
         wars_lost=int(d["wars_lost"]),
-        collapsed=bool(d["collapsed"]),
+        collapsed=d["collapsed"],
     )
 
-    # Re-enlazar referencias
-    if d.get("leader_id") is not None:
-        k.leader = leaders_by_id[d["leader_id"]]
-    if d.get("hero_id") is not None:
-        k.hero = heroes_by_id[d["hero_id"]]
-    k.notables = [notables_by_id[nid] for nid in d.get("notable_ids", [])]
+    # Re-enlazar referencias y verificar que cada figura pertenece al reino.
+    leader_id = d.get("leader_id")
+    if leader_id is not None:
+        if type(leader_id) is not int or leader_id < 1:
+            raise ValueError(f"Referencia a líder inválida para el reino {k.id!r}: {leader_id!r}")
+        if leader_id not in leaders_by_id:
+            raise ValueError(
+                f"El reino {k.id!r} referencia un líder inexistente: {leader_id!r}"
+            )
+        k.leader = leaders_by_id[leader_id]
+        if k.leader.kingdom_id != k.id:
+            raise ValueError(
+                f"El líder {k.leader.id!r} no pertenece al reino {k.id!r}"
+            )
+    hero_id = d.get("hero_id")
+    if hero_id is not None:
+        if type(hero_id) is not int or hero_id < 1:
+            raise ValueError(f"Referencia a héroe inválida para el reino {k.id!r}: {hero_id!r}")
+        if hero_id not in heroes_by_id:
+            raise ValueError(
+                f"El reino {k.id!r} referencia un héroe inexistente: {hero_id!r}"
+            )
+        k.hero = heroes_by_id[hero_id]
+        if k.hero.kingdom_id != k.id:
+            raise ValueError(
+                f"El héroe {k.hero.id!r} no pertenece al reino {k.id!r}"
+            )
+    encoded_notable_ids = d.get("notable_ids", [])
+    if not isinstance(encoded_notable_ids, list):
+        raise ValueError(f"Lista de referencias a notables inválida para el reino {k.id!r}")
+    if any(type(nid) is not int or nid < 1 for nid in encoded_notable_ids):
+        raise ValueError(f"El reino {k.id!r} contiene una referencia a notable inválida")
+    if len(encoded_notable_ids) != len(set(encoded_notable_ids)):
+        raise ValueError(f"El reino {k.id!r} contiene referencias a notables duplicadas")
+    for notable_id in encoded_notable_ids:
+        if notable_id not in notables_by_id:
+            raise ValueError(
+                f"El reino {k.id!r} referencia un notable inexistente: {notable_id!r}"
+            )
+    k.notables = [notables_by_id[nid] for nid in encoded_notable_ids]
+    for notable in k.notables:
+        if notable.kingdom_id != k.id:
+            raise ValueError(
+                f"El notable {notable.id!r} no pertenece al reino {k.id!r}"
+            )
 
     return k
 
@@ -459,24 +668,119 @@ def _deserialize_war(
     d: dict[str, Any],
     kingdoms_by_id: dict[int, Kingdom],
 ) -> War:
-    side_a = kingdoms_by_id[d["side_a_id"]]
-    side_b = kingdoms_by_id[d["side_b_id"]]
-    victor = kingdoms_by_id[d["victor_id"]] if d.get("victor_id") is not None else None
+    side_a_id = d["side_a_id"]
+    side_b_id = d["side_b_id"]
+    if any(type(kid) is not int or kid < 0 for kid in (side_a_id, side_b_id)):
+        raise ValueError(f"Referencias a bandos inválidas para la guerra {d.get('id')!r}")
+    if side_a_id not in kingdoms_by_id or side_b_id not in kingdoms_by_id:
+        missing_id = side_a_id if side_a_id not in kingdoms_by_id else side_b_id
+        raise ValueError(
+            f"La guerra {d.get('id')!r} referencia un reino inexistente: {missing_id}"
+        )
+    side_a = kingdoms_by_id[side_a_id]
+    side_b = kingdoms_by_id[side_b_id]
+    if side_a is side_b:
+        raise ValueError(f"La guerra {d['id']!r} no puede enfrentar un reino consigo mismo")
 
+    victor_id = d.get("victor_id")
+    if victor_id is not None and (type(victor_id) is not int or victor_id < 0):
+        raise ValueError(f"Referencia a vencedor inválida para la guerra {d['id']!r}: {victor_id!r}")
+    if victor_id is not None and victor_id not in kingdoms_by_id:
+        raise ValueError(
+            f"La guerra {d.get('id')!r} referencia un reino inexistente como vencedor: {victor_id}"
+        )
+    victor = kingdoms_by_id[victor_id] if victor_id is not None else None
+    if victor is not None and victor not in (side_a, side_b):
+        raise ValueError(
+            f"El vencedor de la guerra {d['id']!r} no pertenece a ninguno de sus bandos principales"
+        )
+
+    cob_ids_a = d.get("cobelligerents_a", [])
+    cob_ids_b = d.get("cobelligerents_b", [])
+    if not isinstance(cob_ids_a, list) or not isinstance(cob_ids_b, list):
+        raise ValueError(f"Listas de cobeligerantes inválidas para la guerra {d['id']!r}")
+    if any(type(kid) is not int or kid < 0 for kid in cob_ids_a + cob_ids_b):
+        raise ValueError(f"Referencia a cobeligerante inválida para la guerra {d['id']!r}")
+    if len(cob_ids_a) != len(set(cob_ids_a)):
+        raise ValueError(f"La guerra {d['id']!r} contiene cobeligerantes duplicados en el bando A")
+    if len(cob_ids_b) != len(set(cob_ids_b)):
+        raise ValueError(f"La guerra {d['id']!r} contiene cobeligerantes duplicados en el bando B")
+    if set(cob_ids_a) & set(cob_ids_b):
+        raise ValueError(f"La guerra {d['id']!r} asigna un cobeligerante a ambos bandos")
+
+    for kingdom_id in cob_ids_a + cob_ids_b:
+        if kingdom_id not in kingdoms_by_id:
+            raise ValueError(
+                f"La guerra {d.get('id')!r} referencia un reino inexistente "
+                f"como cobeligerante: {kingdom_id}"
+            )
+    cobelligerents_a = [kingdoms_by_id[cid] for cid in cob_ids_a]
+    cobelligerents_b = [kingdoms_by_id[cid] for cid in cob_ids_b]
+    primary_ids = {side_a.id, side_b.id}
+    if primary_ids & (set(cob_ids_a) | set(cob_ids_b)):
+        raise ValueError(
+            f"La guerra {d['id']!r} repite un bando principal como cobeligerante"
+        )
+
+    start_month = d["start_month"]
+    if type(start_month) is not int or start_month < 0:
+        raise ValueError(
+            f"Mes inicial inválido para la guerra {d.get('id')!r}: {start_month!r}"
+        )
+    end_month = d["end_month"]
+    if end_month is not None and (
+        type(end_month) is not int or end_month < start_month
+    ):
+        raise ValueError(
+            f"Mes final inválido para la guerra {d.get('id')!r}: {end_month!r}"
+        )
+    battles = d["battles"]
+    if type(battles) is not int or battles < 0:
+        raise ValueError(
+            f"Cantidad de batallas inválida para la guerra {d.get('id')!r}: {battles!r}"
+        )
+    total_dead = d["total_dead"]
+    if type(total_dead) is not int or total_dead < 0:
+        raise ValueError(
+            f"Total de bajas inválido para la guerra {d.get('id')!r}: {total_dead!r}"
+        )
+
+    for field in ("name", "cause"):
+        if not isinstance(d[field], str):
+            raise ValueError(
+                f"Campo {field!r} inválido para la guerra {d.get('id')!r}: "
+                "se esperaba texto"
+            )
+
+    battle_sites = d.get("battle_sites", [])
+    if not isinstance(battle_sites, list):
+        raise ValueError(f"Lista de sitios de batalla inválida para la guerra {d['id']!r}")
+    for battle_site in battle_sites:
+        if (
+            not isinstance(battle_site, (list, tuple))
+            or len(battle_site) != 2
+            or any(type(coordinate) is not int for coordinate in battle_site)
+        ):
+            raise ValueError(
+                f"Coordenadas inválidas de sitio de batalla para la guerra {d['id']!r}"
+            )
+        x, y = battle_site
+        # Las coordenadas históricas pertenecen al mapa del mundo y se validan
+        # contra sus dimensiones en engine_from_checkpoint.
     w = War(
         id=d["id"],
         side_a=side_a,
         side_b=side_b,
-        start_month=int(d["start_month"]),
+        start_month=start_month,
         name=d["name"],
         cause=d["cause"],
-        end_month=d["end_month"],
+        end_month=end_month,
         victor=victor,
-        battles=int(d["battles"]),
-        total_dead=int(d["total_dead"]),
-        battle_sites=[tuple(bs) for bs in d.get("battle_sites", [])],
-        cobelligerents_a=[kingdoms_by_id[cid] for cid in d.get("cobelligerents_a", [])],
-        cobelligerents_b=[kingdoms_by_id[cid] for cid in d.get("cobelligerents_b", [])],
+        battles=battles,
+        total_dead=total_dead,
+        battle_sites=[tuple(bs) for bs in battle_sites],
+        cobelligerents_a=cobelligerents_a,
+        cobelligerents_b=cobelligerents_b,
     )
     return w
 
@@ -495,15 +799,37 @@ def _serialize_beast(b: Beast) -> dict[str, Any]:
 
 
 def _deserialize_beast(d: dict[str, Any], races_by_name: dict[str, Race]) -> Beast:
+    beast_id = d["id"]
+    if type(beast_id) is not int or beast_id < 1:
+        raise ValueError(f"ID inválido de bestia en checkpoint: {beast_id!r}")
+    name = d["name"]
+    if not isinstance(name, str) or not name:
+        raise ValueError(f"Nombre inválido para bestia {beast_id!r}")
+    race_name = d["race"]
+    if not isinstance(race_name, str) or race_name not in races_by_name:
+        raise ValueError(
+            f"Raza inexistente en bestia {beast_id!r}: {race_name!r}"
+        )
+    for field in ("x", "y", "hp", "power", "aggression"):
+        value = d[field]
+        if type(value) is not int or value < 0:
+            raise ValueError(
+                f"Campo {field!r} inválido para bestia {beast_id!r}: "
+                "se esperaba un entero no negativo"
+            )
+    if d["aggression"] > 2:
+        raise ValueError(
+            f"Agresividad inválida para bestia {beast_id!r}: se esperaba 0, 1 o 2"
+        )
     return Beast(
-        id=d["id"],
-        name=d["name"],
-        race=races_by_name[d["race"]],
+        id=beast_id,
+        name=name,
+        race=races_by_name[race_name],
         x=d["x"],
         y=d["y"],
-        hp=int(d["hp"]),
-        power=int(d["power"]),
-        aggression=int(d["aggression"]),
+        hp=d["hp"],
+        power=d["power"],
+        aggression=d["aggression"],
     )
 
 
@@ -700,6 +1026,8 @@ def _decode_params(params: dict | None, checkpoint_version: int = 2) -> dict:
     """
     if params is None:
         return {}
+    if not isinstance(params, dict):
+        raise ValueError("Parámetros de evento inválidos en checkpoint")
     if checkpoint_version == 1:
         return _decode_params_v1(params)
     elif checkpoint_version == 2:
@@ -719,7 +1047,9 @@ def _decode_params_v1(params: dict | None) -> dict:
         return {}
     decoded: dict = {}
     for key, val in params.items():
-        if isinstance(val, dict):
+        if isinstance(val, dict) and _is_encoded_ndarray(val):
+            decoded[key] = _decode_ndarray(val)
+        elif isinstance(val, dict):
             decoded[key] = _decode_params_v1(val)
         elif isinstance(val, list):
             decoded[key] = [_decode_params_item_v1(v) for v in val]
@@ -730,11 +1060,41 @@ def _decode_params_v1(params: dict | None) -> dict:
 
 def _decode_params_item_v1(val: Any) -> Any:
     """Decodifica un ítem individual (formato v1)."""
+    if isinstance(val, dict) and _is_encoded_ndarray(val):
+        return _decode_ndarray(val)
     if isinstance(val, dict):
         return _decode_params_v1(val)
     if isinstance(val, list):
         return [_decode_params_item_v1(v) for v in val]
     return val
+
+
+def _decode_typed_dict_items(val: dict[str, Any]) -> list:
+    """Valida el envoltorio v2 de un diccionario antes de reconstruirlo."""
+    if set(val) != {"__checkpoint_kind__", "items"}:
+        raise ValueError("Envoltorio de diccionario v2 inválido: claves inesperadas")
+    items = val["items"]
+    if not isinstance(items, list):
+        raise ValueError("Envoltorio de diccionario v2 inválido: 'items' debe ser una lista")
+    validated = []
+    seen_keys = set()
+    for pair in items:
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or not isinstance(pair[0], str)
+        ):
+            raise ValueError(
+                "Envoltorio de diccionario v2 inválido: cada elemento debe ser "
+                "un par [clave_string, valor]"
+            )
+        if pair[0] in seen_keys:
+            raise ValueError(
+                "Envoltorio de diccionario v2 inválido: clave duplicada"
+            )
+        seen_keys.add(pair[0])
+        validated.append(pair)
+    return validated
 
 
 def _decode_params_v2(params: dict | None) -> dict:
@@ -749,8 +1109,8 @@ def _decode_params_v2(params: dict | None) -> dict:
     decoded: dict = {}
     for key, val in params.items():
         if isinstance(val, dict) and val.get("__checkpoint_kind__") == "dict":
-            items = val.get("items", [])
-            decoded[key] = {str(k): _decode_params_item_v2(v) for k, v in items}
+            items = _decode_typed_dict_items(val)
+            decoded[key] = {k: _decode_params_item_v2(v) for k, v in items}
         elif isinstance(val, dict) and _is_encoded_ndarray(val):
             decoded[key] = _decode_ndarray(val)
         elif isinstance(val, dict):
@@ -765,8 +1125,8 @@ def _decode_params_v2(params: dict | None) -> dict:
 def _decode_params_item_v2(val: Any) -> Any:
     """Decodifica un ítem individual (formato v2)."""
     if isinstance(val, dict) and val.get("__checkpoint_kind__") == "dict":
-        items = val.get("items", [])
-        return {str(k): _decode_params_item_v2(v) for k, v in items}
+        items = _decode_typed_dict_items(val)
+        return {k: _decode_params_item_v2(v) for k, v in items}
     if isinstance(val, dict) and _is_encoded_ndarray(val):
         return _decode_ndarray(val)
     if isinstance(val, dict):
@@ -797,14 +1157,48 @@ def _serialize_event(e: Event, checkpoint_version: int = 2) -> dict[str, Any]:
 
 
 def _deserialize_event(d: dict[str, Any], checkpoint_version: int = 2) -> Event:
+    if not isinstance(d, dict):
+        raise ValueError("Registro de evento inválido en checkpoint")
+    event_type_name = d.get("type")
+    try:
+        event_type = EventType[event_type_name]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(
+            f"Tipo de evento inválido en checkpoint: {event_type_name!r}"
+        ) from exc
+
+    event_id = d.get("id")
+    if not isinstance(event_id, int) or isinstance(event_id, bool) or event_id < 1:
+        raise ValueError(f"ID de evento inválido en checkpoint: {event_id!r}")
+
+    month = d.get("month")
+    if not isinstance(month, int) or isinstance(month, bool) or month < 0:
+        raise ValueError(f"Mes de evento inválido en checkpoint: {month!r}")
+
+    kingdom_ids = d.get("kingdom_ids", [])
+    if not isinstance(kingdom_ids, (list, tuple)) or any(
+        type(kid) is not int or kid < 0 for kid in kingdom_ids
+    ):
+        raise ValueError("Referencias de reino inválidas en evento de checkpoint")
+
+    text_value = d.get("text")
+    if not isinstance(text_value, str):
+        raise ValueError("Texto de evento inválido en checkpoint")
+    msg_key = d.get("msg_key", "")
+    if not isinstance(msg_key, str):
+        raise ValueError("Clave de mensaje de evento inválida en checkpoint")
+    params = _decode_params(d.get("params", {}), checkpoint_version)
+    if not isinstance(params, dict):
+        raise ValueError("Parámetros de evento inválidos en checkpoint")
+
     return Event(
-        id=d["id"],
-        month=d["month"],
-        type=EventType[d["type"]],
-        text=d["text"],
-        kingdom_ids=tuple(d.get("kingdom_ids", [])),
-        params=_decode_params(d.get("params", {}), checkpoint_version),
-        msg_key=d.get("msg_key", ""),
+        id=event_id,
+        month=month,
+        type=event_type,
+        text=text_value,
+        kingdom_ids=tuple(kingdom_ids),
+        params=params,
+        msg_key=msg_key,
     )
 
 
@@ -813,6 +1207,11 @@ def _deserialize_event(d: dict[str, Any], checkpoint_version: int = 2) -> Event:
 # ---------------------------------------------------------------------------
 
 def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_VERSION) -> dict[str, Any]:
+    if type(checkpoint_version) is not int or checkpoint_version not in (1, 2):
+        raise ValueError(
+            f"Versión de checkpoint incompatible: "
+            f"esperada 1 o 2, encontrada {checkpoint_version!r}"
+        )
     """Convierte un SimEngine completo a un diccionario JSON-serializable.
 
     Incluye todo el estado mutable necesario para reconstruir el motor
@@ -868,8 +1267,63 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
     for kid, ev_list in engine.chronicle._by_kingdom.items():
         by_kingdom[str(kid)] = [e.id for e in ev_list]
 
+    # Los contadores de entidades deben conservar enteros positivos exactos.
+    # No se convierten valores: hacerlo ocultaría corrupción del estado en memoria.
+    for counter_name, counter_value, records, entity_name in (
+        ("_next_war_id", engine._next_war_id, war_dicts, "guerra"),
+        ("_next_leader_id", engine._next_leader_id, list(leaders_by_id.values()), "líder"),
+        ("_next_hero_id", engine._next_hero_id, list(heroes_by_id.values()), "héroe"),
+        ("_next_beast_id", engine._next_beast_id, beast_dicts, "bestia"),
+        ("_next_notable_id", engine._next_notable_id, list(notables_by_id.values()), "notable"),
+    ):
+        if type(counter_value) is not int or counter_value < 1:
+            raise ValueError(
+                f"Contador {counter_name!r} inválido al serializar checkpoint: "
+                "se esperaba un entero positivo"
+            )
+        max_id = max((record["id"] for record in records), default=0)
+        if counter_value <= max_id:
+            raise ValueError(
+                f"Contador {counter_name!r} inconsistente al serializar checkpoint: "
+                f"debe superar el ID máximo de {entity_name} ({max_id})"
+            )
+
+    # Validar el memorial de reinos caídos con las mismas reglas que el restaurador.
+    fallen_records = engine.fallen
+    if not isinstance(fallen_records, list):
+        raise ValueError("Lista de reinos caídos inválida al serializar checkpoint")
+    for item in fallen_records:
+        if not isinstance(item, dict):
+            raise ValueError("Registro de reino caído inválido al serializar checkpoint")
+        if not {"name", "race", "color", "month", "at_war"}.issubset(item):
+            raise ValueError("Registro de reino caído incompleto al serializar checkpoint")
+        if not isinstance(item["name"], str) or not isinstance(item["race"], str):
+            raise ValueError("Nombre o raza inválidos en registro de reino caído")
+        color = item["color"]
+        if (
+            not isinstance(color, (list, tuple))
+            or len(color) != 3
+            or any(type(channel) is not int or not 0 <= channel <= 255 for channel in color)
+        ):
+            raise ValueError("Color inválido en registro de reino caído")
+        if type(item["month"]) is not int or item["month"] < 0:
+            raise ValueError("Mes inválido en registro de reino caído")
+        if type(item["at_war"]) is not bool:
+            raise ValueError("Estado de guerra inválido en registro de reino caído")
+
+    # El contador de colores también forma parte del estado persistente.
+    # Cero es válido para un motor recién creado; bool no es un entero válido.
+    color_counter = getattr(engine, "_color_counter", None)
+    if type(color_counter) is not int or color_counter < 0:
+        raise ValueError(
+            "Contador de colores inválido al serializar checkpoint: "
+            "se esperaba un entero no negativo"
+        )
+
     # Siguiente ID de evento del contador de instancia de Chronicle
-    next_event_id = int(getattr(engine.chronicle, "_next_event_id", 1))
+    next_event_id = getattr(engine.chronicle, "_next_event_id", 1)
+    if type(next_event_id) is not int or next_event_id < 1:
+        raise ValueError("Contador de eventos inválido al serializar checkpoint")
     # Defensa: si por algún motivo el contador está por debajo del máximo ID
     # existente, adelantarlo para evitar colisiones.
     max_event_id = max((e.id for e in engine.chronicle.events), default=0)
@@ -888,7 +1342,7 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
         },
         "rng_state": _encode_rng_state(engine.rng),
         "races": [_serialize_race(r) for r in engine.races],
-        "governments": [_serialize_government(g) for g in engine.governments],
+        "governments": [_serialize_government(g) for g in all_governments],
         "kingdoms": kingdom_dicts,
         "leaders": list(leaders_by_id.values()),
         "heroes": list(heroes_by_id.values()),
@@ -901,7 +1355,7 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
             "events": event_dicts,
             "_by_kingdom": by_kingdom,
         },
-        "fallen": list(engine.fallen),
+        "fallen": list(fallen_records),
         "_next_war_id": engine._next_war_id,
         "_next_leader_id": engine._next_leader_id,
         "_next_hero_id": engine._next_hero_id,
@@ -915,15 +1369,48 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
     }
 
 
+
+def _index_unique_by_id(records, deserialize, entity_name: str):
+    """Reconstruye un índice por ID y rechaza IDs inválidos o duplicados."""
+    indexed = {}
+    for record in records:
+        entity = deserialize(record)
+        if type(entity.id) is not int or entity.id < 1:
+            raise ValueError(
+                f"ID inválido de {entity_name} en checkpoint: {entity.id!r}"
+            )
+        if entity.id in indexed:
+            raise ValueError(
+                f"ID duplicado de {entity_name} en checkpoint: {entity.id!r}"
+            )
+        indexed[entity.id] = entity
+    return indexed
+
+
+def _kingdom_index_by_id(kingdoms: list[Kingdom]) -> dict[int, Kingdom]:
+    """Indexa reinos sin permitir que IDs repetidos redirijan referencias."""
+    indexed = {}
+    for kingdom in kingdoms:
+        if kingdom.id in indexed:
+            raise ValueError(
+                f"ID duplicado de reino en checkpoint: {kingdom.id!r}"
+            )
+        indexed[kingdom.id] = kingdom
+    return indexed
+
+
 def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     """Reconstruye un SimEngine desde un diccionario de checkpoint.
 
     Valida la versión y lanza ValueError si el formato es incompatible o
     el checkpoint está corrupto. No se confía ciegamente en el contenido.
     """
+    if not isinstance(state, dict):
+        raise ValueError("Checkpoint inválido: se esperaba un objeto/diccionario")
+
     # --- Validación de versión y tipo ---
     checkpoint_version = state.get("_checkpoint_version")
-    if checkpoint_version not in (1, 2):
+    if type(checkpoint_version) is not int or checkpoint_version not in (1, 2):
         raise ValueError(
             f"Versión de checkpoint incompatible: "
             f"esperada 1 o 2, encontrada {checkpoint_version!r}"
@@ -933,11 +1420,68 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
             f"Tipo de checkpoint inválido: "
             f"{state.get('_checkpoint_type')!r}"
         )
+    checkpoint_month = state.get("month")
+    if type(checkpoint_month) is not int or checkpoint_month < 0:
+        raise ValueError("Mes del checkpoint inválido: se esperaba un entero no negativo")
 
     # --- Reconstruir mundo base ---
     world_config = _deserialize_world_config(state["world_config"])
+    checkpoint_seed = state.get("seed")
+    if type(checkpoint_seed) is not int or checkpoint_seed < 0:
+        raise ValueError("Semilla del checkpoint inválida: se esperaba un entero no negativo")
+    if checkpoint_seed != world_config.seed:
+        raise ValueError("Semilla del checkpoint inconsistente con world_config.seed")
+    expected_shape = (world_config.height, world_config.width)
+    required_world_maps = (
+        "height", "temperature", "precipitation", "drainage",
+        "biome", "prosperity", "rivers",
+    )
     world_maps_encoded = state["world_maps"]
-    world_maps = {name: _decode_ndarray(world_maps_encoded[name]) for name in world_maps_encoded}
+    if not isinstance(world_maps_encoded, dict):
+        raise ValueError("Mapas de mundo inválidos en checkpoint: se esperaba un objeto/diccionario")
+    missing_maps = [name for name in required_world_maps if name not in world_maps_encoded]
+    if missing_maps:
+        raise ValueError(
+            f"Mapas de mundo ausentes en checkpoint: {', '.join(missing_maps)}"
+        )
+    world_maps = {
+        name: _decode_ndarray(world_maps_encoded[name])
+        for name in required_world_maps
+    }
+    for name, array in world_maps.items():
+        if array.shape != expected_shape:
+            raise ValueError(
+                f"Forma inválida para mapa {name!r}: "
+                f"esperada {expected_shape}, encontrada {array.shape}"
+            )
+
+    # Los mapas ambientales se generan como valores reales normalizados.
+    normalized_maps = (
+        "height", "temperature", "precipitation", "drainage", "prosperity",
+    )
+    for name in normalized_maps:
+        array = world_maps[name]
+        if array.dtype.kind != "f" or not np.isfinite(array).all():
+            raise ValueError(
+                f"Valores inválidos para mapa {name!r}: "
+                "se esperaba un array flotante finito"
+            )
+        if ((array < 0.0) | (array > 1.0)).any():
+            raise ValueError(
+                f"Valores fuera de rango para mapa {name!r}: se esperaba [0, 1]"
+            )
+
+    from worldsim.worldgen.biomes import Biome
+
+    biome_map = world_maps["biome"]
+    valid_biomes = {int(biome) for biome in Biome}
+    if biome_map.dtype.kind not in "iu" or not np.isin(
+        biome_map, tuple(valid_biomes)
+    ).all():
+        raise ValueError("Valores inválidos para mapa 'biome': ID de bioma desconocido")
+
+    if world_maps["rivers"].dtype.kind != "b":
+        raise ValueError("Tipo inválido para mapa 'rivers': se esperaba booleano")
 
     world = World(
         config=world_config,
@@ -951,8 +1495,28 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     )
 
     # --- Reconstruir razas y gobiernos ---
-    races = [_deserialize_race(d) for d in state["races"]]
-    governments = [_deserialize_government(d) for d in state["governments"]]
+    encoded_races = state["races"]
+    if not isinstance(encoded_races, list):
+        raise ValueError("Lista de razas inválida en checkpoint")
+    encoded_governments = state["governments"]
+    if not isinstance(encoded_governments, list):
+        raise ValueError("Lista de gobiernos inválida en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_races):
+        raise ValueError("Registro de raza inválido en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_governments):
+        raise ValueError("Registro de gobierno inválido en checkpoint")
+    race_names = [item.get("name") for item in encoded_races]
+    if any(not isinstance(name, str) or not name for name in race_names):
+        raise ValueError("Nombre de raza inválido en checkpoint")
+    if len(race_names) != len(set(race_names)):
+        raise ValueError("Nombres de raza duplicados en checkpoint")
+    government_names = [item.get("name") for item in encoded_governments]
+    if any(not isinstance(name, str) or not name for name in government_names):
+        raise ValueError("Nombre de gobierno inválido en checkpoint")
+    if len(government_names) != len(set(government_names)):
+        raise ValueError("Nombres de gobierno duplicados en checkpoint")
+    races = [_deserialize_race(d) for d in encoded_races]
+    governments = [_deserialize_government(d) for d in encoded_governments]
     # Asegurar TRIBAL_GOVERNMENT (puede no estar serializada si no fue
     # parte de engine.governments original, pero los reinos la usan)
     if not any(g.name == "Tribal" for g in governments):
@@ -968,7 +1532,7 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     engine.governments = governments
     engine.rng = _decode_rng_state(state["rng_state"])
     engine.namegen = None  # se recreará abajo con el RNG restaurado
-    engine.month = int(state["month"])
+    engine.month = checkpoint_month
     engine.chronicle = Chronicle()
     engine.kingdoms = []
     engine.wars = []
@@ -976,65 +1540,279 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     engine.relations = {}
     engine._occupancy = _decode_ndarray(state["_occupancy"])
     engine._battle_heat = _decode_ndarray(state["_battle_heat"])
-    engine._next_war_id = int(state["_next_war_id"])
-    engine._next_leader_id = int(state["_next_leader_id"])
-    engine._next_hero_id = int(state["_next_hero_id"])
-    engine._next_beast_id = int(state["_next_beast_id"])
-    engine._next_notable_id = int(state["_next_notable_id"])
-    engine._milestones = set(state.get("_milestones", []))
-    engine._world_techs = set(state.get("_world_techs", []))
-    engine.fallen = list(state.get("fallen", []))
-    engine._color_counter = int(state.get("_color_counter", 0))
+    for name, array in (
+        ("_occupancy", engine._occupancy),
+        ("_battle_heat", engine._battle_heat),
+    ):
+        if array.shape != expected_shape:
+            raise ValueError(
+                f"Forma inválida para mapa interno {name!r}: "
+                f"esperada {expected_shape}, encontrada {array.shape}"
+            )
+    if engine._occupancy.dtype.kind != "i" or (engine._occupancy < 0).any():
+        raise ValueError(
+            "Valores inválidos para mapa interno '_occupancy': "
+            "se esperaban enteros con signo no negativos"
+        )
+    if (
+        engine._battle_heat.dtype.kind != "f"
+        or not np.isfinite(engine._battle_heat).all()
+        or (engine._battle_heat < 0.0).any()
+    ):
+        raise ValueError(
+            "Valores inválidos para mapa interno '_battle_heat': "
+            "se esperaban flotantes finitos no negativos"
+        )
+    # Los siguientes IDs deben ser enteros positivos exactos; bool es subtipo de int.
+    for counter_name in (
+        "_next_war_id",
+        "_next_leader_id",
+        "_next_hero_id",
+        "_next_beast_id",
+        "_next_notable_id",
+    ):
+        counter_value = state.get(counter_name)
+        if type(counter_value) is not int or counter_value < 1:
+            raise ValueError(
+                f"Contador {counter_name!r} inválido en checkpoint: "
+                "se esperaba un entero positivo"
+            )
+        setattr(engine, counter_name, counter_value)
+    encoded_milestones = state.get("_milestones", [])
+    if not isinstance(encoded_milestones, list):
+        raise ValueError("Lista de hitos inválida en checkpoint")
+    if any(not isinstance(item, str) for item in encoded_milestones):
+        raise ValueError("Hito inválido en checkpoint")
+    encoded_world_techs = state.get("_world_techs", [])
+    if not isinstance(encoded_world_techs, list):
+        raise ValueError("Lista de tecnologías mundiales inválida en checkpoint")
+    if any(not isinstance(item, str) for item in encoded_world_techs):
+        raise ValueError("Tecnología mundial inválida en checkpoint")
+    engine._milestones = set(encoded_milestones)
+    engine._world_techs = set(encoded_world_techs)
+    encoded_fallen = state.get("fallen", [])
+    if not isinstance(encoded_fallen, list):
+        raise ValueError("Lista de reinos caídos inválida en checkpoint")
+    for item in encoded_fallen:
+        if not isinstance(item, dict):
+            raise ValueError("Registro de reino caído inválido en checkpoint")
+        if not {"name", "race", "color", "month", "at_war"}.issubset(item):
+            raise ValueError("Registro de reino caído incompleto en checkpoint")
+        if not isinstance(item["name"], str) or not isinstance(item["race"], str):
+            raise ValueError("Nombre o raza inválidos en registro de reino caído")
+        color = item["color"]
+        if (
+            not isinstance(color, (list, tuple))
+            or len(color) != 3
+            or any(type(channel) is not int or not 0 <= channel <= 255 for channel in color)
+        ):
+            raise ValueError("Color inválido en registro de reino caído")
+        if type(item["month"]) is not int or item["month"] < 0:
+            raise ValueError("Mes inválido en registro de reino caído")
+        if type(item["at_war"]) is not bool:
+            raise ValueError("Estado de guerra inválido en registro de reino caído")
+    engine.fallen = list(encoded_fallen)
+    color_counter = state.get("_color_counter", 0)
+    if type(color_counter) is not int or color_counter < 0:
+        raise ValueError("Contador de colores inválido en checkpoint")
+    engine._color_counter = color_counter
 
     # Recrear NameGenerator con el RNG restaurado
     from worldsim.data.namegen import NameGenerator
     engine.namegen = NameGenerator(engine.rng)
 
     # --- Reconstruir líderes, héroes y notables (primero, para re-enlace) ---
-    leaders_by_id: dict[int, Leader] = {}
-    for d in state.get("leaders", []):
-        l = _deserialize_leader(d)
-        leaders_by_id[l.id] = l
-
-    heroes_by_id: dict[int, Hero] = {}
-    for d in state.get("heroes", []):
-        h = _deserialize_hero(d)
-        heroes_by_id[h.id] = h
-
-    notables_by_id: dict[int, Notable] = {}
-    for d in state.get("notables", []):
-        n = _deserialize_notable(d)
-        notables_by_id[n.id] = n
+    encoded_leaders = state.get("leaders", [])
+    encoded_heroes = state.get("heroes", [])
+    encoded_notables = state.get("notables", [])
+    if not isinstance(encoded_leaders, list):
+        raise ValueError("Lista de líderes inválida en checkpoint")
+    if not isinstance(encoded_heroes, list):
+        raise ValueError("Lista de héroes inválida en checkpoint")
+    if not isinstance(encoded_notables, list):
+        raise ValueError("Lista de notables inválida en checkpoint")
+    leaders_by_id = _index_unique_by_id(
+        encoded_leaders, _deserialize_leader, "líder"
+    )
+    heroes_by_id = _index_unique_by_id(
+        encoded_heroes, _deserialize_hero, "héroe"
+    )
+    notables_by_id = _index_unique_by_id(
+        encoded_notables, _deserialize_notable, "notable"
+    )
 
     # --- Reconstruir reinos ---
-    for d in state.get("kingdoms", []):
+    encoded_kingdoms = state.get("kingdoms", [])
+    if not isinstance(encoded_kingdoms, list):
+        raise ValueError("Lista de reinos inválida en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_kingdoms):
+        raise ValueError("Registro de reino inválido en checkpoint")
+    for d in encoded_kingdoms:
         k = _deserialize_kingdom(
             d, races_by_name, governments_by_name,
             leaders_by_id, heroes_by_id, notables_by_id,
         )
         engine.kingdoms.append(k)
 
+    # Cada sitio activo debe corresponder a una única celda ocupada por su reino.
+    # A la inversa, no puede haber celdas ocupadas sin un sitio que las reclame.
+    site_coordinates = set()
+    for kingdom in engine.kingdoms:
+        if type(kingdom.id) is not int or kingdom.id < 0:
+            raise ValueError(
+                f"ID inválido de reino para mapa de ocupación: {kingdom.id!r}"
+            )
+        for site in kingdom.sites:
+            if type(site.x) is not int or type(site.y) is not int:
+                raise ValueError(
+                    f"Coordenadas inválidas para sitio {site.name!r}: "
+                    "se esperaban enteros"
+                )
+            if not (0 <= site.x < world_config.width and 0 <= site.y < world_config.height):
+                raise ValueError(
+                    f"Coordenadas fuera del mapa para sitio {site.name!r}: "
+                    f"({site.x}, {site.y})"
+                )
+            coordinate = (site.x, site.y)
+            if coordinate in site_coordinates:
+                raise ValueError(
+                    f"Sitios duplicados en mapa de ocupación: {coordinate!r}"
+                )
+            site_coordinates.add(coordinate)
+            if int(engine._occupancy[site.y, site.x]) != kingdom.id + 1:
+                raise ValueError(
+                    f"Mapa de ocupación inconsistente para sitio {site.name!r} "
+                    f"del reino {kingdom.id!r}"
+                )
+    if int(np.count_nonzero(engine._occupancy)) != len(site_coordinates):
+        raise ValueError(
+            "Mapa de ocupación inconsistente: contiene celdas sin un sitio asociado"
+        )
+
     # --- Reconstruir guerras (después de los reinos) ---
-    for d in state.get("wars", []):
-        w = _deserialize_war(d, {k.id: k for k in engine.kingdoms})
+    kingdoms_by_id = _kingdom_index_by_id(engine.kingdoms)
+    encoded_wars = state.get("wars", [])
+    if not isinstance(encoded_wars, list):
+        raise ValueError("Lista de guerras inválida en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_wars):
+        raise ValueError("Registro de guerra inválido en checkpoint")
+    seen_war_ids = set()
+    for d in encoded_wars:
+        war_id = d["id"]
+        if type(war_id) is not int or war_id < 1:
+            raise ValueError(f"ID inválido de guerra en checkpoint: {war_id!r}")
+        if war_id in seen_war_ids:
+            raise ValueError(f"ID duplicado de guerra en checkpoint: {war_id!r}")
+        seen_war_ids.add(war_id)
+        w = _deserialize_war(d, kingdoms_by_id)
+        if w.start_month > checkpoint_month or (
+            w.end_month is not None and w.end_month > checkpoint_month
+        ):
+            raise ValueError(
+                f"La guerra {w.id!r} contiene meses posteriores al checkpoint "
+                f"({checkpoint_month})"
+            )
+        for x, y in w.battle_sites:
+            if not (0 <= x < world_config.width and 0 <= y < world_config.height):
+                raise ValueError(
+                    f"Coordenadas fuera del mapa en sitio de batalla de la guerra {w.id!r}: "
+                    f"({x}, {y})"
+                )
         engine.wars.append(w)
 
     # --- Reconstruir bestias ---
-    for d in state.get("beasts", []):
-        b = _deserialize_beast(d, races_by_name)
-        engine.beasts.append(b)
+    encoded_beasts = state.get("beasts", [])
+    if not isinstance(encoded_beasts, list):
+        raise ValueError("Lista de bestias inválida en checkpoint")
+    if any(not isinstance(item, dict) for item in encoded_beasts):
+        raise ValueError("Registro de bestia inválido en checkpoint")
+    beasts_by_id = _index_unique_by_id(
+        encoded_beasts,
+        lambda d: _deserialize_beast(d, races_by_name),
+        "bestia",
+    )
+    engine.beasts = list(beasts_by_id.values())
+    for beast in engine.beasts:
+        if not (0 <= beast.x < world_config.width and 0 <= beast.y < world_config.height):
+            raise ValueError(
+                f"Coordenadas fuera del mapa para bestia {beast.id!r}: "
+                f"({beast.x}, {beast.y})"
+            )
+
+    # Los contadores deben ser enteros positivos y apuntar después del mayor
+    # ID aún presente. No se exige continuidad: algunos objetos históricos
+    # (líderes/héroes) dejan de estar activos y ya no aparecen en el checkpoint.
+    for counter_name, counter_value, records, entity_name in (
+        ("_next_war_id", engine._next_war_id, engine.wars, "guerra"),
+        ("_next_leader_id", engine._next_leader_id, leaders_by_id.values(), "líder"),
+        ("_next_hero_id", engine._next_hero_id, heroes_by_id.values(), "héroe"),
+        ("_next_beast_id", engine._next_beast_id, engine.beasts, "bestia"),
+        ("_next_notable_id", engine._next_notable_id, notables_by_id.values(), "notable"),
+    ):
+        if type(counter_value) is not int or counter_value < 1:
+            raise ValueError(
+                f"Contador {counter_name} inválido: se esperaba un entero positivo"
+            )
+        max_id = max((record.id for record in records), default=0)
+        if counter_value <= max_id:
+            raise ValueError(
+                f"Contador {counter_name} inconsistente: debe superar el ID máximo "
+                f"de {entity_name} ({max_id})"
+            )
 
     # --- Reconstruir relaciones ---
-    for key, rel_name in state.get("relations", {}).items():
-        a_str, b_str = key.split("|")
-        a_id, b_id = int(a_str), int(b_str)
-        engine.relations[(a_id, b_id)] = Relation[rel_name]
+    encoded_relations = state.get("relations", {})
+    if not isinstance(encoded_relations, dict):
+        raise ValueError("Mapa de relaciones diplomáticas inválido en checkpoint")
+    for key, rel_name in encoded_relations.items():
+        try:
+            a_str, b_str = key.split("|")
+            a_id, b_id = int(a_str), int(b_str)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError(f"Clave de relación diplomática inválida: {key!r}") from exc
+        if a_id == b_id:
+            raise ValueError(
+                f"La relación diplomática no puede conectar el reino {a_id!r} consigo mismo"
+            )
+        if key != f"{min(a_id, b_id)}|{max(a_id, b_id)}":
+            raise ValueError(f"Clave de relación diplomática no canónica: {key!r}")
+        if a_id not in kingdoms_by_id or b_id not in kingdoms_by_id:
+            raise ValueError(
+                f"La relación diplomática {key!r} referencia un reino inexistente"
+            )
+        try:
+            relation = Relation[rel_name]
+        except (KeyError, TypeError) as exc:
+            raise ValueError(
+                f"Tipo de relación diplomática inválido para {key!r}: {rel_name!r}"
+            ) from exc
+        engine.relations[(a_id, b_id)] = relation
 
     # --- Reconstruir crónica ---
     chronicle_state = state.get("chronicle", {})
-    for d in chronicle_state.get("events", []):
+    if not isinstance(chronicle_state, dict):
+        raise ValueError("Crónica inválida en checkpoint")
+    encoded_events = chronicle_state.get("events", [])
+    if not isinstance(encoded_events, list):
+        raise ValueError("Lista de eventos inválida en checkpoint")
+    seen_event_ids = set()
+    previous_event_id = 0
+    for d in encoded_events:
         e = _deserialize_event(d, checkpoint_version)
+        if e.month > checkpoint_month:
+            raise ValueError(
+                f"El evento {e.id!r} tiene un mes posterior al checkpoint "
+                f"({checkpoint_month})"
+            )
+        if e.id in seen_event_ids:
+            raise ValueError(f"ID duplicado de evento en checkpoint: {e.id!r}")
+        if e.id <= previous_event_id:
+            raise ValueError("IDs de eventos fuera de orden en checkpoint")
+        seen_event_ids.add(e.id)
+        previous_event_id = e.id
         engine.chronicle.events.append(e)
+        # Los eventos históricos pueden referirse a reinos ya caídos o
+        # absorbidos; no exigir que sus IDs sigan en engine.kingdoms.
         for kid in e.kingdom_ids:
             engine.chronicle._by_kingdom.setdefault(kid, []).append(e)
 

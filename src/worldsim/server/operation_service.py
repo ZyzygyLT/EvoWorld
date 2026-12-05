@@ -24,7 +24,7 @@ Implements the durable operation protocol of ``docs/architecture/CONTRACTS.md``
 
 Session rule used throughout: repositories receive the SAME session instance
 they run in (external session → ``flush`` only), and the service owns the
-transaction boundary (``BEGIN IMMEDIATE`` … ``commit``/``rollback``).  That is
+transaction boundary (the per-world write lock … ``commit``/``rollback``).  That is
 what makes T1 and T2 single transactions across several repositories.
 """
 
@@ -33,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -208,10 +209,37 @@ def _json_default(obj: Any) -> Any:
     return str(obj)
 
 
-def _begin_immediate(session) -> None:
-    """Start the serialized SQLite write transaction used by T1 and by the
-    transitions that release continuity (§16.11)."""
-    session.execute(text("BEGIN IMMEDIATE"))
+def _begin_world_write(session, world_id: int) -> None:
+    """Lock an active world before any durable operation-protocol write.
+
+    SQLite serializes writers database-wide with BEGIN IMMEDIATE because it
+    has no row-level locks. PostgreSQL locks only the target world's row, so
+    independent worlds can continue concurrently. The locked row is also
+    checked for logical deletion: no T1/T2/recovery transition may begin or
+    continue after the world has been deleted.
+    """
+    dialect = session.get_bind().dialect.name
+    if dialect == "sqlite":
+        session.execute(text("BEGIN IMMEDIATE"))
+        world = session.execute(
+            text("SELECT deleted_at FROM worlds WHERE id = :world_id"),
+            {"world_id": world_id},
+        ).first()
+    elif dialect == "postgresql":
+        world = session.execute(
+            text(
+                "SELECT deleted_at FROM worlds "
+                "WHERE id = :world_id FOR UPDATE"
+            ),
+            {"world_id": world_id},
+        ).first()
+    else:
+        raise RuntimeError(
+            f"durable operation writes do not support dialect {dialect!r}"
+        )
+
+    if world is None or world[0] is not None:
+        raise ValueError(f"World {world_id} does not exist")
 
 
 def _detach(session, obj):
@@ -365,7 +393,7 @@ class OperationService:
     ) -> T1Result:
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)  # external session → flush
 
             # 1. Idempotency key (inside the transaction).
@@ -484,7 +512,7 @@ class OperationService:
         """
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op = OperationRepository(session).get_operation_by_id(
                 world_id, operation_id
             )
@@ -542,7 +570,7 @@ class OperationService:
 
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)
             cp_repo = CheckpointRepository(session)
 
@@ -636,6 +664,7 @@ class OperationService:
         """
         session = self.session_factory()
         try:
+            _begin_world_write(session, world_id)
             cp_repo = CheckpointRepository(session)
             existing = cp_repo.get_latest_valid_checkpoint(world_id)
             if existing is not None:
@@ -689,7 +718,7 @@ class OperationService:
     ) -> RecoveryAcquire:
         """Acquire the current recovery generation (fencing token).
 
-        Single ``BEGIN IMMEDIATE`` transaction that, in this order:
+        Single per-world write transaction that, in this order:
 
         1. loads the target operation;
         2. checks the POSITIVE recoverable list (``pending``/``executing``);
@@ -706,7 +735,7 @@ class OperationService:
         """
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)
             op = op_repo.get_operation_by_id(world_id, operation_id)
             if op is None:
@@ -802,6 +831,8 @@ class OperationService:
             self._block_operation(
                 world_id, operation_id,
                 f"reconstruction_failed: {exc!r}",
+                expected_generation=acquired.generation,
+                expected_attempt_id=acquired.attempt_id,
             )
             raise DeterminismBlocked(
                 f"reconstruction_failed: {exc!r}"
@@ -812,7 +843,9 @@ class OperationService:
             expected_month
         ):
             self._block_operation(
-                world_id, operation_id, "checkpoint_month_mismatch"
+                world_id, operation_id, "checkpoint_month_mismatch",
+                expected_generation=acquired.generation,
+                expected_attempt_id=acquired.attempt_id,
             )
             raise DeterminismBlocked("checkpoint_month_mismatch")
 
@@ -890,15 +923,64 @@ class OperationService:
             return False, "initial_checkpoint_corrupt", {}
 
         # 8. Checkpoint/event schema compatibility with the current build.
-        if state.get("_checkpoint_version") not in (1, 2):
+        checkpoint_version = state.get("_checkpoint_version")
+        if type(checkpoint_version) is not int or checkpoint_version not in (1, 2):
             return False, "checkpoint_version_incompatible", {}
         if state.get("_checkpoint_type") != "simengine":
             return False, "initial_checkpoint_corrupt", {}
         if "rng_state" not in state:
             return False, "rng_state_missing", {}
-        if cp.month is not None and state.get("month") is not None:
-            if int(state["month"]) != int(cp.month):
-                return False, "checkpoint_month_mismatch", {}
+        checkpoint_seed = state.get("seed")
+        world_config = state.get("world_config")
+        if type(checkpoint_seed) is not int or checkpoint_seed < 0:
+            return False, "checkpoint_seed_invalid", {}
+        if not isinstance(world_config, dict):
+            return False, "checkpoint_seed_invalid", {}
+        config_seed = world_config.get("seed")
+        if type(config_seed) is not int or config_seed < 0:
+            return False, "checkpoint_seed_invalid", {}
+        if checkpoint_seed != config_seed:
+            return False, "checkpoint_seed_mismatch", {}
+
+        # The checkpoint's world-generation identity must agree with the
+        # durable world row before a recovery generation is consumed.
+        world_row = session.get(WorldRow, op.world_id)
+        if world_row is None:
+            return False, "world_metadata_missing", {}
+        config_width = world_config.get("width")
+        config_height = world_config.get("height")
+        config_sea_level = world_config.get("sea_level", 0.2)
+        row_seed = world_row.seed
+        row_width = world_row.width
+        row_height = world_row.height
+        row_sea_level = (
+            0.2 if world_row.sea_level is None else world_row.sea_level
+        )
+        if (
+            type(config_width) is not int or config_width <= 0
+            or type(config_height) is not int or config_height <= 0
+            or type(row_seed) is not int
+            or type(row_width) is not int
+            or type(row_height) is not int
+            or type(config_sea_level) not in (int, float)
+            or not math.isfinite(config_sea_level)
+            or type(row_sea_level) not in (int, float)
+            or not math.isfinite(row_sea_level)
+        ):
+            return False, "world_config_invalid", {}
+        if (
+            row_seed != checkpoint_seed
+            or row_width != config_width
+            or row_height != config_height
+            or float(row_sea_level) != float(config_sea_level)
+        ):
+            return False, "world_metadata_mismatch", {}
+
+        checkpoint_month = state.get("month")
+        if type(checkpoint_month) is not int or checkpoint_month < 0:
+            return False, "checkpoint_month_invalid", {}
+        if cp.month is not None and checkpoint_month != int(cp.month):
+            return False, "checkpoint_month_mismatch", {}
 
         return True, "", state
 
@@ -924,23 +1006,40 @@ class OperationService:
         )
 
     def _block_operation(
-        self, world_id: int, operation_id: str, reason: str
+        self,
+        world_id: int,
+        operation_id: str,
+        reason: str,
+        *,
+        expected_generation: int,
+        expected_attempt_id: str,
     ) -> None:
-        """Durably block an operation outside an active transaction."""
+        """Block only if the caller still owns the durable recovery attempt."""
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op = OperationRepository(session).get_operation_by_id(
                 world_id, operation_id
             )
             if op is None:
-                session.rollback()
-                return
-            if op.status in ("pending", "executing"):
-                self._persist_blocked(op, reason)
-                session.commit()
-            else:
-                session.rollback()
+                raise OperationNotFound(
+                    f"operation {operation_id} not found for world {world_id}"
+                )
+
+            current_generation = int(op.recovery_generation or 0)
+            if (
+                current_generation != expected_generation
+                or op.recovery_attempt_id != expected_attempt_id
+            ):
+                raise FencingError(expected_generation, current_generation)
+            if op.status not in ("pending", "executing"):
+                raise NotRecoverable(
+                    f"operation {operation_id} is {op.status!r}; "
+                    "it cannot be blocked by recovery"
+                )
+
+            self._persist_blocked(op, reason)
+            session.commit()
         except BaseException:
             session.rollback()
             raise
@@ -966,7 +1065,7 @@ class OperationService:
         result.  Any uncertainty → ``False`` (the caller must NOT treat it
         as canceled; §16.10.7 sends uncertain cases to ``blocked``).
 
-        Runs under ``BEGIN IMMEDIATE`` (world + operation exclusion).  The
+        Runs under the per-world write lock (world + operation exclusion).  The
         discontinuity is recorded by the operation row itself: coverage
         (§16.10.10/§16.12) derives ``discontinuity_sequence`` from the first
         non-confirmed operation, so status+continuity in ONE transaction is
@@ -974,7 +1073,7 @@ class OperationService:
         """
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)
             event_repo = EventRepository(session)
             op = op_repo.get_operation_by_id(world_id, operation_id)
@@ -1022,7 +1121,7 @@ class OperationService:
     ) -> OperationResolution:
         """Register an administrative resolution of a ``failed`` operation.
 
-        Atomic under ``BEGIN IMMEDIATE``: resolution row + continuity update
+        Atomic under the per-world write lock: resolution row + continuity update
         commit together (release never happens without its record).
 
         * Same ``idempotency_key`` → returns the original record (idempotent,
@@ -1051,7 +1150,7 @@ class OperationService:
 
         session = self.session_factory()
         try:
-            _begin_immediate(session)
+            _begin_world_write(session, world_id)
             op_repo = OperationRepository(session)
             res_repo = ResolutionRepository(session)
 

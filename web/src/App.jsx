@@ -7,6 +7,7 @@ import Timeline from './components/Timeline.jsx';
 import WorldBar from './components/WorldBar.jsx';
 import { DEFAULT_LANG, t } from './i18n.js';
 import { ensureIdentity, getIdentity } from './identity.js';
+import { buildWorldSocketUrl } from './worldSocket.js';
 
 /**
  * worldsim web client.
@@ -42,7 +43,11 @@ export default function App() {
         () => !localStorage.getItem('worldsim_tutorial_done'));
     const [createError, setCreateError] = useState(null);
     const [wsStatus, setWsStatus] = useState('disconnected'); // connected|disconnected|reconnecting
+    const [wsRetryAvailable, setWsRetryAvailable] = useState(false);
     const wsRef = useRef(null);
+    const openRequestRef = useRef(0);
+    const reconnectTimerRef = useRef(null);
+    const galleryRequestRef = useRef(0);
     const mapCanvasRef = useRef(null);
     // Galería pública: estado de paginación, búsqueda, filtro y carga
     const [galleryMode, setGalleryMode] = useState('public'); // 'public' | 'mine'
@@ -51,6 +56,8 @@ export default function App() {
     const [galleryModeFilter, setGalleryModeFilter] = useState(null);
     const [galleryLoading, setGalleryLoading] = useState(false);
     const [galleryError, setGalleryError] = useState(null);
+    const [worldOpenError, setWorldOpenError] = useState(null);
+    const [failedWorldId, setFailedWorldId] = useState(null);
     const [hasNextPage, setHasNextPage] = useState(false);
     const addToast = React.useCallback((text) => {
         setToasts(t => [...t.slice(-3), { id: Date.now() + Math.random(), text }]);
@@ -79,63 +86,116 @@ export default function App() {
         return tok ? { 'Authorization': `Bearer ${tok}` } : {};
     };
 
-    const refreshList = () => {
+    const expireSession = () => {
+        localStorage.removeItem('worldsim_token');
+        setUser(null);
+        setShowLogin(true);
+    };
+
+    const refreshList = (overrides = {}) => {
+        const requestId = ++galleryRequestRef.current;
+        const mode = overrides.mode ?? galleryMode;
+        const search = overrides.search ?? gallerySearch;
+        const modeFilter = overrides.modeFilter ?? galleryModeFilter;
+        const cursor = overrides.cursor ?? null;
+
         setGalleryLoading(true);
         setGalleryError(null);
         const q = new URLSearchParams();
-        if (galleryMode === 'mine') {
+        if (mode === 'mine') {
             if (!user) {
                 setGalleryLoading(false);
+                setWorlds([]);
+                setGalleryCursor(null);
+                setHasNextPage(false);
                 return;
             }
             q.set('mine', '1');
         }
         q.set('limit', '20');
-        if (gallerySearch) q.set('search', gallerySearch);
-        if (galleryModeFilter) q.set('mode', galleryModeFilter);
-        if (galleryCursor) q.set('cursor', galleryCursor);
+        if (search) q.set('search', search);
+        if (modeFilter) q.set('mode', modeFilter);
+        if (cursor) q.set('cursor', cursor);
         fetch('/api/worlds?' + q.toString(), { headers: authHeaders() })
             .then(r => {
-                if (!r.ok) throw new Error('Failed to load worlds');
+                if (!r.ok) {
+                    const error = new Error('Failed to load worlds');
+                    error.status = r.status;
+                    throw error;
+                }
                 return r.json();
             })
             .then(page => {
-                setWorlds(page.worlds);
-                setHasNextPage(page.next_cursor !== null);
+                if (requestId !== galleryRequestRef.current || !page) return;
+                setWorlds(Array.isArray(page.worlds) ? page.worlds : []);
+                setGalleryCursor(page.next_cursor ?? null);
+                setHasNextPage(Boolean(page.next_cursor));
             })
             .catch(e => {
-                setGalleryError(e.message);
+                if (requestId !== galleryRequestRef.current) return;
+                if (e.status === 401) {
+                    setWorlds([]);
+                    setGalleryCursor(null);
+                    setHasNextPage(false);
+                    expireSession();
+                    return;
+                }
+                setGalleryError(e.message || 'Failed to load worlds');
                 setWorlds([]);
+                setGalleryCursor(null);
+                setHasNextPage(false);
             })
-            .finally(() => setGalleryLoading(false));
+            .finally(() => {
+                if (requestId === galleryRequestRef.current) setGalleryLoading(false);
+            });
     };
 
     const loadNextPage = () => {
-        if (!hasNextPage || galleryLoading) return;
+        if (!hasNextPage || !galleryCursor || galleryLoading) return;
+        const requestId = ++galleryRequestRef.current;
+        const cursor = galleryCursor;
         setGalleryLoading(true);
         const q = new URLSearchParams();
-        if (galleryMode === 'mine') {
-            q.set('mine', '1');
-        }
+        if (galleryMode === 'mine') q.set('mine', '1');
         q.set('limit', '20');
         if (gallerySearch) q.set('search', gallerySearch);
         if (galleryModeFilter) q.set('mode', galleryModeFilter);
-        q.set('cursor', galleryCursor);
+        q.set('cursor', cursor);
         fetch('/api/worlds?' + q.toString(), { headers: authHeaders() })
-            .then(r => r.json())
-            .then(page => {
-                setWorlds(prev => [...prev, ...page.worlds]);
-                setGalleryCursor(page.next_cursor);
-                setHasNextPage(page.next_cursor !== null);
+            .then(r => {
+                if (!r.ok) {
+                    const error = new Error('Failed to load more worlds');
+                    error.status = r.status;
+                    throw error;
+                }
+                return r.json();
             })
-            .catch(() => {})
-            .finally(() => setGalleryLoading(false));
+            .then(page => {
+                if (requestId !== galleryRequestRef.current || !page) return;
+                setWorlds(prev => [...prev, ...(Array.isArray(page.worlds) ? page.worlds : [])]);
+                setGalleryCursor(page.next_cursor ?? null);
+                setHasNextPage(Boolean(page.next_cursor));
+            })
+            .catch(e => {
+                if (requestId !== galleryRequestRef.current) return;
+                if (e.status === 401) {
+                    setWorlds([]);
+                    setGalleryCursor(null);
+                    setHasNextPage(false);
+                    expireSession();
+                    return;
+                }
+                setGalleryError(e.message || 'Failed to load more worlds');
+            })
+            .finally(() => {
+                if (requestId === galleryRequestRef.current) setGalleryLoading(false);
+            });
     };
 
     const resetPagination = () => {
         setGalleryCursor(null);
         setHasNextPage(false);
-        refreshList();
+        refreshList({ cursor: null });
     };
     useEffect(() => {
         refreshList();
@@ -146,13 +206,24 @@ export default function App() {
         if (tok) {
             fetch('/api/auth/me', { headers: { 'Authorization': `Bearer ${tok}` } })
                 .then(r => r.ok ? r.json() : null)
-                .then(me => { if (me) setUser({ username: me.username, user_id: me.user_id }); })
+                .then(me => {
+                    if (me) setUser({ username: me.username, user_id: me.user_id });
+                    else localStorage.removeItem('worldsim_token');
+                })
                 .catch(() => {});
         }
         // deep link: ?world=N opens that world straight away — no auto-open otherwise (lobby first)
         const q = new URLSearchParams(location.search).get('world');
         if (q) openStream(parseInt(q, 10));
         // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => () => {
+        openRequestRef.current += 1;
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        const activeSocket = wsRef.current;
+        wsRef.current = null;
+        if (activeSocket) activeSocket.close();
     }, []);
 
     // league claims polling (crowns on the map + dynasty tab need it)
@@ -168,50 +239,86 @@ export default function App() {
     }, [worldId]);
 
     const openStream = (id, modeHint) => {
-        if (wsRef.current) wsRef.current.close();
+        const requestId = ++openRequestRef.current;
+        if (reconnectTimerRef.current) {
+            clearTimeout(reconnectTimerRef.current);
+            reconnectTimerRef.current = null;
+        }
+        const previousSocket = wsRef.current;
+        wsRef.current = null;
+        if (previousSocket) previousSocket.close();
+
         worldPopRef.current = [];
-        setWsStatus('disconnected');
-        // refresh the world list first: mode must come from fresh data,
-        // otherwise deep-linked league worlds render as single-player
-        fetch('/api/worlds', { headers: authHeaders() }).then(r => r.json()).then(page => {
-            setWorlds(page.worlds);
-            const entry = page.worlds.find(w => w.id === id);
+        setWsStatus('reconnecting');
+        setWsRetryAvailable(false);
+        setWorldOpenError(null);
+        setFailedWorldId(null);
+        setGalleryError(null);
+        setState(null);
+        setTick(null);
+        setHistory([]);
+        setScrubIndex(null);
+
+        const loadWorld = async () => {
+            const [worldResponse, listResponse] = await Promise.all([
+                fetch(`/api/worlds/${id}`, { headers: authHeaders() }),
+                fetch('/api/worlds', { headers: authHeaders() }).catch(() => null),
+            ]);
+            if (!worldResponse.ok) {
+                const detail = await worldResponse.json().catch(() => ({}));
+                const error = new Error(typeof detail.detail === 'string'
+                    ? detail.detail
+                    : `Unable to open world (HTTP ${worldResponse.status})`);
+                error.status = worldResponse.status;
+                throw error;
+            }
+            const snapshot = await worldResponse.json();
+            let page = null;
+            if (listResponse?.ok) page = await listResponse.json().catch(() => null);
+            if (requestId !== openRequestRef.current) return;
+
+            if (Array.isArray(page?.worlds)) setWorlds(page.worlds);
+            const entry = page?.worlds?.find(w => w.id === id);
             setWorldMode(modeHint || entry?.mode || 'single');
-        });
-        fetch(`/api/worlds/${id}`, { headers: authHeaders() }).then(r => r.json()).then(s => {
-            setState(s);
+            setWorldOpenError(null);
+            setFailedWorldId(null);
+            setState(snapshot);
+            setTick(null);
             setWorldId(id);
-            setPaused(true);   // every opened world starts paused
+            setPaused(true);
             setSpeed(1);
             setSelected(null);
             setSelectedStats(null);
             setClaims([]);
             setStandings([]);
-            // world mode already set from fresh fetch above; just ensure fallback
-            if (!modeHint) {
-                // use the fresh list if available (first fetch may not have returned yet)
-                fetch('/api/worlds', { headers: authHeaders() }).then(r => r.json()).then(page => {
-                    const e2 = page.worlds.find(w => w.id === id);
-                    if (e2?.mode) setWorldMode(e2.mode);
-                }).catch(() => {});
-            }
             window.history.replaceState(null, '', `?world=${id}`);
+
             let reconnectAttempts = 0;
             const connect = () => {
-                // DEC20: the WS handshake carries the session token (query
-                // param — browsers can't set headers on WebSocket opens).
+                if (requestId !== openRequestRef.current) return;
                 const wsTok = localStorage.getItem('worldsim_token');
-                const ws = new WebSocket(
-                    `ws://${location.host}/api/ws/${id}` +
-                    (wsTok ? `?token=${encodeURIComponent(wsTok)}` : '')
-                );
+                const ws = new WebSocket(buildWorldSocketUrl(location, id, wsTok));
+                wsRef.current = ws;
+
                 ws.onopen = () => {
+                    if (requestId !== openRequestRef.current || wsRef.current !== ws) {
+                        ws.close();
+                        return;
+                    }
                     reconnectAttempts = 0;
+                    setWsRetryAvailable(false);
                     setWsStatus('connected');
                     ws.send(JSON.stringify({ speed: 1, pause: true }));
                 };
                 ws.onmessage = (m) => {
-                    const data = JSON.parse(m.data);
+                    if (requestId !== openRequestRef.current || wsRef.current !== ws) return;
+                    let data;
+                    try {
+                        data = JSON.parse(m.data);
+                    } catch {
+                        addToast('⚠ Received an invalid world update');
+                        return;
+                    }
                     if (data.type === 'system') {
                         addToast(data.text);
                     } else if (data.type === 'stats') {
@@ -228,28 +335,55 @@ export default function App() {
                         }
                         if (data.month % 12 === 0) {
                             setHistory(h => {
-                                if (h.length && h[h.length-1].month === data.month) return h;
+                                if (h.length && h[h.length - 1].month === data.month) return h;
                                 const next = [...h, data];
                                 return next.length > 200 ? next.slice(-200) : next;
                             });
                         }
                     }
                 };
-                ws.onclose = () => {
-                    if (wsRef.current !== ws) return; // superseded by a newer openStream
+                ws.onclose = (event) => {
+                    if (requestId !== openRequestRef.current || wsRef.current !== ws) return;
+                    wsRef.current = null;
                     setWsStatus('disconnected');
+                    if (event.code === 4401) {
+                        setWsRetryAvailable(false);
+                        expireSession();
+                        return;
+                    }
                     if (reconnectAttempts < 5) {
                         reconnectAttempts += 1;
                         setWsStatus('reconnecting');
-                        setTimeout(connect, 1000 * Math.pow(2, reconnectAttempts - 1));
+                        reconnectTimerRef.current = setTimeout(() => {
+                            reconnectTimerRef.current = null;
+                            connect();
+                        }, 1000 * Math.pow(2, reconnectAttempts - 1));
+                    } else {
+                        setWsRetryAvailable(true);
                     }
                 };
                 ws.onerror = () => {
-                    setWsStatus('disconnected');
+                    if (requestId === openRequestRef.current && wsRef.current === ws) {
+                        setWsStatus('disconnected');
+                        // Some browser/network failures emit error without a
+                        // timely close event. Close explicitly so onclose can
+                        // drive the bounded reconnect sequence.
+                        ws.close();
+                    }
                 };
-                wsRef.current = ws;
             };
             connect();
+        };
+
+        loadWorld().catch(err => {
+            if (requestId !== openRequestRef.current) return;
+            setWorldId(null);
+            setState(null);
+            setTick(null);
+            setFailedWorldId(id);
+            if (err.status === 401) expireSession();
+            setWorldOpenError(t(lang, 'errorOpeningWorld'));
+            window.history.replaceState(null, '', location.pathname);
         });
     };
 
@@ -274,7 +408,11 @@ export default function App() {
         })
             .then(async r => {
                 const d = await r.json().catch(() => ({}));
-                if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+                if (!r.ok) {
+                    const error = new Error(d.detail || `HTTP ${r.status}`);
+                    error.status = r.status;
+                    throw error;
+                }
                 return d;
             })
             .then(d => {
@@ -287,8 +425,12 @@ export default function App() {
             })
             .catch(err => {
                 setBusy(false);
-                setCreateError(String(err.message || err));
-                addToast(`⚠ ${String(err.message || err)}`);
+                if (err.status === 401) {
+                    expireSession();
+                    return;
+                }
+                setCreateError(t(lang, 'errorCreatingWorld'));
+                addToast(`⚠ ${t(lang, 'errorCreatingWorld')}`);
             });
     };
 
@@ -342,7 +484,14 @@ export default function App() {
         : '';
 
     const backToMenu = () => {
-        if (wsRef.current) wsRef.current.close();
+        openRequestRef.current += 1;
+        if (reconnectTimerRef.current) {
+            clearTimeout(reconnectTimerRef.current);
+            reconnectTimerRef.current = null;
+        }
+        const activeSocket = wsRef.current;
+        wsRef.current = null;
+        if (activeSocket) activeSocket.close();
         worldPopRef.current = [];
         setWsStatus('disconnected');
         setState(null);
@@ -353,7 +502,7 @@ export default function App() {
         setClaims([]);
         setStandings([]);
         window.history.replaceState(null, '', location.pathname);
-        refreshList();
+        refreshList({ cursor: null });
     };
 
     const copyInvite = () => {
@@ -397,7 +546,7 @@ export default function App() {
                 <header style={header}>
                     <strong style={{ color: '#58a6ff' }}>worldsim</strong>
                     <span style={{ color: '#8b949e', fontSize: 12 }}>
-                        fantasy worlds with emergent history
+                        {t(lang, 'appSubtitle')}
                     </span>
                     <span style={{ flex: 1 }} />
                     <LangToggle lang={lang} onChange={setLangAndSave} />
@@ -407,7 +556,13 @@ export default function App() {
                     worlds={worlds}
                     meta={meta}
                     busy={busy}
-                    onCreate={createWorld}
+                    onCreate={(params) => {
+                        if (!user) {
+                            setShowLogin(true);
+                            return;
+                        }
+                        createWorld(params);
+                    }}
                     onOpen={openStream}
                     lang={lang}
                     user={user}
@@ -416,33 +571,35 @@ export default function App() {
                     galleryModeFilter={galleryModeFilter}
                     galleryLoading={galleryLoading}
                     galleryError={galleryError}
+                    worldOpenError={worldOpenError}
+                    onRetryOpen={() => { if (failedWorldId !== null) openStream(failedWorldId); }}
                     hasNextPage={hasNextPage}
                     onToggleMine={() => {
+                        if (!user) {
+                            setShowLogin(true);
+                            return;
+                        }
                         const next = galleryMode === 'public' ? 'mine' : 'public';
                         setGalleryMode(next);
                         setGalleryCursor(null);
                         setHasNextPage(false);
-                        if (next === 'mine' && !user) {
-                            setGalleryError('Log in to see your worlds');
-                            return;
-                        }
                         setGalleryError(null);
-                        refreshList();
+                        refreshList({ mode: next, cursor: null });
                     }}
                     onSearchChange={(v) => {
                         setGallerySearch(v);
                         setGalleryCursor(null);
                         setHasNextPage(false);
-                        refreshList();
+                        refreshList({ search: v, cursor: null });
                     }}
                     onModeFilterChange={(v) => {
                         setGalleryModeFilter(v);
                         setGalleryCursor(null);
                         setHasNextPage(false);
-                        refreshList();
+                        refreshList({ modeFilter: v, cursor: null });
                     }}
                     onLoadMore={loadNextPage}
-                    onRetry={resetPagination}
+                    onRetry={() => (galleryCursor && worlds.length > 0 ? loadNextPage() : resetPagination())}
                     createError={createError}
                 />
                 {showLogin && (
@@ -462,13 +619,13 @@ export default function App() {
         <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
             <header style={{ ...header, padding: '4px 10px', gap: 8 }}>
                 <strong style={{ color: '#58a6ff', fontSize: 15 }}>worldsim</strong>
-                <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={backToMenu}>‹ worlds</button>
+                <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={backToMenu}>{`‹ ${t(lang, 'backToWorlds')}`}</button>
                 {worldMode === 'league' && (
                     <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={copyInvite}
-                            title="copy shareable room link">🔗 invite</button>
+                            title={t(lang, 'copyInvite')}>{t(lang, 'invite')}</button>
                 )}
                 <span style={{ color: '#8b949e', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {worldMode === 'league' ? '👑 league' : '👁'} · {mapFixed ? 'fijo' : 'libre'} · F · click
+                    {worldMode === 'league' ? t(lang, 'leagueShort') : '👁'} · {t(lang, mapFixed ? 'mapFixed' : 'mapFree')} · {t(lang, 'mapControlsHint')}
                 </span>
                 <span style={{ flex: 1 }} />
                 <span title={wsStatus} style={{
@@ -476,7 +633,16 @@ export default function App() {
                     background: wsStatus === 'connected' ? '#3fb950' : wsStatus === 'reconnecting' ? '#d29922' : '#f85149',
                     flexShrink: 0,
                 }} />
-                <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={exportPng} title="download map PNG">📷</button>
+                <span role="status" aria-live="polite" style={{ color: '#8b949e', fontSize: 10, whiteSpace: 'nowrap' }}>
+                    {t(lang, wsStatus === 'connected' ? 'wsConnected' : wsStatus === 'reconnecting' ? 'wsReconnecting' : 'wsDisconnected')}
+                </span>
+                {wsRetryAvailable && (
+                    <button style={{ ...btn, fontSize: 10, padding: '2px 6px' }}
+                        onClick={() => openStream(worldId, worldMode)}>
+                        {t(lang, 'wsRetry')}
+                    </button>
+                )}
+                <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={exportPng} title={t(lang, 'exportPng')}>📷</button>
                 <LangToggle lang={lang} onChange={setLangAndSave} />
                 <AuthButton user={user} onLogin={() => setShowLogin(true)} onLogout={doLogout} t={(k) => t(lang, k)} />
             </header>
@@ -554,7 +720,7 @@ export default function App() {
                     onWarClick={setWarFocus}
                 />
             </div>
-            <Timeline history={history} currentMonth={tick?.month ?? 0} scrubIndex={scrubIndex} onScrub={setScrubIndex} />
+            <Timeline history={history} currentMonth={tick?.month ?? 0} scrubIndex={scrubIndex} onScrub={setScrubIndex} lang={lang} />
             <WorldBar tick={displayTick || tick} lang={lang} historyRef={worldPopRef} />
             {showLogin && (
                 <AuthModal
@@ -672,24 +838,37 @@ function AuthModal({ onClose, onAuth, t }) {
 
 function TutorialOverlay({ onClose, lang }) {
     const steps = lang === 'es' ? [
-        '① Crea un mundo (o abre uno guardado) — empieza en la Edad de Piedra, pausado.',
-        '② Pulsa ▶ para correr el tiempo: mira reinos fundarse, guerras y eras en la crónica.',
-        '③ Haz click en cualquier reino o sitio para ver sus estadísticas. F re-encuadra el mapa.',
+        '① Crea un mundo o abre uno guardado. Los mundos nuevos empiezan pausados.',
+        '② Usa ▶, pausa y las velocidades para controlar el paso del tiempo. La simulación decide por sí sola.',
+        '③ Cambia las capas del mapa para distinguir biomas, fronteras, política y batallas. Pulsa F para encuadrar el mapa.',
+        '④ Selecciona un reino o asentamiento para consultar población, territorio, tecnología, gobierno e historia. La crónica y la línea temporal permiten seguir los acontecimientos.',
+        '⑤ En League, reclama un reino desde su panel y consulta tu posición en la clasificación. Reclamarlo representa tu participación; no significa gobernarlo directamente.',
     ] : [
-        '① Create a world (or open a saved one) — it starts in the Stone Age, paused.',
-        '② Press ▶ to run time: watch realms found, wars and eras in the chronicle.',
-        '③ Click any realm or site for its stats. F re-fits the map.',
+        '① Create a world or open a saved one. New worlds start paused.',
+        '② Use ▶, pause and the speed controls to manage time. The simulation makes its own decisions.',
+        '③ Switch map layers to distinguish biomes, borders, politics and battles. Press F to fit the map.',
+        '④ Select a realm or settlement to inspect population, territory, technology, government and history. Use the chronicle and timeline to follow events.',
+        '⑤ In League, claim a realm from its panel and follow your position in the standings. A claim records your participation; it does not let you govern the realm directly.',
     ];
+    const title = lang === 'es' ? 'Cómo jugar' : 'How to play';
     return (
         <div style={modalBg} onClick={onClose}>
-            <div style={modalBox} onClick={e => e.stopPropagation()}>
-                <div style={{ fontSize: 14, marginBottom: 8, color: '#58a6ff' }}>
-                    {lang === 'es' ? 'Cómo jugar' : 'How to play'}
+            <div
+                style={{ ...modalBox, width: 'min(440px, calc(100vw - 32px))' }}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="tutorial-title"
+                onClick={e => e.stopPropagation()}
+            >
+                <div id="tutorial-title" style={{ fontSize: 14, marginBottom: 8, color: '#58a6ff' }}>
+                    {title}
                 </div>
                 {steps.map((s, i) => (
-                    <div key={i} style={{ fontSize: 12, marginBottom: 6 }}>{s}</div>
+                    <div key={i} style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 6 }}>{s}</div>
                 ))}
-                <button style={{ ...btn, marginTop: 6 }} onClick={onClose}>OK</button>
+                <button style={{ ...btn, marginTop: 6 }} onClick={onClose}>
+                    {lang === 'es' ? 'Entendido' : 'Got it'}
+                </button>
             </div>
         </div>
     );

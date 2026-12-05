@@ -26,6 +26,19 @@ def _params(world_id: int, months: int = 1) -> OperationParams:
 
 
 def _mk(f7c, engine, wid, service="default", **kw) -> WorldRunner:
+    # Test worlds are created through the synthetic DB helper, so mirror the
+    # engine configuration just as the production creation endpoint does.
+    from worldsim.server.db import WorldRow
+
+    with f7c.Session() as session:
+        world_row = session.get(WorldRow, wid)
+        config = engine.world.config
+        world_row.seed = config.seed
+        world_row.width = config.width
+        world_row.height = config.height
+        world_row.sea_level = config.sea_level
+        session.commit()
+
     svc = f7c.service if service == "default" else service
     return WorldRunner(wid, 42, 200, 80, engine=engine,
                        operation_service=svc, **kw)

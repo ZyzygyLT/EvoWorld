@@ -39,6 +39,17 @@ def _coverage(env, world_id: int) -> dict:
 def _prepare_pending(f7c, engine, key="K1"):
     """World + baseline + T1 reserved, execution NOT started (scenario B)."""
     wid = f7c.create_world()
+    # Keep the synthetic DB row aligned with the engine's real generation
+    # config, as the production world-creation endpoint does.
+    from worldsim.server.db import WorldRow
+    with f7c.Session() as session:
+        world_row = session.get(WorldRow, wid)
+        config = engine.world.config
+        world_row.seed = config.seed
+        world_row.width = config.width
+        world_row.height = config.height
+        world_row.sea_level = config.sea_level
+        session.commit()
     baseline = f7c.service.ensure_baseline_checkpoint(wid, engine)
     op = f7c.service.reserve_operation(wid, 0, key, _params(wid)).operation
     return wid, op, baseline
@@ -456,3 +467,361 @@ def test_recovery_reexecution_matches_reference_engine(f7c, engine, races, gover
         (e.month, e.event_type, e.event_text) for e in f7c.event_rows(wid)
     ]
     assert recovered_delta == ref_delta
+
+
+
+def test_recover_after_t2_event_staging_failure_reexecutes_once(
+    f7c, engine, monkeypatch
+):
+    """A failure after checkpoint INSERT but during event staging leaves
+    T2 wholly unpublished; recovery replays once from the durable baseline."""
+    from types import SimpleNamespace
+    from sqlalchemy.orm import Session
+
+    wid, op, baseline = _prepare_executing(f7c, engine, mutate=True)
+    engine.tick()  # volatile state that recovery must discard
+    injected_event = SimpleNamespace(
+        month=engine.month,
+        type=SimpleNamespace(name="INJECTED"),
+        text="injected event",
+        kingdom_ids=[],
+        params={},
+        msg_key=None,
+    )
+
+    original_add_all = Session.add_all
+
+    def _boom_on_event_staging(self, instances):
+        raise RuntimeError("crash during T2 event staging")
+
+    monkeypatch.setattr(Session, "add_all", _boom_on_event_staging)
+    with pytest.raises(RuntimeError, match="event staging"):
+        f7c.service.confirm_operation(
+            wid, op.operation_id, engine, [injected_event]
+        )
+    monkeypatch.setattr(Session, "add_all", original_add_all)
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.checkpoint_id is None
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+    recovered_engine, t2 = f7c.service.recover_operation(
+        wid, op.operation_id, _params(wid), target_engine=engine
+    )
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "confirmed"
+    assert row.recovery_generation == 1
+    assert row.checkpoint_id == t2.checkpoint_id
+    assert len(f7c.cp_rows(wid)) == 2  # baseline + exactly one T2
+    assert len(f7c.event_rows(wid)) == len(t2.events)
+    assert recovered_engine.month == f7c.cp_rows(wid)[-1].month
+
+
+
+def test_recovery_acquire_commit_failure_consumes_no_generation(
+    f7c, engine, monkeypatch
+):
+    """A failed recovery-acquisition commit must roll back its fencing
+    generation and attempt identity; the next acquisition starts at G1."""
+    from sqlalchemy.orm import Session
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    original_commit = Session.commit
+
+    def _boom(self):
+        raise RuntimeError("injected recovery acquire commit failure")
+
+    monkeypatch.setattr(Session, "commit", _boom)
+    with pytest.raises(RuntimeError, match="recovery acquire commit"):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+    monkeypatch.setattr(Session, "commit", original_commit)
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+
+    acquired = f7c.service.acquire_recovery(
+        wid, op.operation_id, _params(wid)
+    )
+    row = f7c.op_row(wid, op.operation_id)
+    assert acquired.generation == 1
+    assert row.recovery_generation == 1
+    assert row.recovery_attempt_id == acquired.attempt_id
+
+
+def test_blocked_transition_commit_failure_preserves_recoverable_state(
+    f7c, engine, monkeypatch
+):
+    """If persisting a determinism block fails, rollback leaves the operation
+    recoverable and does not consume a fencing generation."""
+    from sqlalchemy.orm import Session
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    f7c.set_op(
+        wid, op.operation_id, "executing", "active",
+        request_hash="deadbeef" * 8,
+    )
+    original_commit = Session.commit
+
+    def _boom(self):
+        raise RuntimeError("injected blocked transition commit failure")
+
+    monkeypatch.setattr(Session, "commit", _boom)
+    with pytest.raises(RuntimeError, match="blocked transition commit"):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+    monkeypatch.setattr(Session, "commit", original_commit)
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+
+    with pytest.raises(DeterminismBlocked):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "blocked"
+    assert row.recovery_generation == 0
+    assert json.loads(row.recovery_state)["blocked_reason"] == (
+        "request_params_ambiguous"
+    )
+
+
+def test_reconstruction_failure_block_commit_failure_keeps_attempt_recoverable(
+    f7c, engine, monkeypatch
+):
+    """If reconstruction and persisting the blocked state fail, the acquired
+    attempt remains durable and the operation stays recoverable."""
+    from sqlalchemy.orm import Session
+    import worldsim.server.operation_service as service_module
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    original_reconstruct = service_module.engine_from_checkpoint
+    original_commit = Session.commit
+    commit_calls = 0
+
+    def _boom_reconstruct(_state):
+        raise ValueError("injected reconstruction failure")
+
+    def _fail_second_commit(self):
+        nonlocal commit_calls
+        commit_calls += 1
+        if commit_calls == 2:
+            raise RuntimeError("injected block commit failure")
+        return original_commit(self)
+
+    monkeypatch.setattr(service_module, "engine_from_checkpoint", _boom_reconstruct)
+    monkeypatch.setattr(Session, "commit", _fail_second_commit)
+    with pytest.raises(RuntimeError, match="block commit failure"):
+        f7c.service.recover_operation(
+            wid, op.operation_id, _params(wid), target_engine=engine
+        )
+    assert commit_calls == 2
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.recovery_generation == 1
+    assert row.recovery_attempt_id is not None
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+    # A subsequent acquisition gets a fresh fencing generation.
+    monkeypatch.setattr(Session, "commit", original_commit)
+    monkeypatch.setattr(service_module, "engine_from_checkpoint", original_reconstruct)
+    acquired = f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+    row = f7c.op_row(wid, op.operation_id)
+    assert acquired.generation == 2
+    assert row.recovery_generation == 2
+    assert row.recovery_attempt_id == acquired.attempt_id
+
+
+def test_stale_recovery_cannot_block_newer_generation(f7c, engine, monkeypatch):
+    """A stale attempt that fails reconstruction cannot block a newer owner."""
+    import worldsim.server.operation_service as service_module
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    original_reconstruct = service_module.engine_from_checkpoint
+    rival = {}
+
+    def _rival_acquires_then_reconstruction_fails(state):
+        rival["acquired"] = f7c.service.acquire_recovery(
+            wid, op.operation_id, _params(wid)
+        )
+        raise ValueError("injected stale reconstruction failure")
+
+    monkeypatch.setattr(
+        service_module, "engine_from_checkpoint",
+        _rival_acquires_then_reconstruction_fails,
+    )
+    with pytest.raises(FencingError):
+        f7c.service.recover_operation(
+            wid, op.operation_id, _params(wid), target_engine=engine
+        )
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert rival["acquired"].generation == 2
+    assert row.status == "executing"
+    assert row.recovery_generation == 2
+    assert row.recovery_attempt_id == rival["acquired"].attempt_id
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+    monkeypatch.setattr(
+        service_module, "engine_from_checkpoint", original_reconstruct
+    )
+    recovered_engine, result = f7c.service.recover_operation(
+        wid, op.operation_id, _params(wid), target_engine=engine
+    )
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "confirmed"
+    assert row.recovery_generation == 3
+    assert row.checkpoint_id == result.checkpoint_id
+
+
+def test_malformed_checkpoint_month_blocks_before_acquiring_generation(
+    f7c, engine
+):
+    """A checksum-valid checkpoint with a non-integer month is not recoverable."""
+    import hashlib
+    from worldsim.server.db import WorldCheckpoint
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    checkpoint_id = f7c.cp_rows(wid)[0].id
+    with f7c.Session() as session:
+        checkpoint = session.get(WorldCheckpoint, checkpoint_id)
+        state = json.loads(checkpoint.payload)
+        state["month"] = "not-a-month"
+        payload = json.dumps(state, ensure_ascii=False).encode("utf-8")
+        checkpoint.payload = payload
+        checkpoint.checksum = hashlib.sha256(payload).hexdigest()
+        session.commit()
+
+    with pytest.raises(DeterminismBlocked, match="checkpoint_month_invalid"):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "blocked"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+    assert json.loads(row.recovery_state)["blocked_reason"] == (
+        "checkpoint_month_invalid"
+    )
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("seed", "not-a-seed", "checkpoint_seed_invalid"),
+        ("seed", -1, "checkpoint_seed_invalid"),
+        ("world_config_seed", True, "checkpoint_seed_invalid"),
+        ("world_config_seed", 999, "checkpoint_seed_mismatch"),
+    ],
+)
+def test_inconsistent_checkpoint_seed_blocks_before_acquiring_generation(
+    f7c, engine, field, value, reason
+):
+    """Duplicated checkpoint seed metadata must agree before fencing acquisition."""
+    import hashlib
+    from worldsim.server.db import WorldCheckpoint
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    checkpoint_id = f7c.cp_rows(wid)[0].id
+    with f7c.Session() as session:
+        checkpoint = session.get(WorldCheckpoint, checkpoint_id)
+        state = json.loads(checkpoint.payload)
+        if field == "world_config_seed":
+            state["world_config"]["seed"] = value
+        else:
+            state["seed"] = value
+        payload = json.dumps(state, ensure_ascii=False).encode("utf-8")
+        checkpoint.payload = payload
+        checkpoint.checksum = hashlib.sha256(payload).hexdigest()
+        session.commit()
+
+    with pytest.raises(DeterminismBlocked, match=reason):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "blocked"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+    assert json.loads(row.recovery_state)["blocked_reason"] == reason
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+
+@pytest.mark.parametrize("invalid_version", [True, 1.0, "1", None])
+def test_non_integer_checkpoint_version_blocks_before_acquiring_generation(
+    f7c, engine, invalid_version
+):
+    """Checkpoint schema versions must be exact integers, never bool/float/string."""
+    import hashlib
+    from worldsim.server.db import WorldCheckpoint
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    checkpoint_id = f7c.cp_rows(wid)[0].id
+    with f7c.Session() as session:
+        checkpoint = session.get(WorldCheckpoint, checkpoint_id)
+        state = json.loads(checkpoint.payload)
+        state["_checkpoint_version"] = invalid_version
+        payload = json.dumps(state, ensure_ascii=False).encode("utf-8")
+        checkpoint.payload = payload
+        checkpoint.checksum = hashlib.sha256(payload).hexdigest()
+        session.commit()
+
+    with pytest.raises(
+        DeterminismBlocked, match="checkpoint_version_incompatible"
+    ):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "blocked"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+    assert json.loads(row.recovery_state)["blocked_reason"] == (
+        "checkpoint_version_incompatible"
+    )
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("seed", 999),
+        ("width", 101),
+        ("height", 51),
+        ("sea_level", 0.3),
+    ],
+)
+def test_world_metadata_mismatch_blocks_before_acquiring_generation(
+    f7c, engine, field, value
+):
+    """Recovery refuses a checkpoint incompatible with the durable world row."""
+    from worldsim.server.db import WorldRow
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    with f7c.Session() as session:
+        world_row = session.get(WorldRow, wid)
+        setattr(world_row, field, value)
+        session.commit()
+
+    with pytest.raises(
+        DeterminismBlocked, match="world_metadata_mismatch"
+    ):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "blocked"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+    assert json.loads(row.recovery_state)["blocked_reason"] == (
+        "world_metadata_mismatch"
+    )
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
