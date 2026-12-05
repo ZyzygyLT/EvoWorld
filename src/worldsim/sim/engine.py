@@ -1416,11 +1416,23 @@ class SimEngine:
     def _end_war(self, war: War) -> None:
         """Clear at_war flags when a war closes (both sides, or survivor if one died)."""
         war.side_a.at_war = any(
-            w is not war and not w.is_over and war.side_a in (w.side_a, w.side_b)
+            w is not war
+            and not w.is_over
+            and (
+                war.side_a in (w.side_a, w.side_b)
+                or war.side_a in w.cobelligerents_a
+                or war.side_a in w.cobelligerents_b
+            )
             for w in self.wars
         )
         war.side_b.at_war = any(
-            w is not war and not w.is_over and war.side_b in (w.side_a, w.side_b)
+            w is not war
+            and not w.is_over
+            and (
+                war.side_b in (w.side_a, w.side_b)
+                or war.side_b in w.cobelligerents_a
+                or war.side_b in w.cobelligerents_b
+            )
             for w in self.wars
         )
         # diplomacy resets: former enemies can fight again or become allies
