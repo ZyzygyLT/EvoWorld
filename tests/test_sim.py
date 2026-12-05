@@ -173,6 +173,6 @@ def test_ending_primary_war_preserves_relation_for_active_cobelligerent(engine):
     engine._end_war(finished)
 
     assert not ongoing.is_over
-    assert primary in ongoing.cobelligerents_a
+    assert primary in ongoing.cobelligerents_b
     assert engine.get_relation(primary, enemy) == Relation.WAR
 
