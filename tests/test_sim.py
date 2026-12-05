@@ -129,6 +129,26 @@ def test_ending_war_clears_cobelligerent_at_war_flag(engine):
     assert cobelligerent.at_war is False
 
 
+
+def test_ending_war_preserves_historical_cobelligerents(engine):
+    primary, enemy, ally_a, ally_b = engine.kingdoms
+    war = War(
+        id=1,
+        side_a=primary,
+        side_b=enemy,
+        start_month=1,
+        end_month=2,
+        cobelligerents_a=[ally_a],
+        cobelligerents_b=[ally_b],
+    )
+    engine.wars = [war]
+
+    engine._end_war(war)
+
+    assert war.is_over
+    assert war.cobelligerents_a == [ally_a]
+    assert war.cobelligerents_b == [ally_b]
+
 def test_relations_valid(engine):
     for _ in range(100):
         engine.tick()
