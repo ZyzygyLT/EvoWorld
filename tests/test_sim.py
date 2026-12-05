@@ -147,3 +147,32 @@ def test_long_run_stable(small_world, races, governments):
         assert len(k.sites) <= MAX_SITES
         max_pop = sum(s.popcap for s in k.sites)
         assert k.total_population <= max_pop + 50  # small slack for intra-month growth
+
+def test_ending_primary_war_preserves_relation_for_active_cobelligerent(engine):
+    primary, enemy, ally, other_enemy = engine.kingdoms
+
+    finished = War(
+        id=1,
+        side_a=primary,
+        side_b=enemy,
+        start_month=1,
+        end_month=2,
+    )
+    ongoing = War(
+        id=2,
+        side_a=enemy,
+        side_b=other_enemy,
+        start_month=1,
+    )
+    engine.wars = [finished, ongoing]
+
+    # The primary kingdom joins the second war against the same enemy.
+    engine._join_war(ongoing, primary, enemy)
+    assert engine.get_relation(primary, enemy) == Relation.WAR
+
+    engine._end_war(finished)
+
+    assert not ongoing.is_over
+    assert primary in ongoing.cobelligerents_a
+    assert engine.get_relation(primary, enemy) == Relation.WAR
+
