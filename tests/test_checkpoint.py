@@ -2838,6 +2838,7 @@ def test_checkpoint_rejects_unknown_chronicle_event_type(engine):
         ("month", -1, "Mes de evento inválido"),
         ("month", False, "Mes de evento inválido"),
         ("kingdom_ids", [True], "Referencias de reino inválidas"),
+        ("kingdom_ids", [-1], "Referencias de reino inválidas"),
     ],
 )
 def test_checkpoint_rejects_invalid_chronicle_event_fields(
