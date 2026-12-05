@@ -667,3 +667,35 @@ def test_stale_recovery_cannot_block_newer_generation(f7c, engine, monkeypatch):
     assert row.status == "confirmed"
     assert row.recovery_generation == 3
     assert row.checkpoint_id == result.checkpoint_id
+
+
+def test_malformed_checkpoint_month_blocks_before_acquiring_generation(
+    f7c, engine
+):
+    """A checksum-valid checkpoint with a non-integer month is not recoverable."""
+    import hashlib
+    from worldsim.server.db import WorldCheckpoint
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    checkpoint_id = f7c.cp_rows(wid)[0].id
+    with f7c.Session() as session:
+        checkpoint = session.get(WorldCheckpoint, checkpoint_id)
+        state = json.loads(checkpoint.payload)
+        state["month"] = "not-a-month"
+        payload = json.dumps(state, ensure_ascii=False).encode("utf-8")
+        checkpoint.payload = payload
+        checkpoint.checksum = hashlib.sha256(payload).hexdigest()
+        session.commit()
+
+    with pytest.raises(DeterminismBlocked, match="checkpoint_month_invalid"):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "blocked"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+    assert json.loads(row.recovery_state)["blocked_reason"] == (
+        "checkpoint_month_invalid"
+    )
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
