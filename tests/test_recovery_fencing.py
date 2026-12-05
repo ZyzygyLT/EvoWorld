@@ -506,3 +506,36 @@ def test_recover_after_t2_event_staging_failure_reexecutes_once(
     assert len(f7c.cp_rows(wid)) == 2  # baseline + exactly one T2
     assert len(f7c.event_rows(wid)) == len(t2.events)
     assert recovered_engine.month == f7c.cp_rows(wid)[-1].month
+
+
+
+def test_recovery_acquire_commit_failure_consumes_no_generation(
+    f7c, engine, monkeypatch
+):
+    """A failed recovery-acquisition commit must roll back its fencing
+    generation and attempt identity; the next acquisition starts at G1."""
+    from sqlalchemy.orm import Session
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    original_commit = Session.commit
+
+    def _boom(self):
+        raise RuntimeError("injected recovery acquire commit failure")
+
+    monkeypatch.setattr(Session, "commit", _boom)
+    with pytest.raises(RuntimeError, match="recovery acquire commit"):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+    monkeypatch.setattr(Session, "commit", original_commit)
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+
+    acquired = f7c.service.acquire_recovery(
+        wid, op.operation_id, _params(wid)
+    )
+    row = f7c.op_row(wid, op.operation_id)
+    assert acquired.generation == 1
+    assert row.recovery_generation == 1
+    assert row.recovery_attempt_id == acquired.attempt_id
