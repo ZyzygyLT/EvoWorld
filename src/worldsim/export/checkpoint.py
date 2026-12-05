@@ -1705,6 +1705,13 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
             raise ValueError(f"ID duplicado de guerra en checkpoint: {war_id!r}")
         seen_war_ids.add(war_id)
         w = _deserialize_war(d, kingdoms_by_id)
+        if w.start_month > checkpoint_month or (
+            w.end_month is not None and w.end_month > checkpoint_month
+        ):
+            raise ValueError(
+                f"La guerra {w.id!r} contiene meses posteriores al checkpoint "
+                f"({checkpoint_month})"
+            )
         for x, y in w.battle_sites:
             if not (0 <= x < world_config.width and 0 <= y < world_config.height):
                 raise ValueError(
@@ -1792,6 +1799,11 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     previous_event_id = 0
     for d in encoded_events:
         e = _deserialize_event(d, checkpoint_version)
+        if e.month > checkpoint_month:
+            raise ValueError(
+                f"El evento {e.id!r} tiene un mes posterior al checkpoint "
+                f"({checkpoint_month})"
+            )
         if e.id in seen_event_ids:
             raise ValueError(f"ID duplicado de evento en checkpoint: {e.id!r}")
         if e.id <= previous_event_id:
