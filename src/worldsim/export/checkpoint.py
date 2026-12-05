@@ -1417,6 +1417,11 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
 
     # --- Reconstruir mundo base ---
     world_config = _deserialize_world_config(state["world_config"])
+    checkpoint_seed = state.get("seed")
+    if type(checkpoint_seed) is not int or checkpoint_seed < 0:
+        raise ValueError("Semilla del checkpoint inválida: se esperaba un entero no negativo")
+    if checkpoint_seed != world_config.seed:
+        raise ValueError("Semilla del checkpoint inconsistente con world_config.seed")
     expected_shape = (world_config.height, world_config.width)
     required_world_maps = (
         "height", "temperature", "precipitation", "drainage",
