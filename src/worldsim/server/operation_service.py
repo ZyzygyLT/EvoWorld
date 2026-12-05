@@ -830,6 +830,8 @@ class OperationService:
             self._block_operation(
                 world_id, operation_id,
                 f"reconstruction_failed: {exc!r}",
+                expected_generation=acquired.generation,
+                expected_attempt_id=acquired.attempt_id,
             )
             raise DeterminismBlocked(
                 f"reconstruction_failed: {exc!r}"
@@ -840,7 +842,9 @@ class OperationService:
             expected_month
         ):
             self._block_operation(
-                world_id, operation_id, "checkpoint_month_mismatch"
+                world_id, operation_id, "checkpoint_month_mismatch",
+                expected_generation=acquired.generation,
+                expected_attempt_id=acquired.attempt_id,
             )
             raise DeterminismBlocked("checkpoint_month_mismatch")
 
@@ -952,9 +956,15 @@ class OperationService:
         )
 
     def _block_operation(
-        self, world_id: int, operation_id: str, reason: str
+        self,
+        world_id: int,
+        operation_id: str,
+        reason: str,
+        *,
+        expected_generation: int,
+        expected_attempt_id: str,
     ) -> None:
-        """Durably block an operation outside an active transaction."""
+        """Block only if the caller still owns the durable recovery attempt."""
         session = self.session_factory()
         try:
             _begin_world_write(session, world_id)
@@ -962,13 +972,24 @@ class OperationService:
                 world_id, operation_id
             )
             if op is None:
-                session.rollback()
-                return
-            if op.status in ("pending", "executing"):
-                self._persist_blocked(op, reason)
-                session.commit()
-            else:
-                session.rollback()
+                raise OperationNotFound(
+                    f"operation {operation_id} not found for world {world_id}"
+                )
+
+            current_generation = int(op.recovery_generation or 0)
+            if (
+                current_generation != expected_generation
+                or op.recovery_attempt_id != expected_attempt_id
+            ):
+                raise FencingError(expected_generation, current_generation)
+            if op.status not in ("pending", "executing"):
+                raise NotRecoverable(
+                    f"operation {operation_id} is {op.status!r}; "
+                    "it cannot be blocked by recovery"
+                )
+
+            self._persist_blocked(op, reason)
+            session.commit()
         except BaseException:
             session.rollback()
             raise
