@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from worldsim.sim.models import EventType, Relation
+from worldsim.sim.models import EventType, Relation, War
 
 
 def test_initial_setup(engine):
@@ -67,9 +67,44 @@ def test_wars_resolve_and_flag_consistent(engine):
         engine.tick()
     for k in engine.kingdoms:
         in_war = any(
-            not w.is_over and k in (w.side_a, w.side_b) for w in engine.wars
+            not w.is_over
+            and (
+                k in (w.side_a, w.side_b)
+                or k in w.cobelligerents_a
+                or k in w.cobelligerents_b
+            )
+            for w in engine.wars
         )
         assert k.at_war == in_war, f"{k.name} at_war={k.at_war} but in_war={in_war}"
+
+
+def test_ending_primary_war_keeps_cobelligerent_at_war(engine):
+    primary, enemy, cobelligerent, other_enemy = engine.kingdoms
+
+    finished = War(
+        id=1,
+        side_a=primary,
+        side_b=enemy,
+        start_month=1,
+        end_month=2,
+    )
+    ongoing = War(
+        id=2,
+        side_a=other_enemy,
+        side_b=enemy,
+        start_month=1,
+        cobelligerents_a=[cobelligerent],
+    )
+    engine.wars = [finished, ongoing]
+
+    primary.at_war = True
+    enemy.at_war = True
+    cobelligerent.at_war = True
+
+    engine._end_war(finished)
+
+    assert primary.at_war is False
+    assert cobelligerent.at_war is True
 
 
 def test_relations_valid(engine):
