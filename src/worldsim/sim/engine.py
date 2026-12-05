@@ -1415,12 +1415,12 @@ class SimEngine:
 
     def _end_war(self, war: War) -> None:
         """Recompute war flags for every participant when a war closes."""
-        participants = {
+        participants = [
             war.side_a,
             war.side_b,
             *war.cobelligerents_a,
             *war.cobelligerents_b,
-        }
+        ]
         for participant in participants:
             participant.at_war = any(
                 w is not war
