@@ -1177,7 +1177,7 @@ def _deserialize_event(d: dict[str, Any], checkpoint_version: int = 2) -> Event:
 
     kingdom_ids = d.get("kingdom_ids", [])
     if not isinstance(kingdom_ids, (list, tuple)) or any(
-        not isinstance(kid, int) or isinstance(kid, bool) for kid in kingdom_ids
+        type(kid) is not int or kid < 0 for kid in kingdom_ids
     ):
         raise ValueError("Referencias de reino inválidas en evento de checkpoint")
 
