@@ -922,7 +922,8 @@ class OperationService:
             return False, "initial_checkpoint_corrupt", {}
 
         # 8. Checkpoint/event schema compatibility with the current build.
-        if state.get("_checkpoint_version") not in (1, 2):
+        checkpoint_version = state.get("_checkpoint_version")
+        if type(checkpoint_version) is not int or checkpoint_version not in (1, 2):
             return False, "checkpoint_version_incompatible", {}
         if state.get("_checkpoint_type") != "simengine":
             return False, "initial_checkpoint_corrupt", {}
