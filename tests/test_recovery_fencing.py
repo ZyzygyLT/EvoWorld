@@ -539,3 +539,40 @@ def test_recovery_acquire_commit_failure_consumes_no_generation(
     assert acquired.generation == 1
     assert row.recovery_generation == 1
     assert row.recovery_attempt_id == acquired.attempt_id
+
+
+def test_blocked_transition_commit_failure_preserves_recoverable_state(
+    f7c, engine, monkeypatch
+):
+    """If persisting a determinism block fails, rollback leaves the operation
+    recoverable and does not consume a fencing generation."""
+    from sqlalchemy.orm import Session
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    f7c.set_op(
+        wid, op.operation_id, "executing", "active",
+        request_hash="deadbeef" * 8,
+    )
+    original_commit = Session.commit
+
+    def _boom(self):
+        raise RuntimeError("injected blocked transition commit failure")
+
+    monkeypatch.setattr(Session, "commit", _boom)
+    with pytest.raises(RuntimeError, match="blocked transition commit"):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+    monkeypatch.setattr(Session, "commit", original_commit)
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+
+    with pytest.raises(DeterminismBlocked):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "blocked"
+    assert row.recovery_generation == 0
+    assert json.loads(row.recovery_state)["blocked_reason"] == (
+        "request_params_ambiguous"
+    )
