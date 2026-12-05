@@ -3536,6 +3536,25 @@ def test_checkpoint_rejects_unsigned_occupancy_dtype(small_world, races, governm
 # Tipado estricto de referencias entre entidades
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("collection", ["leaders", "heroes", "notables"])
+def test_checkpoint_rejects_non_integer_figure_kingdom_reference(
+    small_world, races, governments, collection
+):
+    engine = SimEngine(small_world, races, governments, seed=211)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    figure = next(
+        (item for item in state[collection] if item.get("kingdom_id") is not None),
+        None,
+    )
+    assert figure is not None, f"La simulación no produjo registros en {collection}"
+    figure["kingdom_id"] = float(figure["kingdom_id"])
+
+    with pytest.raises(ValueError, match="Referencia a reino inválida"):
+        engine_from_checkpoint(state)
+
+
 @pytest.mark.parametrize("field", ["leader_id", "hero_id"])
 def test_checkpoint_rejects_missing_kingdom_figure_reference(
     small_world, races, governments, field
