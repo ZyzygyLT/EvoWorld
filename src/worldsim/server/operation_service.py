@@ -928,9 +928,11 @@ class OperationService:
             return False, "initial_checkpoint_corrupt", {}
         if "rng_state" not in state:
             return False, "rng_state_missing", {}
-        if cp.month is not None and state.get("month") is not None:
-            if int(state["month"]) != int(cp.month):
-                return False, "checkpoint_month_mismatch", {}
+        checkpoint_month = state.get("month")
+        if type(checkpoint_month) is not int or checkpoint_month < 0:
+            return False, "checkpoint_month_invalid", {}
+        if cp.month is not None and checkpoint_month != int(cp.month):
+            return False, "checkpoint_month_mismatch", {}
 
         return True, "", state
 
