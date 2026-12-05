@@ -699,3 +699,38 @@ def test_malformed_checkpoint_month_blocks_before_acquiring_generation(
     )
     assert len(f7c.cp_rows(wid)) == 1
     assert f7c.event_rows(wid) == []
+
+
+@pytest.mark.parametrize("invalid_version", [True, 1.0, "1", None])
+def test_non_integer_checkpoint_version_blocks_before_acquiring_generation(
+    f7c, engine, invalid_version
+):
+    """Checkpoint schema versions must be exact integers, never bool/float/string."""
+    import hashlib
+    from worldsim.server.db import WorldCheckpoint
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    checkpoint_id = f7c.cp_rows(wid)[0].id
+    with f7c.Session() as session:
+        checkpoint = session.get(WorldCheckpoint, checkpoint_id)
+        state = json.loads(checkpoint.payload)
+        state["_checkpoint_version"] = invalid_version
+        payload = json.dumps(state, ensure_ascii=False).encode("utf-8")
+        checkpoint.payload = payload
+        checkpoint.checksum = hashlib.sha256(payload).hexdigest()
+        session.commit()
+
+    with pytest.raises(
+        DeterminismBlocked, match="checkpoint_version_incompatible"
+    ):
+        f7c.service.acquire_recovery(wid, op.operation_id, _params(wid))
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "blocked"
+    assert row.recovery_generation == 0
+    assert row.recovery_attempt_id is None
+    assert json.loads(row.recovery_state)["blocked_reason"] == (
+        "checkpoint_version_incompatible"
+    )
+    assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
