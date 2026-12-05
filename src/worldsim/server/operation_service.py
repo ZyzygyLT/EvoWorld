@@ -33,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -940,6 +941,41 @@ class OperationService:
             return False, "checkpoint_seed_invalid", {}
         if checkpoint_seed != config_seed:
             return False, "checkpoint_seed_mismatch", {}
+
+        # The checkpoint's world-generation identity must agree with the
+        # durable world row before a recovery generation is consumed.
+        world_row = session.get(WorldRow, op.world_id)
+        if world_row is None:
+            return False, "world_metadata_missing", {}
+        config_width = world_config.get("width")
+        config_height = world_config.get("height")
+        config_sea_level = world_config.get("sea_level", 0.2)
+        row_seed = world_row.seed
+        row_width = world_row.width
+        row_height = world_row.height
+        row_sea_level = (
+            0.2 if world_row.sea_level is None else world_row.sea_level
+        )
+        if (
+            type(config_width) is not int or config_width <= 0
+            or type(config_height) is not int or config_height <= 0
+            or type(row_seed) is not int
+            or type(row_width) is not int
+            or type(row_height) is not int
+            or type(config_sea_level) not in (int, float)
+            or not math.isfinite(config_sea_level)
+            or type(row_sea_level) not in (int, float)
+            or not math.isfinite(row_sea_level)
+        ):
+            return False, "world_config_invalid", {}
+        if (
+            row_seed != checkpoint_seed
+            or row_width != config_width
+            or row_height != config_height
+            or float(row_sea_level) != float(config_sea_level)
+        ):
+            return False, "world_metadata_mismatch", {}
+
         checkpoint_month = state.get("month")
         if type(checkpoint_month) is not int or checkpoint_month < 0:
             return False, "checkpoint_month_invalid", {}
