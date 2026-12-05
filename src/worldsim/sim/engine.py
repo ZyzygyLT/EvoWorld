@@ -1414,27 +1414,24 @@ class SimEngine:
                 self._end_war(war)
 
     def _end_war(self, war: War) -> None:
-        """Clear at_war flags when a war closes (both sides, or survivor if one died)."""
-        war.side_a.at_war = any(
-            w is not war
-            and not w.is_over
-            and (
-                war.side_a in (w.side_a, w.side_b)
-                or war.side_a in w.cobelligerents_a
-                or war.side_a in w.cobelligerents_b
+        """Recompute war flags for every participant when a war closes."""
+        participants = {
+            war.side_a,
+            war.side_b,
+            *war.cobelligerents_a,
+            *war.cobelligerents_b,
+        }
+        for participant in participants:
+            participant.at_war = any(
+                w is not war
+                and not w.is_over
+                and (
+                    participant in (w.side_a, w.side_b)
+                    or participant in w.cobelligerents_a
+                    or participant in w.cobelligerents_b
+                )
+                for w in self.wars
             )
-            for w in self.wars
-        )
-        war.side_b.at_war = any(
-            w is not war
-            and not w.is_over
-            and (
-                war.side_b in (w.side_a, w.side_b)
-                or war.side_b in w.cobelligerents_a
-                or war.side_b in w.cobelligerents_b
-            )
-            for w in self.wars
-        )
         # Keep WAR while the pair remains on opposing sides of any active
         # conflict, including participation as a co-belligerent.
         def still_at_war_between(first: Kingdom, second: Kingdom) -> bool:
