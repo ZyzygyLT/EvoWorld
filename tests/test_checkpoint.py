@@ -3544,12 +3544,46 @@ def test_checkpoint_rejects_non_integer_figure_kingdom_reference(
     for _ in range(240):
         engine.tick()
     state = checkpoint_to_dict(engine)
-    figure = next(
-        (item for item in state[collection] if item.get("kingdom_id") is not None),
-        None,
-    )
-    assert figure is not None, f"La simulación no produjo registros en {collection}"
-    figure["kingdom_id"] = float(figure["kingdom_id"])
+    assert state["kingdoms"]
+    kingdom_id = state["kingdoms"][0]["id"]
+    figure_id = max((item["id"] for item in state[collection]), default=0) + 1
+
+    if collection == "leaders":
+        figure = {
+            "id": figure_id,
+            "name": "Checkpoint test leader",
+            "kingdom_id": float(kingdom_id),
+            "title": "Test",
+            "born_month": 0,
+            "died_month": None,
+            "expected_death_month": 100,
+            "battles_won": 0,
+            "battles_lost": 0,
+        }
+        state["_next_leader_id"] = figure_id + 1
+    elif collection == "heroes":
+        figure = {
+            "id": figure_id,
+            "name": "Checkpoint test hero",
+            "kingdom_id": float(kingdom_id),
+            "strength": 1.0,
+            "battle_deeds": [],
+        }
+        state["_next_hero_id"] = figure_id + 1
+    else:
+        figure = {
+            "id": figure_id,
+            "name": "Checkpoint test notable",
+            "kingdom_id": float(kingdom_id),
+            "role": "test",
+            "ambition": 0.0,
+            "piety": 0.0,
+            "greed": 0.0,
+            "born_month": 0,
+            "died_month": None,
+        }
+        state["_next_notable_id"] = figure_id + 1
+    state[collection].append(figure)
 
     with pytest.raises(ValueError, match="Referencia a reino inválida"):
         engine_from_checkpoint(state)
