@@ -1459,8 +1459,6 @@ class SimEngine:
             for cob in coblist:
                 if not still_at_war_between(cob, enemy):
                     self._set_relation(cob, enemy, Relation.PEACE)
-        war.cobelligerents_a = []
-        war.cobelligerents_b = []
         # war record bookkeeping (drives the W/L stats)
         if war.victor is not None:
             loser = war.side_b if war.victor is war.side_a else war.side_a
