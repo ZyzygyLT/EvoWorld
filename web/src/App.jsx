@@ -616,8 +616,18 @@ export default function App() {
     const displayTick = scrubIndex !== null ? (history[scrubIndex] || tick) : tick;
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
-            <header style={{ ...header, padding: '4px 10px', gap: 8 }}>
+        <div className="world-app-shell" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+            <style>{`
+                @media (max-width: 700px) {
+                    .world-app-shell { height: auto !important; min-height: 100vh; overflow-x: hidden; }
+                    .world-app-header { flex-wrap: wrap; min-height: 40px; }
+                    .world-app-layout { flex-direction: column !important; flex: initial !important; }
+                    .world-app-main { height: 55vh; min-height: 280px; flex: none !important; }
+                    .world-app-sidebar { width: auto !important; min-width: 0 !important; max-height: 42vh; flex: 0 0 auto !important; border-left: 0 !important; border-top: 1px solid #21262d; }
+                    .world-app-timeline { flex-wrap: wrap; }
+                }
+            `}</style>
+            <header className="world-app-header" style={{ ...header, padding: '4px 10px', gap: 8 }}>
                 <strong style={{ color: '#58a6ff', fontSize: 15 }}>worldsim</strong>
                 <button style={{ ...btn, fontSize: 11, padding: '2px 8px' }} onClick={backToMenu}>{`‹ ${t(lang, 'backToWorlds')}`}</button>
                 {worldMode === 'league' && (
@@ -657,9 +667,9 @@ export default function App() {
                     lang={lang}
                 />
             )}
-            <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
+            <div className="world-app-layout" data-testid="world-layout" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
                 {/* left column: map (big) + chronicle below */}
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
+                <div className="world-app-main" data-testid="world-main" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
                     <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex' }}>
                         <WorldMap
                             state={state}
@@ -700,7 +710,7 @@ export default function App() {
                     </div>
                     <ChroniclePanel events={(displayTick || tick)?.events} lang={lang} tick={displayTick || tick} />
                 </div>
-                <Sidebar
+                <div className="world-app-sidebar" data-testid="world-sidebar" style={{ display: 'flex', minWidth: 0 }}><Sidebar
                     tick={displayTick || tick}
                     meta={meta}
                     paused={paused}
@@ -718,9 +728,9 @@ export default function App() {
                     followId={followId}
                     onFollow={setFollowId}
                     onWarClick={setWarFocus}
-                />
+                /></div>
             </div>
-            <Timeline history={history} currentMonth={tick?.month ?? 0} scrubIndex={scrubIndex} onScrub={setScrubIndex} lang={lang} />
+            <div className="world-app-timeline"><Timeline history={history} currentMonth={tick?.month ?? 0} scrubIndex={scrubIndex} onScrub={setScrubIndex} lang={lang} /></div>
             <WorldBar tick={displayTick || tick} lang={lang} historyRef={worldPopRef} />
             {showLogin && (
                 <AuthModal
