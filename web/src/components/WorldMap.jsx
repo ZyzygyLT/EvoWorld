@@ -525,6 +525,19 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
             if (onBackgroundClick) onBackgroundClick();
         }
     };
+    // Pointer events cover mouse, pen, and touch. Capture keeps drags alive
+    // when a finger or pointer briefly leaves the canvas.
+    const onPointerDown = (e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        onDown(e);
+    };
+    const onPointerUp = (e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+        onUp(e);
+    };
+
     const onWheel = useCallback((e) => {
         if (fixed) return;
         e.preventDefault();
@@ -579,9 +592,9 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
             </div>
             <canvas
                 ref={canvasRef}
-                style={{ width: '100%', height: '100%', cursor: fixed ? 'pointer' : 'grab', display: 'block' }}
-                onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp}
-                onMouseLeave={onUp}
+                style={{ width: '100%', height: '100%', cursor: fixed ? 'pointer' : 'grab', display: 'block', touchAction: fixed ? 'pan-y' : 'none' }}
+                onPointerDown={onPointerDown} onPointerMove={onMove} onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
             />
             {/* floating stats panel for the selected kingdom (always visible) */}
             {stats && (
