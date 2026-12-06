@@ -798,12 +798,22 @@ function AuthModal({ onClose, onAuth, t }) {
             });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) {
-                setError(d.detail || 'error');
+                const authErrors = {
+                    'username must be 3-24 characters': 'authUsernameLength',
+                    'password must be at least 4 characters': 'authPasswordLength',
+                    'username is taken': 'authUsernameTaken',
+                    'invalid username or password': 'authInvalidCredentials',
+                };
+                setError(typeof d.detail === 'string' && authErrors[d.detail]
+                    ? t(authErrors[d.detail])
+                    : t('authGenericError'));
             } else {
                 localStorage.setItem('worldsim_token', d.token);
                 onAuth({ username: d.username, user_id: d.user_id });
                 onClose();
             }
+        } catch {
+            setError(t('authNetworkError'));
         } finally {
             setBusy(false);
         }
