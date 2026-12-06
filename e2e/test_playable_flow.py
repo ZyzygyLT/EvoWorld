@@ -954,6 +954,8 @@ def test_world_creation_error_can_be_retried_without_rebuilding_form(running_gam
         browser = playwright.chromium.launch()
         try:
             page: Page = browser.new_page()
+            page_errors = []
+            page.on("pageerror", lambda error: page_errors.append(str(error)))
             page.set_default_timeout(20_000)
             page.add_init_script(
                 "localStorage.setItem('worldsim_token', "
@@ -1014,7 +1016,14 @@ def test_world_creation_error_can_be_retried_without_rebuilding_form(running_gam
             ), "successful retry must persist the configured world name"
 
             connection_status = page.locator('span[role="status"]')
-            connection_status.wait_for()
+            try:
+                connection_status.wait_for()
+            except Exception as error:
+                raise AssertionError(
+                    "world UI did not mount after successful create/open; "
+                    f"url={page.url!r}; body={page.locator('body').inner_text()!r}; "
+                    f"page_errors={page_errors!r}"
+                ) from error
             assert connection_status.inner_text() in {"connected", "conectado"}
             page.locator("canvas").first.wait_for()
             page.get_by_role("button", name="▶ run").wait_for()
