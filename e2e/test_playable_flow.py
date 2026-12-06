@@ -1297,3 +1297,60 @@ def test_lobby_and_world_configuration_are_usable_on_mobile(running_game):
             assert page.get_by_placeholder("password").is_visible()
         finally:
             browser.close()
+
+def test_open_world_layout_is_usable_on_mobile(running_game):
+    token = _register_owner()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1'); "
+                + f"localStorage.setItem('worldsim_token', {json.dumps(token)});"
+            )
+            page.goto(WEB_URL, wait_until="networkidle")
+            page.get_by_placeholder("e.g. The Shattered Vale").fill("Mobile Play World")
+            page.get_by_label("Map size").select_option("small")
+            page.get_by_role("button", name="🌍 generate & observe").click()
+
+            status = page.locator('span[role="status"]')
+            status.wait_for()
+            assert status.inner_text() in {"connected", "conectado"}
+            canvas = page.locator("canvas").first
+            canvas.wait_for()
+            layout = page.get_by_test_id("world-layout")
+            main = page.get_by_test_id("world-main")
+            sidebar = page.get_by_test_id("world-sidebar")
+            geometry = page.evaluate(
+                """() => {
+                    const rect = selector => {
+                        const r = document.querySelector(selector).getBoundingClientRect();
+                        return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                                width: r.width, height: r.height};
+                    };
+                    return {
+                        viewport: document.documentElement.clientWidth,
+                        document: document.documentElement.scrollWidth,
+                        direction: getComputedStyle(document.querySelector('[data-testid="world-layout"]')).flexDirection,
+                        main: rect('[data-testid="world-main"]'),
+                        sidebar: rect('[data-testid="world-sidebar"]'),
+                        canvas: rect('canvas'),
+                    };
+                }"""
+            )
+            assert geometry["document"] <= geometry["viewport"], (
+                f"mobile world view must not overflow horizontally: {geometry}"
+            )
+            assert geometry["direction"] == "column", geometry
+            assert geometry["canvas"]["width"] >= 300, (
+                f"mobile map must retain usable width: {geometry}"
+            )
+            assert geometry["sidebar"]["width"] <= geometry["viewport"], geometry
+            assert geometry["sidebar"]["top"] >= geometry["main"]["bottom"] - 1, (
+                f"mobile sidebar must stack below the map and chronicle: {geometry}"
+            )
+            assert sidebar.locator("aside").is_visible()
+        finally:
+            browser.close()
