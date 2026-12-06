@@ -1271,6 +1271,24 @@ def test_lobby_and_world_configuration_are_usable_on_mobile(running_game):
                 "mobile lobby body must fit the viewport: "
                 f"{dimensions}"
             )
+            interactive_bounds = page.evaluate(
+                """() => Array.from(document.querySelectorAll('button, input, select, textarea'))
+                    .filter(el => el.getClientRects().length > 0)
+                    .map(el => {
+                        const rect = el.getBoundingClientRect();
+                        return {
+                            element: el.tagName.toLowerCase(),
+                            label: (el.innerText || el.getAttribute('aria-label') || el.placeholder || '').trim(),
+                            left: Math.round(rect.left),
+                            right: Math.round(rect.right),
+                        };
+                    })
+                    .filter(item => item.left < 0 || item.right > document.documentElement.clientWidth)"""
+            )
+            assert not interactive_bounds, (
+                "mobile lobby must keep interactive controls within the viewport: "
+                f"{interactive_bounds}"
+            )
 
             page.get_by_role(
                 "button", name="🌍 generate & observe"
