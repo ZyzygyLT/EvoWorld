@@ -121,6 +121,8 @@ def test_first_time_player_registers_and_creates_world_from_lobby(running_game):
         browser = playwright.chromium.launch()
         try:
             page: Page = browser.new_page()
+            page_errors = []
+            page.on("pageerror", lambda error: page_errors.append(str(error)))
             page.set_default_timeout(20_000)
             page.add_init_script(
                 "localStorage.setItem('worldsim_lang', 'en'); "
@@ -169,7 +171,14 @@ def test_first_time_player_registers_and_creates_world_from_lobby(running_game):
             create_button.click()
 
             connection_status = page.locator('span[role="status"]')
-            connection_status.wait_for()
+            try:
+                connection_status.wait_for()
+            except Exception as error:
+                raise AssertionError(
+                    "world UI did not mount after successful create/open; "
+                    f"url={page.url!r}; body={page.locator('body').inner_text()!r}; "
+                    f"page_errors={page_errors!r}"
+                ) from error
             assert connection_status.inner_text() in {"connected", "conectado"}
             page.locator("canvas").first.wait_for()
             assert len(sockets) == 1
