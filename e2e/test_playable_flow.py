@@ -994,7 +994,7 @@ def test_world_creation_error_can_be_retried_without_rebuilding_form(running_gam
             ), "successful retry must persist the configured world name"
             page.wait_for_function(
                 "(worldId) => new URL(window.location.href).searchParams.get('world') === String(worldId)",
-                created["id"],
+                arg=created["id"],
             )
             page.get_by_role("button", name="▶ run").wait_for()
             assert requests["count"] == 2
