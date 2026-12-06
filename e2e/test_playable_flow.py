@@ -1233,3 +1233,49 @@ def test_gallery_load_more_error_retries_current_page_without_resetting(running_
             assert requests == {"first_page": 1, "next_page": 2}
         finally:
             browser.close()
+
+def test_lobby_and_world_configuration_are_usable_on_mobile(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page(
+                viewport={"width": 390, "height": 844}
+            )
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1');"
+            )
+            page.goto(WEB_URL, wait_until="networkidle")
+
+            assert page.get_by_role("heading", name="worldsim").is_visible()
+            name_input = page.get_by_placeholder("e.g. The Shattered Vale")
+            name_input.fill("Mobile World")
+            size_input = page.get_by_label("Map size")
+            size_input.select_option("small")
+            assert name_input.input_value() == "Mobile World"
+            assert size_input.input_value() == "small"
+
+            dimensions = page.evaluate(
+                """() => ({
+                    viewport: document.documentElement.clientWidth,
+                    document: document.documentElement.scrollWidth,
+                    body: document.body.scrollWidth,
+                })"""
+            )
+            assert dimensions["document"] <= dimensions["viewport"], (
+                "mobile lobby must not introduce horizontal page overflow: "
+                f"{dimensions}"
+            )
+            assert dimensions["body"] <= dimensions["viewport"], (
+                "mobile lobby body must fit the viewport: "
+                f"{dimensions}"
+            )
+
+            page.get_by_role(
+                "button", name="🌍 generate & observe"
+            ).click()
+            page.get_by_placeholder("username").wait_for()
+            assert page.get_by_placeholder("password").is_visible()
+        finally:
+            browser.close()
