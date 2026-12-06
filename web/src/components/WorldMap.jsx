@@ -293,7 +293,8 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
                 const ka = tick.kingdoms.find(k => k.name === w.a);
                 const kb = tick.kingdoms.find(k => k.name === w.b);
                 if (!ka || !kb) continue;
-                const ca = ka.sites[0], cb = kb.sites[0];
+                const ca = ka.sites.find(s => s.is_capital) ?? ka.sites[0];
+                const cb = kb.sites.find(s => s.is_capital) ?? kb.sites[0];
                 if (!ca || !cb) continue;
                 ctx.strokeStyle = 'rgba(255,60,60,0.6)';
                 ctx.setLineDash([4, 3]);
