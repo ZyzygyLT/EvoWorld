@@ -992,7 +992,8 @@ def test_world_creation_error_can_be_retried_without_rebuilding_form(running_gam
                 and world["name"] == "Creation Retry E2E"
                 for world in owned_worlds
             ), "successful retry must persist the configured world name"
-            page.get_by_text("Creation Retry E2E", exact=True).wait_for()
+            page.locator("canvas").first.wait_for()
+            page.get_by_role("button", name="▶ run").wait_for()
             assert requests["count"] == 2
             assert page.get_by_role("alert").count() == 0
         finally:
