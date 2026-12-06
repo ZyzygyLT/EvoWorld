@@ -372,7 +372,9 @@ def test_league_creation_claim_and_standings(running_game):
             world = created.json()
             world_id = world["id"]
 
-            page.locator('span[title="connected"]').wait_for()
+            connection_status = page.locator('span[role="status"]')
+            connection_status.wait_for()
+            assert connection_status.inner_text() in {"connected", "conectado"}
             page.locator("canvas").first.wait_for()
             realm_card = page.locator('aside div[style*="cursor: pointer"]').first
             realm_card.wait_for()
@@ -665,7 +667,9 @@ def test_first_play_tutorial_is_localized_and_remembers_dismissal(running_game):
 
             # The preference must survive a reload and reopening the deep-linked world.
             page.reload(wait_until="domcontentloaded")
-            page.locator('span[title="connected"]').wait_for()
+            connection_status = page.locator('span[role="status"]')
+            connection_status.wait_for()
+            assert connection_status.inner_text() in {"connected", "conectado"}
             assert page.get_by_role("dialog").count() == 0
         finally:
             browser.close()
@@ -732,7 +736,9 @@ def test_failed_world_open_has_a_real_retry_action(running_game):
 
             # The retry must repeat the failed world-detail request, not just refresh the gallery.
             page.get_by_role("button", name="try opening again").click()
-            page.locator('span[title="connected"]').wait_for()
+            connection_status = page.locator('span[role="status"]')
+            connection_status.wait_for()
+            assert connection_status.inner_text() in {"connected", "conectado"}
             assert open_attempts == 2, (
                 f"expected exactly one failed request and one retry, got {open_attempts}"
             )
@@ -839,7 +845,9 @@ def test_create_world_prompts_for_login_and_preserves_configuration(running_game
 
             created = created_response.value.json()
             assert created["id"] > 0
-            page.locator('span[title="connected"]').wait_for()
+            connection_status = page.locator('span[role="status"]')
+            connection_status.wait_for()
+            assert connection_status.inner_text() in {"connected", "conectado"}
         finally:
             browser.close()
 
@@ -984,7 +992,9 @@ def test_world_creation_error_can_be_retried_without_rebuilding_form(running_gam
                 and world["name"] == "Creation Retry E2E"
                 for world in owned_worlds
             ), "successful retry must persist the configured world name"
-            page.locator('span[title="connected"]').wait_for()
+            connection_status = page.locator('span[role="status"]')
+            connection_status.wait_for()
+            assert connection_status.inner_text() in {"connected", "conectado"}
             assert requests["count"] == 2
             assert page.get_by_role("alert").count() == 0
         finally:
