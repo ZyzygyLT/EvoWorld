@@ -508,7 +508,7 @@ export default function App() {
     const copyInvite = () => {
         const url = `${location.origin}${location.pathname}?world=${worldId}`;
         navigator.clipboard?.writeText(url).catch(() => {});
-        addToast(`🔗 invite link copied: ${url}`);
+        addToast(`🔗 ${t(lang, 'inviteCopied').replace('{url}', url)}`);
     };
 
     const doClaim = async (kingdomId) => {
@@ -519,7 +519,7 @@ export default function App() {
             userName = 'Oracle-' + Math.floor(Math.random() * 9000 + 1000);
             const { setIdentityName } = await import('./identity.js');
             setIdentityName(userName);
-            addToast(`claiming as ${userName} — set your name in the room tab`);
+            addToast(t(lang, 'claimingAs').replace('{name}', userName));
         }
         const tok = token || await ensureIdentity();
         const r = await fetch(`/api/worlds/${worldId}/claims`, {
@@ -535,7 +535,7 @@ export default function App() {
             fetch(`/api/worlds/${worldId}/claims`, { headers: authHeaders() }).then(r => r.json()).then(setClaims).catch(() => {});
         } else {
             const err = await r.json().catch(() => ({}));
-            addToast(`⚠ claim failed: ${err.detail || r.status}`);
+            addToast(`⚠ ${t(lang, 'claimFailed').replace('{detail}', err.detail || r.status)}`);
         }
     };
 
