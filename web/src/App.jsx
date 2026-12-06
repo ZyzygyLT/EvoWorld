@@ -684,8 +684,8 @@ export default function App() {
                         />
                         {/* system toasts */}
                         <div style={{ position: 'absolute', top: 40, right: 12, zIndex: 20, display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 340 }}>
-                            {toasts.map(t => (
-                                <div key={t.id} onClick={() => setToasts(ts => ts.filter(x => x.id !== t.id))} style={{
+                            {toasts.map(toast => (
+                                <div key={toast.id} onClick={() => setToasts(ts => ts.filter(x => x.id !== toast.id))} style={{
                                     background: 'rgba(22,27,34,0.95)',
                                     border: '1px solid #f0c674',
                                     borderRadius: 6,
@@ -694,7 +694,7 @@ export default function App() {
                                     color: '#f0c674',
                                     whiteSpace: 'pre-wrap',
                                     cursor: 'pointer',
-                                }} title={t(lang, 'dismissNotification')}>{t.text}</div>
+                                }} title={t(lang, 'dismissNotification')}>{toast.text}</div>
                             ))}
                         </div>
                     </div>
