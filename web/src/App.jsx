@@ -623,7 +623,8 @@ export default function App() {
                     .world-app-header { flex-wrap: wrap; min-height: 40px; }
                     .world-app-layout { flex-direction: column !important; flex: initial !important; }
                     .world-app-main { height: 55vh; min-height: 280px; flex: none !important; }
-                    .world-app-sidebar { width: 100%; min-width: 0; max-height: 42vh; overflow-y: auto; flex: 0 0 auto !important; border-left: 0 !important; border-top: 1px solid #21262d; box-sizing: border-box; }\n                    .world-app-sidebar > aside { width: 100% !important; min-width: 0 !important; max-height: none; box-sizing: border-box; }
+                    .world-app-sidebar { width: 100%; min-width: 0; max-height: 42vh; overflow-y: auto; flex: 0 0 auto !important; border-left: 0 !important; border-top: 1px solid #21262d; box-sizing: border-box; }
+                    .world-app-sidebar > aside { width: 100% !important; min-width: 0 !important; max-height: none; box-sizing: border-box; }
                     .world-app-timeline { flex-wrap: wrap; }
                 }
             `}</style>
