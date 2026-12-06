@@ -308,7 +308,9 @@ def test_create_run_leave_restart_and_recover_world(running_game):
             page.wait_for_timeout(500)
 
             page.get_by_role("button", name="Playable Journey").click()
-            page.locator('span[title="connected"]').wait_for()
+            connection_status = page.locator('span[role="status"]')
+            connection_status.wait_for()
+            assert connection_status.inner_text() in {"connected", "conectado"}
             assert len(websocket_urls) == 2, "recovered world must create one fresh socket"
             assert max(observed_months) >= paused_month + 3, (
                 "server restart must recover the last confirmed checkpoint month"
