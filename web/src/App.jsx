@@ -694,7 +694,7 @@ export default function App() {
                                     color: '#f0c674',
                                     whiteSpace: 'pre-wrap',
                                     cursor: 'pointer',
-                                }} title="click to dismiss">{t.text}</div>
+                                }} title={t(lang, 'dismissNotification')}>{t.text}</div>
                             ))}
                         </div>
                     </div>
