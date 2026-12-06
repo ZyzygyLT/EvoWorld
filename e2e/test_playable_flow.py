@@ -1234,6 +1234,54 @@ def test_gallery_load_more_error_retries_current_page_without_resetting(running_
         finally:
             browser.close()
 
+
+def test_world_map_accepts_touch_pointer_on_mobile(running_game):
+    token = _register_owner()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            context = browser.new_context(
+                viewport={"width": 390, "height": 844},
+                is_mobile=True,
+                has_touch=True,
+            )
+            page: Page = context.new_page()
+            page.set_default_timeout(20_000)
+            page_errors = []
+            page.on("pageerror", lambda error: page_errors.append(str(error)))
+            page.add_init_script(
+                "localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1'); "
+                + f"localStorage.setItem('worldsim_token', {json.dumps(token)});"
+            )
+            page.goto(WEB_URL, wait_until="networkidle")
+            page.get_by_placeholder("e.g. The Shattered Vale").fill("Touch Map World")
+            page.get_by_label("Map size").select_option("small")
+            page.get_by_role("button", name="🌍 generate & observe").click()
+            status = page.locator('span[role="status"]')
+            status.wait_for()
+            assert status.inner_text() in {"connected", "conectado"}
+            canvas = page.locator("canvas").first
+            canvas.wait_for()
+            assert canvas.evaluate("(el) => getComputedStyle(el).touchAction") == "pan-y"
+
+            # Tap the map using a real touchscreen input source.
+            rect = canvas.bounding_box()
+            assert rect is not None
+            page.touchscreen.tap(rect["x"] + rect["width"] / 2,
+                                 rect["y"] + rect["height"] / 2)
+
+            # Unlocking the map switches touch-action to none so touch drags
+            # are consumed by the map rather than the browser page.
+            toggle = canvas.locator("xpath=..").locator("button").first
+            toggle.click()
+            assert canvas.evaluate("(el) => getComputedStyle(el).touchAction") == "none"
+            page.touchscreen.tap(rect["x"] + rect["width"] / 2,
+                                 rect["y"] + rect["height"] / 2)
+            assert not page_errors, f"touch interaction raised browser errors: {page_errors}"
+        finally:
+            browser.close()
+
 def test_lobby_and_world_configuration_are_usable_on_mobile(running_game):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
