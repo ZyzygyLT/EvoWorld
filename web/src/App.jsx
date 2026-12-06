@@ -316,7 +316,7 @@ export default function App() {
                     try {
                         data = JSON.parse(m.data);
                     } catch {
-                        addToast('⚠ Received an invalid world update');
+                        addToast(`⚠ ${t(lang, 'invalidWorldUpdate')}`);
                         return;
                     }
                     if (data.type === 'system') {
@@ -628,7 +628,7 @@ export default function App() {
                     {worldMode === 'league' ? t(lang, 'leagueShort') : '👁'} · {t(lang, mapFixed ? 'mapFixed' : 'mapFree')} · {t(lang, 'mapControlsHint')}
                 </span>
                 <span style={{ flex: 1 }} />
-                <span title={wsStatus} style={{
+                <span title={t(lang, wsStatus === 'connected' ? 'wsConnected' : wsStatus === 'reconnecting' ? 'wsReconnecting' : 'wsDisconnected')} style={{
                     width: 8, height: 8, borderRadius: '50%', display: 'inline-block',
                     background: wsStatus === 'connected' ? '#3fb950' : wsStatus === 'reconnecting' ? '#d29922' : '#f85149',
                     flexShrink: 0,
