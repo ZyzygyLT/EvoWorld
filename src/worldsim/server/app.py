@@ -2565,6 +2565,8 @@ def _tick_payload(eng: SimEngine) -> dict:
         "influence": eng.influence_map().tolist(),
         "wars_ongoing": [
             {"name": w.name, "a": w.side_a.name, "b": w.side_b.name,
+             "cobelligerents_a": [k.name for k in w.cobelligerents_a],
+             "cobelligerents_b": [k.name for k in w.cobelligerents_b],
              "battles": w.battles, "dead": w.total_dead}
             for w in eng.wars if not w.is_over
         ],
@@ -2602,6 +2604,8 @@ def _tick_payload(eng: SimEngine) -> dict:
         # recent finished wars for records (longest war etc.)
         "wars_recent": [
             {"name": w.name, "a": w.side_a.name, "b": w.side_b.name,
+             "cobelligerents_a": [k.name for k in w.cobelligerents_a],
+             "cobelligerents_b": [k.name for k in w.cobelligerents_b],
              "battles": w.battles, "dead": w.total_dead,
              "victor": w.victor.name if w.victor else None,
              "start_month": w.start_month, "end_month": w.end_month}
