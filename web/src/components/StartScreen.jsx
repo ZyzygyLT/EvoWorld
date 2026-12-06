@@ -106,7 +106,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                 {L('tagline')}
             </p>
 
-            <div style={{ display: 'flex', gap: 12, margin: '12px 0' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 12, margin: '12px 0', maxWidth: '100%' }}>
                 {[
                     { id: 'single', title: L('single'), desc: L('singleDesc') },
                     { id: 'league', title: L('league'), desc: L('leagueDesc') },
@@ -312,7 +312,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
     );
 }
 
-const wrap = { display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '28px 16px', overflowY: 'auto', flex: 1 };
+const wrap = { display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '28px 16px', overflowY: 'auto', overflowX: 'hidden', flex: 1, width: '100%', minWidth: 0, boxSizing: 'border-box' };
 const card = { border: '2px solid #30363d', borderRadius: 10, padding: '12px 16px', cursor: 'pointer', color: '#e6edf3', textAlign: 'left', width: 260 };
 const form = { display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center', maxWidth: 640, marginTop: 6 };
 const lbl = { fontSize: 11, color: '#8b949e', display: 'flex', alignItems: 'center', gap: 6 };
