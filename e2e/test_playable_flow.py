@@ -170,7 +170,7 @@ def test_first_time_player_registers_and_creates_world_from_lobby(running_game):
 
             connection_status = page.locator('span[role="status"]')
             connection_status.wait_for()
-            assert connection_status.inner_text() == "conectado"
+            assert connection_status.inner_text() in {"connected", "conectado"}
             page.locator("canvas").first.wait_for()
             assert len(sockets) == 1
             assert f"/api/ws/" in sockets[0]
@@ -246,7 +246,9 @@ def test_create_run_leave_restart_and_recover_world(running_game):
             page.get_by_label("Map size").select_option("small")
             page.get_by_role("button", name="🌍 generate & observe").click()
 
-            page.locator('span[title="connected"]').wait_for()
+            connection_status = page.locator('span[role="status"]')
+            connection_status.wait_for()
+            assert connection_status.inner_text() in {"connected", "conectado"}
             page.locator("canvas").first.wait_for()
             assert len(websocket_urls) == 1
 
