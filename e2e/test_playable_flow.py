@@ -977,9 +977,20 @@ def test_world_creation_error_can_be_retried_without_rebuilding_form(running_gam
                 and response.url.split("?", 1)[0].endswith("/api/worlds")
                 and response.status == 200
             ) as retry_response:
-                create_button.click()
+                with page.expect_response(
+                    lambda response: response.request.method == "GET"
+                    and response.url.endswith(
+                        f"/api/worlds/{retry_response.value.json()['id']}"
+                    )
+                ) as open_response:
+                    create_button.click()
 
             created = retry_response.value.json()
+            opened = open_response.value
+            assert opened.status == 200, (
+                f"created world must open successfully: HTTP {opened.status} "
+                f"{opened.text()}"
+            )
             assert created["id"] > 0
             owned_response = page.request.get(
                 f"{API_URL}/api/worlds?mine=1",
