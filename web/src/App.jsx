@@ -140,7 +140,7 @@ export default function App() {
                     expireSession();
                     return;
                 }
-                setGalleryError(e.message || 'Failed to load worlds');
+                setGalleryError(t(lang, 'errorLoadingWorlds'));
                 setWorlds([]);
                 setGalleryCursor(null);
                 setHasNextPage(false);
@@ -185,7 +185,7 @@ export default function App() {
                     expireSession();
                     return;
                 }
-                setGalleryError(e.message || 'Failed to load more worlds');
+                setGalleryError(t(lang, 'errorLoadingWorlds'));
             })
             .finally(() => {
                 if (requestId === galleryRequestRef.current) setGalleryLoading(false);
