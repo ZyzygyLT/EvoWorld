@@ -1521,3 +1521,38 @@ def test_sidebar_control_and_ranking_labels_are_localized(running_game):
             assert labels["es"] == ["▶ correr", "⏸ pausa", "Clasificación", "Reinos", "batallas"]
         finally:
             browser.close()
+
+
+def test_sidebar_world_records_are_localized(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            records = page.evaluate("""async () => {
+                const { computeRecords } = await import('/src/components/Sidebar.jsx');
+                const tick = {
+                    month: 120,
+                    kingdoms: [{
+                        name: 'Aster', founded_month: 0,
+                        sites: [{name: 'Dawnkeep', population: 1200}],
+                        leader: {title: 'Queen', name: 'Ada', reign_years: 8},
+                    }],
+                    battle_heat: {cells: [{x: 2, y: 3, v: 40}]},
+                    wars_recent: [{name: 'Northern War', battles: 5}],
+                    wars_ongoing: [],
+                };
+                const en = computeRecords(tick, 'en').map(record => record.label);
+                const es = computeRecords(tick, 'es').map(record => record.label);
+                return {en, es};
+            }""")
+            assert records["en"] == [
+                "Largest city", "Bloodiest battle", "War",
+                "Longest reign", "Largest empire", "Oldest realm",
+            ]
+            assert records["es"] == [
+                "Ciudad más grande", "Batalla más sangrienta", "Guerra",
+                "Reinado más largo", "Imperio más grande", "Reino más antiguo",
+            ]
+        finally:
+            browser.close()
