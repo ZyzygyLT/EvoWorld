@@ -215,7 +215,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                 <div style={{ fontSize: 11, color: '#f85149', marginBottom: 4 }}>
                     {tick.wars_ongoing.map((w, i) => (
                         <div key={i} onClick={() => onWarClick && onWarClick(w)} style={{ cursor: onWarClick ? 'pointer' : 'default', textDecoration: onWarClick ? 'underline' : 'none' }}>
-                            ⚔ {w.name}: {w.a}{w.cobelligerents_a?.length ? ` + ${w.cobelligerents_a.join(', ')}` : ''} vs {w.b}{w.cobelligerents_b?.length ? ` + ${w.cobelligerents_b.join(', ')}` : ''} ({w.battles}b, {w.dead} {t(lang, 'dead')}) {onWarClick ? ' →' : ''}
+                            ⚔ {w.name}: {w.a}{w.cobelligerents_a?.length ? ` + ${w.cobelligerents_a.join(', ')}` : ''} vs {w.b}{w.cobelligerents_b?.length ? ` + ${w.cobelligerents_b.join(', ')}` : ''} ({w.battles} {t(lang, 'battlesShort')}, {w.dead} {t(lang, 'dead')}) {onWarClick ? ' →' : ''}
                         </div>
                     ))}
                 </div>
