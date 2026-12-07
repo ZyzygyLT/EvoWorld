@@ -1552,7 +1552,7 @@ def test_sidebar_world_records_are_localized(running_game):
             ]
             assert records["es"] == [
                 "Ciudad más grande", "Batalla más sangrienta", "Guerra",
-                "Reinado más largo", "Imperio más grande", "Reino más antiguo",
+                "Reinado más largo", "Imperio más extenso", "Reino más antiguo",
             ]
         finally:
             browser.close()
