@@ -1513,11 +1513,11 @@ def test_sidebar_control_and_ranking_labels_are_localized(running_game):
             labels = page.evaluate("""async () => {
                 const { t } = await import('/src/i18n.js');
                 return {
-                    en: [t('en', 'run'), t('en', 'pause'), t('en', 'rankingTitle'), t('en', 'kingdoms')],
-                    es: [t('es', 'run'), t('es', 'pause'), t('es', 'rankingTitle'), t('es', 'kingdoms')],
+                    en: [t('en', 'run'), t('en', 'pause'), t('en', 'rankingTitle'), t('en', 'kingdoms'), t('en', 'battlesShort')],
+                    es: [t('es', 'run'), t('es', 'pause'), t('es', 'rankingTitle'), t('es', 'kingdoms'), t('es', 'battlesShort')],
                 };
             }""")
-            assert labels["en"] == ["▶ run", "⏸ pause", "Ranking", "Kingdoms"]
-            assert labels["es"] == ["▶ correr", "⏸ pausa", "Clasificación", "Reinos"]
+            assert labels["en"] == ["▶ run", "⏸ pause", "Ranking", "Kingdoms", "battles"]
+            assert labels["es"] == ["▶ correr", "⏸ pausa", "Clasificación", "Reinos", "batallas"]
         finally:
             browser.close()
