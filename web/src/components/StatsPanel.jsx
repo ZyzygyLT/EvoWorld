@@ -117,7 +117,7 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                             <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
                                 {Object.entries(stats.culture).map(([axis, v]) => (
                                     <div key={axis} style={{ flex: 1, textAlign: 'center' }}>
-                                        <div style={{ fontSize: 9, color: '#8b949e', textTransform: 'capitalize' }}>{axis}</div>
+                                        <div style={{ fontSize: 9, color: '#8b949e', textTransform: 'capitalize' }}>{vocab(lang, axis)}</div>
                                         <div style={cultureBarWrap}><div style={{ ...cultureBar, width: `${Math.round(v * 100)}%`, background: cultureColor(axis) }} /></div>
                                         <div style={{ fontSize: 10, color: '#e6edf3' }}>{Math.round(v * 100)}%</div>
                                     </div>
@@ -142,7 +142,7 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                             <div style={sectionLabel}>{t(lang, 'diplomacy')}</div>
                             {stats.relations.map(r => (
                                 <div key={r.name} style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, padding: '2px 0' }}>
-                                    <span style={{ ...dot, background: `rgb(${r.color[0]},${r.color[1]},${r.color[2]})` }} /><span>{r.name}</span><span style={{ color: REL_COLORS[r.relation] || '#8b949e' }}>{r.relation}</span>
+                                    <span style={{ ...dot, background: `rgb(${r.color[0]},${r.color[1]},${r.color[2]})` }} /><span>{r.name}</span><span style={{ color: REL_COLORS[r.relation] || '#8b949e' }}>{vocab(lang, r.relation)}</span>
                                 </div>
                             ))}
                             {stats.trade_routes?.length > 0 && (
