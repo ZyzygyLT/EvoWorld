@@ -587,7 +587,7 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
                             fontSize: 12,
                             textTransform: 'capitalize',
                         }}
-                    {t(lang, `mapLayer${m[0].toUpperCase()}${m.slice(1)}`)}</button>
+                    >{t(lang, `mapLayer${m[0].toUpperCase()}${m.slice(1)}`)}</button>
                 ))}
             </div>
             <canvas
