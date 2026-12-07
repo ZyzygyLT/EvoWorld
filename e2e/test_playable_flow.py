@@ -1502,3 +1502,22 @@ def test_kingdom_panel_culture_and_diplomacy_labels_are_localized(running_game):
             ]
         finally:
             browser.close()
+
+
+def test_sidebar_control_and_ranking_labels_are_localized(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            labels = page.evaluate("""async () => {
+                const { t } = await import('/src/i18n.js');
+                return {
+                    en: [t('en', 'run'), t('en', 'pause'), t('en', 'rankingTitle'), t('en', 'kingdoms')],
+                    es: [t('es', 'run'), t('es', 'pause'), t('es', 'rankingTitle'), t('es', 'kingdoms')],
+                };
+            }""")
+            assert labels["en"] == ["▶ run", "⏸ pause", "Ranking", "Kingdoms"]
+            assert labels["es"] == ["▶ correr", "⏸ pausa", "Clasificación", "Reinos"]
+        finally:
+            browser.close()
