@@ -1470,7 +1470,7 @@ def test_kingdom_history_event_renderer_switches_between_english_and_spanish(run
                 "Aster (Human, Monarchy) founded its capital Dawnkeep."
             )
             assert rendered["es"] == (
-                "Aster (Human, Monarchy) fundó su capital Dawnkeep."
+                "Aster (Humano, Monarchy) fundó su capital Dawnkeep."
             )
             assert rendered["en"] != rendered["es"]
         finally:
