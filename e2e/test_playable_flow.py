@@ -1441,3 +1441,37 @@ def test_open_world_layout_is_usable_on_mobile(running_game):
             assert sidebar.locator("aside").is_visible()
         finally:
             browser.close()
+
+def test_kingdom_history_event_renderer_switches_between_english_and_spanish(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            rendered = page.evaluate("""async () => {
+                const { renderEvent } = await import('/src/i18n.js');
+                const event = {
+                    msg_key: 'kingdom_founded',
+                    params: {
+                        kingdom: 'Aster',
+                        race: 'Human',
+                        government: 'Monarchy',
+                        site: 'Dawnkeep',
+                    },
+                    text: 'Aster (Human, Monarchy) founded its capital Dawnkeep.',
+                };
+                return {
+                    en: renderEvent('en', event),
+                    es: renderEvent('es', event),
+                };
+            }""")
+
+            assert rendered["en"] == (
+                "Aster (Human, Monarchy) founded its capital Dawnkeep."
+            )
+            assert rendered["es"] == (
+                "Aster (Human, Monarchy) fundó su capital Dawnkeep."
+            )
+            assert rendered["en"] != rendered["es"]
+        finally:
+            browser.close()
