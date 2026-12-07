@@ -167,7 +167,7 @@ Si el objetivo de producto es que el jugador gobierne personalmente un reino, es
 ### P1 — Validación E2E y experiencia
 
 - [x] Añadir pruebas reales de navegador para el recorrido crítico (19 pruebas en `e2e/test_playable_flow.py`).
-- [ ] Ampliar campañas E2E para tamaños de mapa y seeds reproducibles.
+- [x] Añadir pruebas de regresión de generación determinista para los tres tamaños del lobby (120×60, 200×80 y 320×128); CI #47731584383 pasó (`test_worldgen.py`). Esta cobertura es de motor, no un recorrido E2E de navegador.
 - [x] Probar mundos pausados/en ejecución y reapertura tras reinicio del servidor.
 - [x] Probar privacidad HTTP/WS: propietario, tercero en mundo público y tercero en mundo privado.
 - [x] Cubrir League: creación, claim y standings; [ ] completar predicción, chat y fin de temporada si permanecen en el alcance de VJ-0.1.
