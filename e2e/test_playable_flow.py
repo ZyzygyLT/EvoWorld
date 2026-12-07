@@ -1281,15 +1281,16 @@ def test_world_map_accepts_touch_pointer_on_mobile(running_game):
 
             # Exercise an actual touch drag and verify pointer capture keeps
             # the gesture attached to the canvas through pointer-up.
-            pointer_events = canvas.evaluate("""el => {
-                const seen = [];
+            canvas.evaluate("""el => {
+                window.__evoworldTouchEvents = [];
                 for (const name of ['pointerdown', 'gotpointercapture',
                                     'pointermove', 'pointerup', 'lostpointercapture']) {
                     el.addEventListener(name, event => {
-                        if (event.pointerType === 'touch') seen.push(name);
+                        if (event.pointerType === 'touch') {
+                            window.__evoworldTouchEvents.push(name);
+                        }
                     });
                 }
-                return seen;
             }""")
             cdp = context.new_cdp_session(page)
             x = rect["x"] + rect["width"] / 2
@@ -1312,6 +1313,10 @@ def test_world_map_accepts_touch_pointer_on_mobile(running_game):
                         'pointerup', 'lostpointercapture'].filter(name =>
                     window.__evoworldTouchEvents?.includes(name));
             }""")
+            assert {"pointerdown", "gotpointercapture", "pointermove", "pointerup",
+                    "lostpointercapture"}.issubset(set(observed)), (
+                f"touch drag did not complete pointer capture lifecycle: {observed}"
+            )
             assert not page_errors, f"touch interaction raised browser errors: {page_errors}"
         finally:
             browser.close()
