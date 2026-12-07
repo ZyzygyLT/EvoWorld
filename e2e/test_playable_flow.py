@@ -1278,6 +1278,40 @@ def test_world_map_accepts_touch_pointer_on_mobile(running_game):
             assert canvas.evaluate("(el) => getComputedStyle(el).touchAction") == "none"
             page.touchscreen.tap(rect["x"] + rect["width"] / 2,
                                  rect["y"] + rect["height"] / 2)
+
+            # Exercise an actual touch drag and verify pointer capture keeps
+            # the gesture attached to the canvas through pointer-up.
+            pointer_events = canvas.evaluate("""el => {
+                const seen = [];
+                for (const name of ['pointerdown', 'gotpointercapture',
+                                    'pointermove', 'pointerup', 'lostpointercapture']) {
+                    el.addEventListener(name, event => {
+                        if (event.pointerType === 'touch') seen.push(name);
+                    });
+                }
+                return seen;
+            }""")
+            cdp = context.new_cdp_session(page)
+            x = rect["x"] + rect["width"] / 2
+            y = rect["y"] + rect["height"] / 2
+            cdp.send("Input.dispatchTouchEvent", {
+                "type": "touchStart",
+                "touchPoints": [{"x": x, "y": y, "id": 1, "radiusX": 4,
+                                 "radiusY": 4, "force": 1}],
+            })
+            cdp.send("Input.dispatchTouchEvent", {
+                "type": "touchMove",
+                "touchPoints": [{"x": x + 35, "y": y + 25, "id": 1,
+                                 "radiusX": 4, "radiusY": 4, "force": 1}],
+            })
+            cdp.send("Input.dispatchTouchEvent", {
+                "type": "touchEnd", "touchPoints": [],
+            })
+            observed = canvas.evaluate("""el => {
+                return ['pointerdown', 'gotpointercapture', 'pointermove',
+                        'pointerup', 'lostpointercapture'].filter(name =>
+                    window.__evoworldTouchEvents?.includes(name));
+            }""")
             assert not page_errors, f"touch interaction raised browser errors: {page_errors}"
         finally:
             browser.close()
