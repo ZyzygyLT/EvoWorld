@@ -1475,3 +1475,30 @@ def test_kingdom_history_event_renderer_switches_between_english_and_spanish(run
             assert rendered["en"] != rendered["es"]
         finally:
             browser.close()
+
+
+def test_kingdom_panel_culture_and_diplomacy_labels_are_localized(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            labels = page.evaluate("""async () => {
+                const { vocab } = await import('/src/i18n.js');
+                return {
+                    es: ['martial', 'mercantile', 'pious', 'curious', 'ALLIANCE', 'PEACE', 'TENSION', 'WAR']
+                        .map(value => vocab('es', value)),
+                    en: ['martial', 'mercantile', 'pious', 'curious', 'ALLIANCE', 'PEACE', 'TENSION', 'WAR']
+                        .map(value => vocab('en', value)),
+                };
+            }""")
+            assert labels["es"] == [
+                "Marcial", "Mercantil", "Piadosa", "Curiosa",
+                "Alianza", "Paz", "Tensión", "Guerra",
+            ]
+            assert labels["en"] == [
+                "martial", "mercantile", "pious", "curious",
+                "ALLIANCE", "PEACE", "TENSION", "WAR",
+            ]
+        finally:
+            browser.close()
