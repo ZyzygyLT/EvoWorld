@@ -106,14 +106,18 @@ El propio selector de modo describe Single como observar la simulación, pausarl
 
 Por tanto, el producto ya permite jugar/experimentar como sandbox de observación, pero no como estrategia en la que el jugador toma decisiones para dirigir una civilización.
 
-### 3.4 Validación de interfaz insuficiente
+### 3.4 Validación de interfaz — actualización 2026-12-06
 
-- La suite contiene pruebas extensas del motor, API, persistencia y privacidad.
-- `tests/test_etapa5_static.py` incluye verificaciones estáticas del contrato del cliente/servidor, no una prueba integral de navegador.
-- `web/package.json` solo declara React, React DOM y Vite; no hay framework de pruebas E2E de navegador declarado.
-- No hay evidencia en esta auditoría de un recorrido automatizado que abra el navegador, cree un mundo, lo ejecute, inspeccione un reino, vuelva al lobby y reabra el mundo.
+La brecha original de validación E2E fue atendida parcialmente en la rama de VJ-0.1:
 
-Esto no demuestra que la interfaz esté rota; demuestra que el recorrido jugable completo aún no está validado automáticamente.
+- `pyproject.toml` declara el extra `e2e` con Playwright.
+- `e2e/test_playable_flow.py` contiene 19 recorridos de navegador.
+- Los recorridos cubren registro y creación, ejecución, salida y reapertura tras reinicio de API, Single/League, privacidad HTTP/WS, tutorial ES/EN, errores y reintentos de galería/creación, reconexión WebSocket y selección de razas habilitadas.
+- También hay pruebas responsive a 390×844 para lobby, configuración y mundo abierto.
+- La prueba táctil verifica tap, cambio fijo/libre y el ciclo de pointer capture durante un arrastre real.
+- El commit `8763dea06499a3dd70abc09afbfbe395780be9f0` pasó los tres trabajos de CI: `web`, `playable-e2e` y `test` (ejecución 47723047475).
+
+**Pendiente:** revisión visual/manual en navegador y dispositivos reales; las pruebas automatizadas no sustituyen esa inspección. La prueba táctil usa emulación Chromium, no certifica todos los navegadores ni hardware móvil.
 
 ### 3.5 Evolución durante indisponibilidad
 
@@ -153,20 +157,21 @@ Si el objetivo de producto es que el jugador gobierne personalmente un reino, es
 
 ### P0 — Cerrar el recorrido jugable actual
 
-- Ejecutar y documentar una revisión funcional de lobby → creación → simulación → inspección → pausa/velocidad → lobby → reapertura.
-- Corregir fallos que bloqueen ese recorrido.
-- Verificar el estado de conexión, errores de carga y recuperación de la interfaz.
-- Asegurar que el tutorial explica el mapa, controles, reinos, crónica y League.
-- Revisar consistencia de idioma: la UI ofrece idiomas, pero existen textos de creación y controles escritos directamente en inglés.
+- [x] Automatizar el recorrido lobby → creación → simulación → salida → reapertura, incluyendo reinicio de API.
+- [x] Cubrir errores de carga, reintentos, sesión expirada y recuperación manual de WebSocket.
+- [x] Añadir pruebas responsive de lobby, configuración y mundo abierto a 390×844.
+- [x] Verificar interacciones táctiles del mapa mediante emulación Chromium.
+- [ ] Completar revisión visual/manual en navegador y dispositivos reales.
+- [ ] Terminar la revisión de consistencia de idioma y comprobar que el tutorial explica mapa, controles, reinos, crónica y League.
 
 ### P1 — Validación E2E y experiencia
 
-- Añadir pruebas reales de navegador para el recorrido crítico.
-- Probar tamaños de mapa y seeds reproducibles.
-- Probar worlds paused/running y reapertura tras reinicio del servidor.
-- Probar privacidad: propietario, tercero en mundo público y tercero en mundo privado.
-- Probar League: claim, predicción, chat, puntuación y fin de temporada.
-- Probar errores visibles y recuperación de conexiones WebSocket.
+- [x] Añadir pruebas reales de navegador para el recorrido crítico (19 pruebas en `e2e/test_playable_flow.py`).
+- [ ] Ampliar campañas E2E para tamaños de mapa y seeds reproducibles.
+- [x] Probar mundos pausados/en ejecución y reapertura tras reinicio del servidor.
+- [x] Probar privacidad HTTP/WS: propietario, tercero en mundo público y tercero en mundo privado.
+- [x] Cubrir League: creación, claim y standings; [ ] completar predicción, chat y fin de temporada si permanecen en el alcance de VJ-0.1.
+- [x] Probar errores visibles y recuperación de conexiones WebSocket.
 
 ### P2 — Calidad de simulación y balance
 
