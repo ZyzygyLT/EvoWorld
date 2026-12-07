@@ -1,5 +1,5 @@
 import React from 'react';
-import { t, vocab, techName, TECH_BRANCH, BRANCH_COLORS } from '../i18n.js';
+import { t, vocab, techName, renderEvent, TECH_BRANCH, BRANCH_COLORS } from '../i18n.js';
 import PopulationChart from './PopulationChart.jsx';
 
 const REL_COLORS = { ALLIANCE: '#3fb950', PEACE: '#8b949e', TENSION: '#d29922', WAR: '#f85149' };
@@ -164,7 +164,7 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                             <div style={sectionLabel}>{t(lang, 'recentHistory')}</div>
                             {stats.recent_events.slice().reverse().map((ev, _idx) => (
                                 <div key={ev.id ?? `${_idx}-${ev.month}-${ev.type}`} style={{ fontSize: 10, opacity: 0.9, padding: '2px 0', borderBottom: '1px solid #21262d' }}>
-                                    <span style={{ color: '#58a6ff' }}>[y{Math.floor(ev.month / 12)}]</span> {ev.text}
+                                    <span style={{ color: '#58a6ff' }}>[y{Math.floor(ev.month / 12)}]</span> {renderEvent(lang, ev)}
                                 </div>
                             ))}
                         </div>
