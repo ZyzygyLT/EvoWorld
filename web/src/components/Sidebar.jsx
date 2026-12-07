@@ -356,23 +356,23 @@ function HitosPanel({ tick, lang }) {
     );
 }
 
-function computeRecords(tick, lang) {
+export function computeRecords(tick, lang) {
     const out = [];
     if (!tick?.kingdoms?.length) return out;
     let city = null;
     for (const k of tick.kingdoms) for (const s of k.sites ?? []) if (!city || s.population > city.pop) city = { name: s.name, pop: s.population, k: k.name };
-    if (city) out.push({ icon: '🏙', label: vocab(lang, 'city'), value: `${city.name} (${city.k}) — ${Math.floor(city.pop).toLocaleString()}` });
+    if (city) out.push({ icon: '🏙', label: t(lang, 'largestCity'), value: `${city.name} (${city.k}) — ${Math.floor(city.pop).toLocaleString()}` });
     const cells = tick.battle_heat?.cells ?? [];
-    if (cells.length) { const top = cells.reduce((a, b) => (b.v > a.v ? b : a), cells[0]); out.push({ icon: '🩸', label: vocab(lang, 'battle'), value: `(${top.x},${top.y}) — ${Math.floor(top.v).toLocaleString()} ${t(lang, 'dead')}` }); }
+    if (cells.length) { const top = cells.reduce((a, b) => (b.v > a.v ? b : a), cells[0]); out.push({ icon: '🩸', label: t(lang, 'bloodiestBattle'), value: `(${top.x},${top.y}) — ${Math.floor(top.v).toLocaleString()} ${t(lang, 'dead')}` }); }
     const wars = [...(tick.wars_recent ?? []), ...(tick.wars_ongoing ?? []).map(w => ({ ...w, battles: w.battles }))];
-    if (wars.length) { const top = wars.reduce((a, b) => ((b.battles ?? 0) > (a.battles ?? 0) ? b : a), wars[0]); out.push({ icon: '⚔', label: vocab(lang, 'war'), value: `${top.name} — ${top.battles ?? 0} ${t(lang, 'battlesShort')}` }); }
+    if (wars.length) { const top = wars.reduce((a, b) => ((b.battles ?? 0) > (a.battles ?? 0) ? b : a), wars[0]); out.push({ icon: '⚔', label: t(lang, 'warRecord'), value: `${top.name} — ${top.battles ?? 0} ${t(lang, 'battlesShort')}` }); }
     let reign = null;
     for (const k of tick.kingdoms) if (k.leader && (!reign || k.leader.reign_years > reign.years)) reign = { name: `${k.leader.title} ${k.leader.name}`, years: k.leader.reign_years, k: k.name };
-    if (reign) out.push({ icon: '👑', label: vocab(lang, 'reign'), value: `${reign.name} (${reign.k}) — ${reign.years} ${t(lang, 'yearsShort')}` });
+    if (reign) out.push({ icon: '👑', label: t(lang, 'longestReign'), value: `${reign.name} (${reign.k}) — ${reign.years} ${t(lang, 'yearsShort')}` });
     const empire = tick.kingdoms.reduce((a, b) => ((b.sites?.length ?? 0) > (a.sites?.length ?? 0) ? b : a));
-    if (empire) out.push({ icon: '🗿', label: vocab(lang, 'empire'), value: `${empire.name} — ${empire.sites?.length ?? 0} ${t(lang, 'sitePlural')}` });
+    if (empire) out.push({ icon: '🗿', label: t(lang, 'largestEmpire'), value: `${empire.name} — ${empire.sites?.length ?? 0} ${t(lang, 'sitePlural')}` });
     const aged = tick.kingdoms.filter(k => k.founded_month !== undefined);
-    if (aged.length) { const oldest = aged.reduce((a, b) => (a.founded_month < b.founded_month ? a : b)); const y = Math.floor((tick.month - oldest.founded_month) / 12); out.push({ icon: '🏛', label: vocab(lang, 'realm'), value: `${oldest.name} — ${y} ${t(lang, 'yearsOld')}` }); }
+    if (aged.length) { const oldest = aged.reduce((a, b) => (a.founded_month < b.founded_month ? a : b)); const y = Math.floor((tick.month - oldest.founded_month) / 12); out.push({ icon: '🏛', label: t(lang, 'oldestRealm'), value: `${oldest.name} — ${y} ${t(lang, 'yearsOld')}` }); }
     return out;
 }
 
