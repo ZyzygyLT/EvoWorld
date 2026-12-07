@@ -125,7 +125,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
 
             {/* controls */}
             <div style={{ marginBottom: 10, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                <button style={btn} onClick={onPause}>{paused ? (lang === 'es' ? '▶ correr' : '▶ run') : (lang === 'es' ? '⏸ pausa' : '⏸ pause')}</button>
+                <button style={btn} onClick={onPause}>{paused ? t(lang, 'run') : t(lang, 'pause')}</button>
                 {[1, 3, 12, 48].map(s => (
                     <button key={s} style={{ ...btn, background: speed === s ? '#2f81f7' : btn.background }} onClick={() => onSpeed(s)}>x{s}</button>
                 ))}
@@ -133,7 +133,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
 
             {/* Ranking */}
             <div style={{ ...sectionTitle, display: 'flex', alignItems: 'center', gap: 4 }}>
-                Ranking — {tick.kingdoms.filter(k => k.sites.length).length} {lang === 'es' ? 'reinos' : 'kingdoms'}
+                {t(lang, 'rankingTitle')} — {tick.kingdoms.filter(k => k.sites.length).length} {t(lang, 'kingdoms').toLowerCase()}
                 <button style={{ ...btn, fontSize: 10, padding: '1px 6px', marginLeft: 6 }} onClick={() => setShowKingdoms(s => !s)}>{showKingdoms ? '▾' : '▸'}</button>
             </div>
             {showKingdoms && (
