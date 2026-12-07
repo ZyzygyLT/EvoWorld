@@ -80,7 +80,7 @@ export default function ChroniclePanel({ events, lang = 'es', tick }) {
                             fontWeight: e.type === 'MILESTONE' ? 600 : undefined,
                         }}
                     >
-                        <span style={{ color: '#58a6ff' }}>[y{Math.floor(e.month / 12)}]</span>{' '}
+                        <span style={{ color: '#58a6ff' }}>[{t(lang, 'year')} {Math.floor(e.month / 12)}]</span>{' '}
                         {coloredParts(renderEvent(lang, e), tick)}
                     </div>
                 ))}
@@ -91,7 +91,7 @@ export default function ChroniclePanel({ events, lang = 'es', tick }) {
 
 function label(f, lang) {
     // lang is optional — icons are universal, text labels translate
-    if (f === 'ALL') return lang === 'es' ? 'todos' : 'all';
+    if (f === 'ALL') return t(lang, 'filterAll');
     if (f === 'HITOS') return '★';
     if (f === 'WAR') return '⚔';
     if (f === 'LEADER') return '♛';
