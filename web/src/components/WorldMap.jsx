@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { biomeColor } from '../biomes.js';
-import { vocab } from '../i18n.js';
+import { t, vocab } from '../i18n.js';
 import StatsPanel from './StatsPanel.jsx';
 
 /**
@@ -587,7 +587,7 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
                             fontSize: 12,
                             textTransform: 'capitalize',
                         }}
-                    >{m}</button>
+                    {t(lang, `mapLayer${m[0].toUpperCase()}${m.slice(1)}`)}</button>
                 ))}
             </div>
             <canvas
@@ -610,7 +610,7 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
             )}
             {hover && (
                 <div style={{ position: 'absolute', bottom: 4, left: 4, background: '#000c', padding: '2px 6px', fontSize: 11 }}>
-                    {hover} · F = re-fit
+                    {hover} · {t(lang, 'fitView')}
                 </div>
             )}
         </div>
