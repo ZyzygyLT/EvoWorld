@@ -1638,3 +1638,37 @@ def test_map_era_labels_use_localized_vocabulary(running_game):
             ]
         finally:
             browser.close()
+
+def test_map_biome_labels_use_localized_vocabulary(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            labels = page.evaluate("""async () => {
+                const { vocab } = await import('/src/i18n.js');
+                const biomes = [
+                    'OCEAN', 'SWAMP', 'MARSH', 'GRASSLAND', 'DESERT',
+                    'CONIFER FOREST', 'BROADLEAF FOREST', 'WASTELAND',
+                    'BADLANDS', 'MOUNTAIN', 'PEAK', 'ICE', 'SMALL HILLS',
+                    'SHRUBLAND', 'HILL',
+                ];
+                return {
+                    en: biomes.map(biome => vocab('en', biome)),
+                    es: biomes.map(biome => vocab('es', biome)),
+                };
+            }""")
+            assert labels["en"] == [
+                "OCEAN", "SWAMP", "MARSH", "GRASSLAND", "DESERT",
+                "CONIFER FOREST", "BROADLEAF FOREST", "WASTELAND",
+                "BADLANDS", "MOUNTAIN", "PEAK", "ICE", "SMALL HILLS",
+                "SHRUBLAND", "HILL",
+            ]
+            assert labels["es"] == [
+                "Océano", "Pantano", "Marisma", "Pradera", "Desierto",
+                "Bosque de coníferas", "Bosque de frondosas", "Yermo",
+                "Tierras baldías", "Montaña", "Cumbre", "Hielo",
+                "Colinas pequeñas", "Matorral", "Colina",
+            ]
+        finally:
+            browser.close()
