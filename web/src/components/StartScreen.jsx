@@ -48,7 +48,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
 
     const totalKingdoms = nCiv + nTribal;
     const availRaces = (meta?.races ?? []).filter(r => r.form !== 'site');
-    // Manual assignments must only offer races that will survive the engine's enabled-race filter.
+    // Manual assignments must match the form of their civilized/tribal slot.
     const civPool = availRaces.filter(r =>
         (r.form === 'civilized' || r.form === 'tribal') &&
         (races === null || races.includes(r.name))
@@ -85,7 +85,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
 
     const submit = () => {
         const kr = manual && kingdomRaces.some(Boolean)
-            ? kingdomRaces.map(r => r || civPool[0]?.name).filter(Boolean)
+            ? resolveKingdomRaceAssignments(kingdomRaces, nCiv, civPool)
             : null;
         // when manual, n_civ/n_tribal are derived from the list; else use counts
         onCreate({
@@ -204,7 +204,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                                         onChange={e => setKingdomRaces(prev => { const n = [...prev]; n[i] = e.target.value; return n; })}
                                         style={{ ...input, width: 108, fontSize: 12, textAlign: 'center' }}>
                                         <option value="">{L('randomOption')}</option>
-                                        {civPool.map(r => (
+                                        {kingdomRaceOptions(civPool, isCiv ? 'civilized' : 'tribal').map(r => (
                                             <option key={r.name} value={r.name}>{V(r.name)}</option>
                                         ))}
                                     </select>
@@ -317,6 +317,18 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             </div>
         </div>
     );
+}
+
+export function kingdomRaceOptions(enabledRaces, form) {
+    return enabledRaces.filter(r => r.form === form);
+}
+
+export function resolveKingdomRaceAssignments(assignments, nCiv, enabledRaces) {
+    return assignments.map((name, index) => {
+        if (name) return name;
+        const form = index < nCiv ? 'civilized' : 'tribal';
+        return kingdomRaceOptions(enabledRaces, form)[0]?.name;
+    }).filter(Boolean);
 }
 
 export function canDisableRaceSelection(races, allRaces, targetName) {
