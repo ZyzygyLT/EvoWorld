@@ -863,7 +863,7 @@ function TutorialOverlay({ onClose, lang }) {
         '② Usa ▶, pausa y las velocidades para controlar el paso del tiempo. La simulación decide por sí sola.',
         '③ Cambia las capas del mapa para distinguir biomas, fronteras, política y batallas. Pulsa F para encuadrar el mapa.',
         '④ Selecciona un reino o asentamiento para consultar población, territorio, tecnología, gobierno e historia. La crónica y la línea temporal permiten seguir los acontecimientos.',
-        '⑤ En League, reclama un reino desde su panel y consulta tu posición en la clasificación. Reclamarlo representa tu participación; no significa gobernarlo directamente.',
+        '⑤ En la Liga de Dinastías, reclama un reino desde su panel y consulta tu posición en la clasificación. Reclamarlo representa tu participación; no significa gobernarlo directamente.',
     ] : [
         '① Create a world or open a saved one. New worlds start paused.',
         '② Use ▶, pause and the speed controls to manage time. The simulation makes its own decisions.',
