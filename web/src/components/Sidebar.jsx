@@ -83,6 +83,12 @@ function siteCompText(k, lang) {
     return `${sites.length} sitio${sites.length !== 1 ? 's' : ''}: ${parts.join(' · ') || '—'}${capName}`;
 }
 
+export function rankingEmptyMessageKey(tick) {
+    return tick?.kingdoms?.some(k => (k.sites?.length ?? 0) > 0)
+        ? 'noKingdomsFilter'
+        : 'noActiveKingdoms';
+}
+
 export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, selected, onSelect, worldId, worldMode, claims, standings, onClaim, lang = 'es', followId = null, onFollow, onWarClick }) {
     const [rankSort, setRankSort] = React.useState('points');
     const [rankFilter, setRankFilter] = React.useState('all');
@@ -190,7 +196,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                             );
                         })}
                         {sortedKingdoms.length === 0 && (
-                            <div style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic', textAlign: 'center', marginTop: 4 }}>{t(lang, 'noKingdomsFilter')}</div>
+                            <div style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic', textAlign: 'center', marginTop: 4 }}>{t(lang, rankingEmptyMessageKey(tick))}</div>
                         )}
                     </div>
                     {rankSort === 'points' && (
