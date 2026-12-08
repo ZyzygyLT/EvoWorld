@@ -5,6 +5,11 @@ import { t, vocab } from '../i18n.js';
  * Start screen: mode, seed/size, scenarios, per-kingdom manual race picker, beasts, era head start.
  * kingdom_races (when manual) is sent verbatim to the backend.
  */
+export function galleryEmptyMessageKey({ gallerySearch = '', galleryModeFilter = null, galleryMode = 'public' } = {}) {
+    if (gallerySearch.trim() || galleryModeFilter) return 'noWorldsMatchSearch';
+    return galleryMode === 'mine' ? 'noSavedWorlds' : 'noPublicWorlds';
+}
+
 export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang = 'es', user = null, galleryMode = 'public', gallerySearch = '', galleryModeFilter = null, galleryLoading = false, galleryError = null, worldOpenError = null, onRetryOpen, hasNextPage = false, onToggleMine, onSearchChange, onModeFilterChange, onLoadMore, onRetry, createError }) {
     const [mode, setMode] = React.useState('single');
     const [seed, setSeed] = React.useState(() => String(Math.floor(Math.random() * 99999)));
@@ -302,9 +307,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                             ? (L('errorLoadingWorlds'))
                             : galleryLoading
                                 ? (L('loadingWorlds'))
-                                : galleryMode === 'mine'
-                                    ? (L('noSavedWorlds'))
-                                    : (L('noPublicWorlds'))}
+                                : L(galleryEmptyMessageKey({ galleryMode, gallerySearch, galleryModeFilter }))}
                     </div>
                 )}
             </div>
