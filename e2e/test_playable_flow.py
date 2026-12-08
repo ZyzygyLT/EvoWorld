@@ -676,6 +676,7 @@ def test_first_play_tutorial_is_localized_and_remembers_dismissal(running_game):
             dialog = page.get_by_role("dialog", name="Cómo jugar")
             dialog.wait_for()
             assert "La simulación decide por sí sola" in dialog.inner_text()
+            assert "En la Liga de Dinastías" in dialog.inner_text()
             assert "Reclamarlo representa tu participación" in dialog.inner_text()
             page.get_by_role("button", name="Entendido").click()
             assert page.get_by_role("dialog").count() == 0
