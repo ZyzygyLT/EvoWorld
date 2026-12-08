@@ -227,7 +227,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                             <button key={r.name}
                                 style={{ ...btn, fontSize: 11, background: on ? '#1f6feb' : btn.background, opacity: on ? 1 : 0.55 }}
                                 onClick={() => toggleRace(r.name)}
-                                title={`${r.form} · ${L('strength')} ${r.strength}`}>
+                                title={`${raceFormLabel(lang, r.form)} · ${L('strength')} ${r.strength}`}>
                                 {V(r.name)}
                             </button>
                         );
@@ -310,6 +310,13 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             </div>
         </div>
     );
+}
+
+export function raceFormLabel(lang, form) {
+    const key = form === 'civilized' ? 'civilized'
+        : form === 'tribal' ? 'tribal'
+            : form === 'site' ? 'siteSingular' : null;
+    return key ? t(lang, key) : form;
 }
 
 const wrap = { display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '28px 16px', overflowY: 'auto', overflowX: 'hidden', flex: 1, width: '100%', minWidth: 0, boxSizing: 'border-box' };
