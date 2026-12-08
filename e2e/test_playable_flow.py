@@ -1753,3 +1753,35 @@ def test_sidebar_distinguishes_no_active_kingdoms_from_empty_filter(running_game
             }
         finally:
             browser.close()
+
+
+def test_gallery_empty_state_distinguishes_search_and_mode_filters(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            states = page.evaluate("""async () => {
+                const { galleryEmptyMessageKey } = await import('/src/components/StartScreen.jsx');
+                const { t } = await import('/src/i18n.js');
+                return {
+                    mine: galleryEmptyMessageKey({ galleryMode: 'mine' }),
+                    public: galleryEmptyMessageKey({ galleryMode: 'public' }),
+                    search: galleryEmptyMessageKey({ galleryMode: 'mine', gallerySearch: 'Atlantis' }),
+                    mode: galleryEmptyMessageKey({ galleryMode: 'public', galleryModeFilter: 'league' }),
+                    combined: galleryEmptyMessageKey({ galleryMode: 'mine', gallerySearch: 'Atlantis', galleryModeFilter: 'single' }),
+                    en: t('en', 'noWorldsMatchSearch'),
+                    es: t('es', 'noWorldsMatchSearch'),
+                };
+            }""")
+            assert states == {
+                "mine": "noSavedWorlds",
+                "public": "noPublicWorlds",
+                "search": "noWorldsMatchSearch",
+                "mode": "noWorldsMatchSearch",
+                "combined": "noWorldsMatchSearch",
+                "en": "No worlds match your search or filters",
+                "es": "Ningún mundo coincide con la búsqueda o los filtros",
+            }
+        finally:
+            browser.close()
