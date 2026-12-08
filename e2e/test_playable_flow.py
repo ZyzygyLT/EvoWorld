@@ -257,6 +257,15 @@ def test_create_run_leave_restart_and_recover_world(running_game):
 
             connection_status = page.locator('span[role="status"]')
             connection_status.wait_for()
+            page.wait_for_function(
+                """() => {
+                    const status = document.querySelector('span[role="status"]');
+                    return status && ["connected", "conectado"].includes(
+                        status.innerText.trim()
+                    );
+                }""",
+                timeout=15_000,
+            )
             assert connection_status.inner_text() in {"connected", "conectado"}
             page.locator("canvas").first.wait_for()
             assert len(websocket_urls) == 1
