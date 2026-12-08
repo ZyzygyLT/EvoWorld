@@ -3974,3 +3974,34 @@ def test_checkpoint_serializer_rejects_invalid_fallen_records(
     with pytest.raises(ValueError, match=message):
         checkpoint_to_dict(engine)
 
+
+
+@pytest.mark.parametrize("route_kind", ["self", "missing"])
+def test_restore_rejects_invalid_trade_route_references(
+    small_world, races, governments, route_kind
+):
+    """A checkpoint cannot restore a route to self or a missing kingdom."""
+    engine = SimEngine(small_world, races, governments, seed=20261208)
+    state = checkpoint_to_dict(engine)
+    kingdom = state["kingdoms"][0]
+    partner_id = kingdom["id"] if route_kind == "self" else 999999
+    kingdom["trade_routes"] = [partner_id]
+
+    expected = (
+        "no puede tener una ruta comercial consigo mismo"
+        if route_kind == "self"
+        else "referencia un reino inexistente"
+    )
+    with pytest.raises(ValueError, match=expected):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_invalid_trade_route_reference(
+    small_world, races, governments
+):
+    """The serializer must not persist a dangling trade route."""
+    engine = SimEngine(small_world, races, governments, seed=20261208)
+    engine.kingdoms[0].trade_routes.add(999999)
+
+    with pytest.raises(ValueError, match="referencia un reino inexistente"):
+        checkpoint_to_dict(engine)
