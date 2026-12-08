@@ -1513,6 +1513,24 @@ def test_kingdom_panel_culture_and_diplomacy_labels_are_localized(running_game):
             browser.close()
 
 
+def test_trade_route_year_abbreviations_are_localized(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            labels = page.evaluate("""async () => {
+                const { formatYearsShort } = await import('/src/components/StatsPanel.jsx');
+                return {
+                    en: formatYearsShort('en', 24),
+                    es: formatYearsShort('es', 24),
+                };
+            }""")
+            assert labels == {"en": "2yr", "es": "2a"}
+        finally:
+            browser.close()
+
+
 def test_sidebar_control_and_ranking_labels_are_localized(running_game):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
