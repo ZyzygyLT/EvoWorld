@@ -822,6 +822,56 @@ def test_gallery_error_has_accessible_retry_that_reloads_worlds(running_game):
         finally:
             browser.close()
 
+
+def test_player_can_create_and_open_world_with_zero_kingdoms(running_game):
+    token = _register_owner()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page: Page = browser.new_page()
+            page.set_default_timeout(20_000)
+            page.add_init_script(
+                "localStorage.setItem('worldsim_token', "
+                + json.dumps(token)
+                + "); localStorage.setItem('worldsim_lang', 'en'); "
+                + "localStorage.setItem('worldsim_tutorial_done', '1');"
+            )
+            page.goto(WEB_URL, wait_until="networkidle")
+
+            # Map-size and map-style selectors precede the civilized/tribal
+            # counters in the creation form.
+            selects = page.locator("select")
+            selects.nth(2).select_option("0")
+            selects.nth(3).select_option("0")
+            assert page.get_by_text(
+                "No kingdoms will be created. Increase either count above to start with kingdoms."
+            ).is_visible()
+
+            create_button = page.get_by_role(
+                "button", name="🌍 generate & observe"
+            )
+            with page.expect_response(
+                lambda response: response.request.method == "POST"
+                and response.url.split("?", 1)[0].endswith("/api/worlds")
+                and response.status == 200
+            ) as created_response:
+                create_button.click()
+
+            created = created_response.value.json()
+            payload = created_response.value.request.post_data_json
+            assert payload["n_civilized"] == 0
+            assert payload["n_tribal"] == 0
+            assert payload["kingdom_races"] is None
+            assert created["state"]["kingdoms"] == []
+
+            page.locator('span[role="status"]').filter(
+                has_text="connected"
+            ).wait_for()
+            page.locator("canvas").first.wait_for()
+        finally:
+            browser.close()
+
+
 def test_create_world_prompts_for_login_and_preserves_configuration(running_game):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
