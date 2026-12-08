@@ -4033,7 +4033,6 @@ def test_restore_rejects_invalid_trade_tenure_references(
         if partner is None:
             pytest.skip("No hay dos reinos para validar la referencia comercial")
         partner_id = partner["id"]
-        kingdom["trade_routes"] = [partner_id]
         expected = (
             "no corresponde a una ruta activa"
             if invalid_kindred == "orphan"
