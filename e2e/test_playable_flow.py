@@ -1224,12 +1224,12 @@ def test_gallery_load_more_error_retries_current_page_without_resetting(running_
             page.route("**/api/worlds*", gallery_pages)
             page.goto(WEB_URL, wait_until="networkidle")
 
-            page.get_by_role("button", name="Gallery 1 · y0", exact=True).wait_for()
+            page.get_by_role("button", name="Gallery 1 · Year 0", exact=True).wait_for()
             page.get_by_role("button", name="load more").click()
             alert = page.get_by_role("alert")
             alert.wait_for()
             assert "error loading worlds" in alert.inner_text()
-            assert page.get_by_role("button", name="Gallery 1 · y0", exact=True).is_visible()
+            assert page.get_by_role("button", name="Gallery 1 · Year 0", exact=True).is_visible()
             assert requests == {"first_page": 1, "next_page": 1}
 
             with page.expect_response(
@@ -1238,7 +1238,7 @@ def test_gallery_load_more_error_retries_current_page_without_resetting(running_
                 and response.status == 200
             ):
                 alert.get_by_role("button", name="retry").click()
-            page.get_by_role("button", name="Gallery 21 · y0", exact=True).wait_for()
+            page.get_by_role("button", name="Gallery 21 · Year 0", exact=True).wait_for()
             assert requests == {"first_page": 1, "next_page": 2}
         finally:
             browser.close()
