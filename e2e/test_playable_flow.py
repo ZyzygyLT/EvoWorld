@@ -893,7 +893,11 @@ def test_player_can_create_and_reopen_zero_kingdom_world_after_api_restart(runni
             # Leave the world, restart the API against the same SQLite file,
             # then reopen the owner's saved world from the gallery.
             page.get_by_role("button", name="‹ worlds").click()
-            page.get_by_role("button", name=world_name).wait_for()
+            # Newly created worlds are private, so they appear under "my worlds",
+            # not in the public gallery shown by default.
+            page.get_by_role("button", name="my worlds").click()
+            saved_world = page.get_by_role("button").filter(has_text=world_name)
+            saved_world.wait_for()
             old_api = running_game["api"]
             _stop_process(old_api)
             new_api = _start_api(running_game["env"])
@@ -901,7 +905,8 @@ def test_player_can_create_and_reopen_zero_kingdom_world_after_api_restart(runni
             _wait_for_http(f"{API_URL}/api/meta", new_api)
 
             snapshots.clear()
-            page.get_by_role("button", name=world_name).click()
+            saved_world = page.get_by_role("button").filter(has_text=world_name)
+            saved_world.click()
             page.locator('span[role="status"]').filter(
                 has_text="connected"
             ).wait_for()
