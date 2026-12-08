@@ -1426,6 +1426,44 @@ def _validate_trade_route_references(kingdom_records: list[dict[str, Any]]) -> N
                     f"un reino inexistente: {partner_id!r}"
                 )
 
+        kindred = record.get("trader_kindred", {})
+        if not isinstance(kindred, dict):
+            raise ValueError(
+                f"Antigüedad de rutas comerciales inválida para el reino {kingdom_id!r}"
+            )
+        for raw_partner_id, months in kindred.items():
+            if not isinstance(raw_partner_id, str):
+                raise ValueError(
+                    f"Referencia de antigüedad comercial inválida para el reino {kingdom_id!r}"
+                )
+            try:
+                partner_id = int(raw_partner_id)
+            except ValueError as exc:
+                raise ValueError(
+                    f"Referencia de antigüedad comercial inválida para el reino {kingdom_id!r}: "
+                    f"{raw_partner_id!r}"
+                ) from exc
+            if str(partner_id) != raw_partner_id or partner_id < 0:
+                raise ValueError(
+                    f"Referencia de antigüedad comercial inválida para el reino {kingdom_id!r}: "
+                    f"{raw_partner_id!r}"
+                )
+            if partner_id == kingdom_id or partner_id not in kingdom_ids:
+                raise ValueError(
+                    f"La antigüedad comercial del reino {kingdom_id!r} referencia "
+                    f"un reino inválido: {partner_id!r}"
+                )
+            if partner_id not in routes:
+                raise ValueError(
+                    f"La antigüedad comercial del reino {kingdom_id!r} "
+                    f"no corresponde a una ruta activa: {partner_id!r}"
+                )
+            if type(months) is not int or months < 0:
+                raise ValueError(
+                    f"Antigüedad comercial inválida para la ruta "
+                    f"{kingdom_id!r}->{partner_id!r}: {months!r}"
+                )
+
 
 def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     """Reconstruye un SimEngine desde un diccionario de checkpoint.
