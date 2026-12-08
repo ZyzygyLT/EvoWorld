@@ -1236,6 +1236,7 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
 
     # Primera pasada: serializar reinos (sin re-enlazar aún)
     kingdom_dicts = [_serialize_kingdom(k) for k in engine.kingdoms]
+    _validate_trade_route_references(kingdom_dicts)
 
     # Indexar líderes, héroes y notables por ID para re-enlace
     leaders_by_id: dict[int, Leader] = {}
@@ -1397,6 +1398,33 @@ def _kingdom_index_by_id(kingdoms: list[Kingdom]) -> dict[int, Kingdom]:
             )
         indexed[kingdom.id] = kingdom
     return indexed
+
+
+def _validate_trade_route_references(kingdom_records: list[dict[str, Any]]) -> None:
+    """Reject trade routes that point to missing kingdoms or back to self."""
+    kingdom_ids = {record["id"] for record in kingdom_records}
+    for record in kingdom_records:
+        kingdom_id = record["id"]
+        routes = record.get("trade_routes", [])
+        if not isinstance(routes, list):
+            raise ValueError(
+                f"Rutas comerciales inválidas para el reino {kingdom_id!r}"
+            )
+        for partner_id in routes:
+            if type(partner_id) is not int or partner_id < 0:
+                raise ValueError(
+                    f"Referencia comercial inválida para el reino {kingdom_id!r}: "
+                    f"{partner_id!r}"
+                )
+            if partner_id == kingdom_id:
+                raise ValueError(
+                    f"El reino {kingdom_id!r} no puede tener una ruta comercial consigo mismo"
+                )
+            if partner_id not in kingdom_ids:
+                raise ValueError(
+                    f"La ruta comercial del reino {kingdom_id!r} referencia "
+                    f"un reino inexistente: {partner_id!r}"
+                )
 
 
 def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
@@ -1691,6 +1719,7 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
 
     # --- Reconstruir guerras (después de los reinos) ---
     kingdoms_by_id = _kingdom_index_by_id(engine.kingdoms)
+    _validate_trade_route_references(encoded_kingdoms)
     encoded_wars = state.get("wars", [])
     if not isinstance(encoded_wars, list):
         raise ValueError("Lista de guerras inválida en checkpoint")
