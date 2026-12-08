@@ -285,7 +285,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                             <button key={w.id} style={{ ...btn, fontSize: 12, margin: '0 6px 6px 0' }}
                                 onClick={() => onOpen(w.id)}
                                 title={`${L('seed')} ${w.seed} · ${w.months_simulated} ${L('monthsShort')}`}>
-                                {w.mode === 'league' ? '👑 ' : ''}{w.name} · ${L('year')} ${Math.floor(w.months_simulated / 12)}
+                                {w.mode === 'league' ? '👑 ' : ''}{w.name} · {L('year')} {Math.floor(w.months_simulated / 12)}
                             </button>
                         ))}
                         {hasNextPage && (
