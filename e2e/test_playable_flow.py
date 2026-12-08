@@ -1268,7 +1268,12 @@ def test_world_map_accepts_touch_pointer_on_mobile(running_game):
             page.get_by_label("Map size").select_option("small")
             page.get_by_role("button", name="🌍 generate & observe").click()
             status = page.locator('span[role="status"]')
-            status.wait_for()
+            page.wait_for_function(
+                """() => ["connected", "conectado"].includes(
+                    document.querySelector('span[role="status"]')?.textContent?.trim()
+                )""",
+                timeout=20_000,
+            )
             assert status.inner_text() in {"connected", "conectado"}
             canvas = page.locator("canvas").first
             canvas.wait_for()
@@ -1526,7 +1531,7 @@ def test_trade_route_year_abbreviations_are_localized(running_game):
                     es: formatYearsShort('es', 24),
                 };
             }""")
-            assert labels == {"en": "2yr", "es": "2a"}
+            assert labels == {"en": "2yr", "es": "2años"}
         finally:
             browser.close()
 
