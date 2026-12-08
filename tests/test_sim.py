@@ -260,3 +260,23 @@ def test_world_can_start_without_kingdoms(small_world, races, governments):
     engine.tick()
     assert engine.month == 1
     assert engine.kingdoms == []
+
+def test_world_without_kingdoms_can_still_spawn_and_process_beasts(small_world, races, governments):
+    """Beast simulation remains available when both kingdom counts are zero."""
+    from worldsim.sim.engine import SimEngine
+
+    engine = SimEngine(
+        small_world,
+        races,
+        governments,
+        seed=42,
+        n_civilized=0,
+        n_tribal=0,
+        n_beasts=1,
+    )
+
+    assert engine.kingdoms == []
+    assert len(engine.beasts) == 1
+    engine.tick()
+    assert engine.month == 1
+    assert engine.kingdoms == []
