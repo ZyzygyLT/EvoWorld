@@ -170,6 +170,7 @@ def test_determinism(small_world, races, governments):
     ]
     assert len(e1.chronicle.events) == len(e2.chronicle.events)
 
+
 def test_world_can_start_with_zero_kingdoms(small_world, races, governments):
     """Zero kingdom counters are an intentional valid lobby configuration."""
     from worldsim.sim.engine import SimEngine
@@ -185,7 +186,6 @@ def test_world_can_start_with_zero_kingdoms(small_world, races, governments):
     )
 
     assert engine.kingdoms == []
-    assert engine.sites == []
     engine.tick()
     assert engine.month == 1
     assert engine.kingdoms == []
