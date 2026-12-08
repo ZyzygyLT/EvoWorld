@@ -1565,3 +1565,30 @@ def test_sidebar_world_records_are_localized(running_game):
             ]
         finally:
             browser.close()
+
+def test_map_layer_controls_are_localized(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            labels = page.evaluate("""async () => {
+                const { t } = await import('/src/i18n.js');
+                const keys = [
+                    'mapLayerBiome', 'mapLayerRealms',
+                    'mapLayerPolitical', 'mapLayerBattles', 'fitView',
+                ];
+                return {
+                    en: keys.map(key => t('en', key)),
+                    es: keys.map(key => t('es', key)),
+                };
+            }""")
+            assert labels["en"] == [
+                "Biome", "Realms", "Political", "Battles", "F = re-fit",
+            ]
+            assert labels["es"] == [
+                "Biomas", "Reinos", "Política", "Batallas", "F = encuadrar",
+            ]
+        finally:
+            browser.close()
+
