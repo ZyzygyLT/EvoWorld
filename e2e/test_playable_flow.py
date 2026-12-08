@@ -1592,3 +1592,21 @@ def test_map_layer_controls_are_localized(running_game):
         finally:
             browser.close()
 
+def test_race_form_tooltips_are_localized(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            labels = page.evaluate("""async () => {
+                const { raceFormLabel } = await import('/src/components/StartScreen.jsx');
+                const forms = ['civilized', 'tribal', 'site'];
+                return {
+                    en: forms.map(form => raceFormLabel('en', form)),
+                    es: forms.map(form => raceFormLabel('es', form)),
+                };
+            }""")
+            assert labels["en"] == ["CIVILIZED", "TRIBAL", "site"]
+            assert labels["es"] == ["CIVILIZADO", "TRIBAL", "sitio"]
+        finally:
+            browser.close()
