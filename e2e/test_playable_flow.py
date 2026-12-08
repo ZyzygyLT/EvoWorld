@@ -1819,3 +1819,33 @@ def test_race_selection_keeps_required_civilized_and_tribal_forms(running_game):
             }
         finally:
             browser.close()
+
+
+def test_manual_kingdom_races_match_slot_form_and_random_fallback(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            result = page.evaluate("""async () => {
+                const { kingdomRaceOptions, resolveKingdomRaceAssignments } = await import('/src/components/StartScreen.jsx');
+                const enabled = [
+                    {name: 'Human', form: 'civilized'},
+                    {name: 'Elf', form: 'civilized'},
+                    {name: 'Orc', form: 'tribal'},
+                    {name: 'Goblin', form: 'tribal'},
+                    {name: 'Giant', form: 'site'},
+                ];
+                return {
+                    civilized: kingdomRaceOptions(enabled, 'civilized').map(r => r.name),
+                    tribal: kingdomRaceOptions(enabled, 'tribal').map(r => r.name),
+                    assignments: resolveKingdomRaceAssignments(['Elf', '', 'Goblin', ''], 2, enabled),
+                };
+            }""")
+            assert result == {
+                "civilized": ["Human", "Elf"],
+                "tribal": ["Orc", "Goblin"],
+                "assignments": ["Elf", "Human", "Goblin", "Orc"],
+            }
+        finally:
+            browser.close()
