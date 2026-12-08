@@ -218,3 +218,24 @@ def test_ending_primary_war_preserves_relation_for_active_cobelligerent(engine):
     assert primary in ongoing.cobelligerents_b
     assert engine.get_relation(primary, enemy) == Relation.WAR
 
+
+
+def test_world_can_start_without_kingdoms(small_world, races, governments):
+    """Zero kingdom counters must produce a valid, advanceable empty world."""
+    from worldsim.sim.engine import SimEngine
+
+    engine = SimEngine(
+        small_world,
+        races,
+        governments,
+        seed=20261208,
+        n_civilized=0,
+        n_tribal=0,
+        n_beasts=0,
+    )
+
+    assert engine.kingdoms == []
+    assert engine.territory_map().shape == (50, 100)
+    engine.tick()
+    assert engine.month == 1
+    assert engine.kingdoms == []
