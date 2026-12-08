@@ -1672,3 +1672,34 @@ def test_map_biome_labels_use_localized_vocabulary(running_game):
             ]
         finally:
             browser.close()
+
+def test_error_boundary_actions_are_localized(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            for lang, expected in [
+                ("en", ["Something went wrong", "Try again", "Reload page"]),
+                ("es", ["Algo salió mal", "Reintentar", "Recargar página"]),
+            ]:
+                labels = page.evaluate("""async (lang) => {
+                    localStorage.setItem('worldsim_lang', lang);
+                    const React = await import('react');
+                    const { createRoot } = await import('react-dom/client');
+                    const { default: ErrorBoundary } = await import('/src/components/ErrorBoundary.jsx');
+                    function Broken() { throw new Error('test failure'); }
+                    const host = document.createElement('div');
+                    document.body.appendChild(host);
+                    createRoot(host).render(React.createElement(
+                        ErrorBoundary, null, React.createElement(Broken)
+                    ));
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                    const result = [...host.querySelectorAll('button')].map(node => node.textContent.trim());
+                    result.unshift(host.querySelector('div div')?.textContent?.trim());
+                    host.remove();
+                    return result;
+                }""", lang)
+                assert labels == expected
+        finally:
+            browser.close()
