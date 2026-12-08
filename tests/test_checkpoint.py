@@ -4036,7 +4036,7 @@ def test_restore_rejects_invalid_trade_tenure_references(
         expected = (
             "no corresponde a una ruta activa"
             if invalid_kindred == "orphan"
-            else "Antigüedad comercial inválida"
+            else "antigüedad comercial del reino"
         )
 
     months = -1 if invalid_kindred == "negative_months" else 0
