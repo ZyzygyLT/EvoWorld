@@ -1840,12 +1840,14 @@ def test_manual_kingdom_races_match_slot_form_and_random_fallback(running_game):
                     civilized: kingdomRaceOptions(enabled, 'civilized').map(r => r.name),
                     tribal: kingdomRaceOptions(enabled, 'tribal').map(r => r.name),
                     assignments: resolveKingdomRaceAssignments(['Elf', '', 'Goblin', ''], 2, enabled),
+                    afterCountChange: resolveKingdomRaceAssignments(['Orc', 'Human'], 1, enabled),
                 };
             }""")
             assert result == {
                 "civilized": ["Human", "Elf"],
                 "tribal": ["Orc", "Goblin"],
                 "assignments": ["Elf", "Human", "Goblin", "Orc"],
+                "afterCountChange": ["Human", "Human"],
             }
         finally:
             browser.close()
