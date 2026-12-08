@@ -823,8 +823,25 @@ def test_gallery_error_has_accessible_retry_that_reloads_worlds(running_game):
             browser.close()
 
 
-def test_player_can_create_and_open_world_with_zero_kingdoms(running_game):
+def test_player_can_create_and_reopen_zero_kingdom_world_after_api_restart(running_game):
     token = _register_owner()
+    world_name = "Empty Kingdom World"
+    snapshots: list[dict] = []
+
+    def record_socket(socket):
+        if "/api/ws/" not in socket.url:
+            return
+
+        def record_frame(frame):
+            try:
+                payload = json.loads(frame)
+            except (TypeError, ValueError):
+                return
+            if payload.get("type") == "tick":
+                snapshots.append(payload)
+
+        socket.on("framereceived", record_frame)
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
@@ -836,10 +853,10 @@ def test_player_can_create_and_open_world_with_zero_kingdoms(running_game):
                 + "); localStorage.setItem('worldsim_lang', 'en'); "
                 + "localStorage.setItem('worldsim_tutorial_done', '1');"
             )
+            page.on("websocket", record_socket)
             page.goto(WEB_URL, wait_until="networkidle")
 
-            # Map-size and map-style selectors precede the civilized/tribal
-            # counters in the creation form.
+            page.get_by_placeholder("e.g. The Shattered Vale").fill(world_name)
             selects = page.locator("select")
             selects.nth(2).select_option("0")
             selects.nth(3).select_option("0")
@@ -847,15 +864,14 @@ def test_player_can_create_and_open_world_with_zero_kingdoms(running_game):
                 "No kingdoms will be created. Increase either count above to start with kingdoms."
             ).is_visible()
 
-            create_button = page.get_by_role(
-                "button", name="🌍 generate & observe"
-            )
             with page.expect_response(
                 lambda response: response.request.method == "POST"
                 and response.url.split("?", 1)[0].endswith("/api/worlds")
                 and response.status == 200
             ) as created_response:
-                create_button.click()
+                page.get_by_role(
+                    "button", name="🌍 generate & observe"
+                ).click()
 
             created = created_response.value.json()
             payload = created_response.value.request.post_data_json
@@ -870,8 +886,46 @@ def test_player_can_create_and_open_world_with_zero_kingdoms(running_game):
                 has_text="connected"
             ).wait_for()
             page.locator("canvas").first.wait_for()
+            page.wait_for_function(
+                "() => document.querySelector('span[role=\\"status\\"]')?.innerText.trim() === 'connected'"
+            )
+            assert snapshots, "the initial world snapshot must arrive over WebSocket"
+            assert snapshots[-1]["kingdoms"] == []
+            assert len(snapshots[-1]["beasts"]) == payload["n_beasts"]
+
+            # Leave the world, restart the API against the same SQLite file,
+            # then reopen the owner's saved world from the gallery.
+            page.get_by_role("button", name="‹ worlds").click()
+            page.get_by_role("button", name=world_name).wait_for()
+            old_api = running_game["api"]
+            _stop_process(old_api)
+            new_api = _start_api(running_game["env"])
+            running_game["api"] = new_api
+            _wait_for_http(f"{API_URL}/api/meta", new_api)
+
+            snapshots.clear()
+            page.get_by_role("button", name=world_name).click()
+            page.locator('span[role="status"]').filter(
+                has_text="connected"
+            ).wait_for()
+            page.locator("canvas").first.wait_for()
+            page.wait_for_function(
+                "() => document.querySelector('span[role=\\"status\\"]')?.innerText.trim() === 'connected'"
+            )
+            page.wait_for_function(
+                "() => window.__zeroKingdomSnapshotReady === true",
+                timeout=1_000,
+            ) if False else None
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not snapshots:
+                page.wait_for_timeout(100)
+            assert snapshots, "reopened world must send a fresh WebSocket snapshot"
+            recovered = snapshots[0]
+            assert recovered["kingdoms"] == []
+            assert len(recovered["beasts"]) == payload["n_beasts"]
         finally:
             browser.close()
+
 
 
 def test_create_world_prompts_for_login_and_preserves_configuration(running_game):
