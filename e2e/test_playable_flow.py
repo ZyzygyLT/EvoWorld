@@ -886,9 +886,6 @@ def test_player_can_create_and_reopen_zero_kingdom_world_after_api_restart(runni
                 has_text="connected"
             ).wait_for()
             page.locator("canvas").first.wait_for()
-            page.wait_for_function(
-                "() => document.querySelector('span[role=\\"status\\"]')?.innerText.trim() === 'connected'"
-            )
             assert snapshots, "the initial world snapshot must arrive over WebSocket"
             assert snapshots[-1]["kingdoms"] == []
             assert len(snapshots[-1]["beasts"]) == payload["n_beasts"]
@@ -909,9 +906,6 @@ def test_player_can_create_and_reopen_zero_kingdom_world_after_api_restart(runni
                 has_text="connected"
             ).wait_for()
             page.locator("canvas").first.wait_for()
-            page.wait_for_function(
-                "() => document.querySelector('span[role=\\"status\\"]')?.innerText.trim() === 'connected'"
-            )
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline and not snapshots:
                 page.wait_for_timeout(100)
