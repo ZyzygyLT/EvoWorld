@@ -4005,3 +4005,54 @@ def test_checkpoint_serializer_rejects_invalid_trade_route_reference(
 
     with pytest.raises(ValueError, match="referencia un reino inexistente"):
         checkpoint_to_dict(engine)
+
+
+
+@pytest.mark.parametrize("invalid_kindred", ["self", "missing", "orphan", "negative_months"])
+def test_restore_rejects_invalid_trade_tenure_references(
+    small_world, races, governments, invalid_kindred
+):
+    """Trade tenure must refer to a valid active route and nonnegative months."""
+    engine = SimEngine(small_world, races, governments, seed=20261208)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = state["kingdoms"][0]
+
+    if invalid_kindred == "self":
+        partner_id = kingdom["id"]
+        expected = "referencia un reino inválido"
+    elif invalid_kindred == "missing":
+        partner_id = 999999
+        expected = "referencia un reino inválido"
+    else:
+        partner = next(
+            (item for item in state["kingdoms"] if item["id"] != kingdom["id"]),
+            None,
+        )
+        if partner is None:
+            pytest.skip("No hay dos reinos para validar la referencia comercial")
+        partner_id = partner["id"]
+        kingdom["trade_routes"] = [partner_id]
+        expected = (
+            "no corresponde a una ruta activa"
+            if invalid_kindred == "orphan"
+            else "Antigüedad comercial inválida"
+        )
+
+    months = -1 if invalid_kindred == "negative_months" else 0
+    kingdom["trader_kindred"] = {str(partner_id): months}
+
+    with pytest.raises(ValueError, match=expected):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_dangling_trade_tenure_reference(
+    small_world, races, governments
+):
+    """The serializer must not persist tenure for a nonexistent trade partner."""
+    engine = SimEngine(small_world, races, governments, seed=20261208)
+    engine.kingdoms[0].trader_kindred[999999] = 3
+
+    with pytest.raises(ValueError, match="referencia un reino inválido"):
+        checkpoint_to_dict(engine)
