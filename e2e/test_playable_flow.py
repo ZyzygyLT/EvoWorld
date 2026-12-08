@@ -861,8 +861,10 @@ def test_player_can_create_and_open_world_with_zero_kingdoms(running_game):
             payload = created_response.value.request.post_data_json
             assert payload["n_civilized"] == 0
             assert payload["n_tribal"] == 0
+            assert payload["n_beasts"] == 2
             assert payload["kingdom_races"] is None
             assert created["state"]["kingdoms"] == []
+            assert len(created["state"]["beasts"]) == payload["n_beasts"]
 
             page.locator('span[role="status"]').filter(
                 has_text="connected"
