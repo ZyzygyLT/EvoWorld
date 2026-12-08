@@ -2,6 +2,10 @@ import React from 'react';
 import { t, vocab, techName, renderEvent, TECH_BRANCH, BRANCH_COLORS } from '../i18n.js';
 import PopulationChart from './PopulationChart.jsx';
 
+export function formatYearsShort(lang, months) {
+    return `${Math.floor(months / 12)}${t(lang, 'yearsShort')}`;
+}
+
 const REL_COLORS = { ALLIANCE: '#3fb950', PEACE: '#8b949e', TENSION: '#d29922', WAR: '#f85149' };
 
 const TABS = [
@@ -75,7 +79,7 @@ function StatsPanelInner({ stats, govDesc, onClose, claimable, claimedBy, onClai
                                 <div style={sectionLabel}>{t(lang, 'tradeRoutes')}</div>
                                 {stats.trade_routes.map(r => (
                                     <div key={r.partner_id} style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-                                        <span style={{ ...dot, background: `rgb(${r.color[0]},${r.color[1]},${r.color[2]})` }} /><span>↔ {r.partner}</span><span style={{ color: '#8b949e', fontSize: 10 }}>{Math.floor(r.months / 12)}y</span>
+                                        <span style={{ ...dot, background: `rgb(${r.color[0]},${r.color[1]},${r.color[2]})` }} /><span>↔ {r.partner}</span><span style={{ color: '#8b949e', fontSize: 10 }}>{formatYearsShort(lang, r.months)}</span>
                                     </div>
                                 ))}
                             </div>
