@@ -1610,3 +1610,31 @@ def test_race_form_tooltips_are_localized(running_game):
             assert labels["es"] == ["CIVILIZADO", "TRIBAL", "sitio"]
         finally:
             browser.close()
+
+def test_map_era_labels_use_localized_vocabulary(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            labels = page.evaluate("""async () => {
+                const { vocab } = await import('/src/i18n.js');
+                const eras = [
+                    'Stone Age', 'Bronze Age', 'Iron Age', 'Classical Era',
+                    'Medieval Era', 'Renaissance', 'Enlightenment',
+                ];
+                return {
+                    en: eras.map(era => vocab('en', era)),
+                    es: eras.map(era => vocab('es', era)),
+                };
+            }""")
+            assert labels["en"] == [
+                "Stone Age", "Bronze Age", "Iron Age", "Classical Era",
+                "Medieval Era", "Renaissance", "Enlightenment",
+            ]
+            assert labels["es"] == [
+                "Edad de Piedra", "Edad de Bronce", "Edad de Hierro",
+                "Era Clásica", "Era Medieval", "Renacimiento", "Ilustración",
+            ]
+        finally:
+            browser.close()
