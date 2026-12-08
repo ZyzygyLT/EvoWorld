@@ -187,7 +187,9 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                     {Array.from({ length: totalKingdoms }).map((_, i) => {
                         const isCiv = i < nCiv;
-                        const race = kingdomRaces[i];
+                        const slotForm = isCiv ? 'civilized' : 'tribal';
+                        const assignedRace = kingdomRaces[i];
+                        const race = kingdomRaceOptions(civPool, slotForm).some(r => r.name === assignedRace) ? assignedRace : '';
                         return (
                             <div key={i} style={{
                                 display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
@@ -325,9 +327,9 @@ export function kingdomRaceOptions(enabledRaces, form) {
 
 export function resolveKingdomRaceAssignments(assignments, nCiv, enabledRaces) {
     return assignments.map((name, index) => {
-        if (name) return name;
         const form = index < nCiv ? 'civilized' : 'tribal';
-        return kingdomRaceOptions(enabledRaces, form)[0]?.name;
+        const options = kingdomRaceOptions(enabledRaces, form);
+        return options.some(r => r.name === name) ? name : options[0]?.name;
     }).filter(Boolean);
 }
 
