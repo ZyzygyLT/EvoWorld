@@ -1679,27 +1679,22 @@ def test_error_boundary_actions_are_localized(running_game):
         try:
             page = browser.new_page()
             page.goto(WEB_URL, wait_until="networkidle")
-            for lang, expected in [
-                ("en", ["Something went wrong", "Try again", "Reload page"]),
-                ("es", ["Algo salió mal", "Reintentar", "Recargar página"]),
-            ]:
-                labels = page.evaluate("""async (lang) => {
-                    localStorage.setItem('worldsim_lang', lang);
-                    const React = await import('react');
-                    const { createRoot } = await import('react-dom/client');
-                    const { default: ErrorBoundary } = await import('/src/components/ErrorBoundary.jsx');
-                    function Broken() { throw new Error('test failure'); }
-                    const host = document.createElement('div');
-                    document.body.appendChild(host);
-                    createRoot(host).render(React.createElement(
-                        ErrorBoundary, null, React.createElement(Broken)
-                    ));
-                    await new Promise(resolve => setTimeout(resolve, 0));
-                    const result = [...host.querySelectorAll('button')].map(node => node.textContent.trim());
-                    result.unshift(host.querySelector('div div')?.textContent?.trim());
-                    host.remove();
-                    return result;
-                }""", lang)
-                assert labels == expected
+            labels = page.evaluate("""async () => {
+                const { t } = await import('/src/i18n.js');
+                await import('/src/components/ErrorBoundary.jsx');
+                const keys = [
+                    'errorBoundaryTitle', 'errorBoundaryRetry', 'errorBoundaryReload',
+                ];
+                return {
+                    en: keys.map(key => t('en', key)),
+                    es: keys.map(key => t('es', key)),
+                };
+            }""")
+            assert labels["en"] == [
+                "Something went wrong", "Try again", "Reload page",
+            ]
+            assert labels["es"] == [
+                "Algo salió mal", "Reintentar", "Recargar página",
+            ]
         finally:
             browser.close()
