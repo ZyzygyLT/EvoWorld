@@ -1722,3 +1722,34 @@ def test_error_boundary_actions_are_localized(running_game):
             ]
         finally:
             browser.close()
+
+
+def test_sidebar_distinguishes_no_active_kingdoms_from_empty_filter(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            states = page.evaluate("""async () => {
+                const { rankingEmptyMessageKey } = await import('/src/components/Sidebar.jsx');
+                const { t } = await import('/src/i18n.js');
+                const emptyWorld = { kingdoms: [] };
+                const extinctWorld = { kingdoms: [{ sites: [] }] };
+                const filteredWorld = { kingdoms: [{ sites: [{ name: 'Dawnkeep' }] }] };
+                return {
+                    empty: rankingEmptyMessageKey(emptyWorld),
+                    extinct: rankingEmptyMessageKey(extinctWorld),
+                    filtered: rankingEmptyMessageKey(filteredWorld),
+                    en: t('en', 'noActiveKingdoms'),
+                    es: t('es', 'noActiveKingdoms'),
+                };
+            }""")
+            assert states == {
+                "empty": "noActiveKingdoms",
+                "extinct": "noActiveKingdoms",
+                "filtered": "noKingdomsFilter",
+                "en": "No active kingdoms in this world",
+                "es": "No hay reinos activos en este mundo",
+            }
+        finally:
+            browser.close()
