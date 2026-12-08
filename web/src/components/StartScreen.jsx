@@ -230,6 +230,7 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                         const on = races === null || races.includes(r.name);
                         return (
                             <button key={r.name}
+                                disabled={on && !canDisableRaceSelection(races, meta?.races ?? [], r.name)}
                                 style={{ ...btn, fontSize: 11, background: on ? '#1f6feb' : btn.background, opacity: on ? 1 : 0.55 }}
                                 onClick={() => toggleRace(r.name)}
                                 title={`${raceFormLabel(lang, r.form)} · ${L('strength')} ${r.strength}`}>
@@ -237,6 +238,9 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
                             </button>
                         );
                     })}
+                </div>
+                <div style={{ fontSize: 10, color: '#8b949e', marginTop: 6, textAlign: 'center' }}>
+                    {L('requiredRaceTypes')}
                 </div>
             </div>
 
@@ -313,6 +317,14 @@ export default function StartScreen({ worlds, meta, busy, onCreate, onOpen, lang
             </div>
         </div>
     );
+}
+
+export function canDisableRaceSelection(races, allRaces, targetName) {
+    const target = allRaces.find(r => r.name === targetName);
+    if (!target || !['civilized', 'tribal'].includes(target.form)) return true;
+    const enabledNames = new Set(races === null ? allRaces.map(r => r.name) : races);
+    const enabledOfForm = allRaces.filter(r => r.form === target.form && enabledNames.has(r.name));
+    return enabledOfForm.length > 1;
 }
 
 export function raceFormLabel(lang, form) {
