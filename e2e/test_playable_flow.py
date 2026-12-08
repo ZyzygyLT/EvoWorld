@@ -1847,7 +1847,7 @@ def test_manual_kingdom_races_match_slot_form_and_random_fallback(running_game):
                 "civilized": ["Human", "Elf"],
                 "tribal": ["Orc", "Goblin"],
                 "assignments": ["Elf", "Human", "Goblin", "Orc"],
-                "afterCountChange": ["Human", "Human"],
+                "afterCountChange": ["Human", "Orc"],
             }
         finally:
             browser.close()
