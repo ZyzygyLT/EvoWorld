@@ -912,10 +912,6 @@ def test_player_can_create_and_reopen_zero_kingdom_world_after_api_restart(runni
             page.wait_for_function(
                 "() => document.querySelector('span[role=\\"status\\"]')?.innerText.trim() === 'connected'"
             )
-            page.wait_for_function(
-                "() => window.__zeroKingdomSnapshotReady === true",
-                timeout=1_000,
-            ) if False else None
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline and not snapshots:
                 page.wait_for_timeout(100)
