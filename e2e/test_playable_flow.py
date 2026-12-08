@@ -1785,3 +1785,37 @@ def test_gallery_empty_state_distinguishes_search_and_mode_filters(running_game)
             }
         finally:
             browser.close()
+
+
+def test_race_selection_keeps_required_civilized_and_tribal_forms(running_game):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(WEB_URL, wait_until="networkidle")
+            result = page.evaluate("""async () => {
+                const { canDisableRaceSelection } = await import('/src/components/StartScreen.jsx');
+                const races = [
+                    {name: 'Human', form: 'civilized'},
+                    {name: 'Elf', form: 'civilized'},
+                    {name: 'Orc', form: 'tribal'},
+                    {name: 'Goblin', form: 'tribal'},
+                    {name: 'Giant', form: 'site'},
+                ];
+                return {
+                    lastCivilized: canDisableRaceSelection(['Human', 'Orc', 'Goblin', 'Giant'], races, 'Human'),
+                    oneOfTwoCivilized: canDisableRaceSelection(['Human', 'Elf', 'Orc', 'Goblin'], races, 'Human'),
+                    lastTribal: canDisableRaceSelection(['Human', 'Elf', 'Orc', 'Giant'], races, 'Orc'),
+                    siteRace: canDisableRaceSelection(['Human', 'Elf', 'Orc', 'Goblin', 'Giant'], races, 'Giant'),
+                    allEnabledLastCivilized: canDisableRaceSelection(null, races, 'Human'),
+                };
+            }""")
+            assert result == {
+                "lastCivilized": False,
+                "oneOfTwoCivilized": True,
+                "lastTribal": False,
+                "siteRace": True,
+                "allEnabledLastCivilized": True,
+            }
+        finally:
+            browser.close()
