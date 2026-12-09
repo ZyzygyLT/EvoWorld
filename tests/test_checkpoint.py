@@ -4123,3 +4123,40 @@ def test_restore_rejects_orphan_figure_with_missing_kingdom(
 
     with pytest.raises(ValueError, match="referencia un reino inexistente"):
         engine_from_checkpoint(state)
+
+@pytest.mark.parametrize("figure_kind", ["leader", "hero", "notable"])
+def test_restore_rejects_figure_not_linked_from_its_kingdom(
+    small_world, races, governments, figure_kind
+):
+    """A figure cannot remain in the checkpoint without a kingdom back-reference."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    kingdom_id = state["kingdoms"][0]["id"]
+
+    if figure_kind == "leader":
+        records_key, counter_key = "leaders", "_next_leader_id"
+        assert state[records_key], "El motor de prueba debe generar al menos un líder"
+        orphan = dict(state[records_key][0])
+    elif figure_kind == "hero":
+        records_key, counter_key = "heroes", "_next_hero_id"
+        orphan = {
+            "name": "Unlinked hero", "strength": 1.0, "battle_deeds": [],
+        }
+    else:
+        records_key, counter_key = "notables", "_next_notable_id"
+        orphan = {
+            "name": "Unlinked notable", "role": "warlord",
+            "ambition": 0.5, "piety": 0.5, "greed": 0.5,
+            "born_month": 0, "died_month": None,
+        }
+
+    orphan.update({
+        "id": state[counter_key],
+        "kingdom_id": kingdom_id,
+    })
+    state[records_key].append(orphan)
+    state[counter_key] += 1
+
+    with pytest.raises(ValueError, match="no está asociado a un reino"):
+        engine_from_checkpoint(state)
+
