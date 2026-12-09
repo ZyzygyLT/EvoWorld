@@ -1784,6 +1784,20 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
 
     # --- Reconstruir guerras (después de los reinos) ---
     kingdoms_by_id = _kingdom_index_by_id(engine.kingdoms)
+    # Las figuras serializadas son entidades activas vinculadas a un reino.
+    # A diferencia de los eventos históricos, no deben sobrevivir huérfanas.
+    for entity_name, entities in (
+        ("líder", leaders_by_id),
+        ("héroe", heroes_by_id),
+        ("notable", notables_by_id),
+    ):
+        for entity in entities.values():
+            if entity.kingdom_id not in kingdoms_by_id:
+                raise ValueError(
+                    f"El {entity_name} {entity.id!r} referencia un reino inexistente: "
+                    f"{entity.kingdom_id!r}"
+                )
+
     _validate_trade_route_references(encoded_kingdoms)
     encoded_wars = state.get("wars", [])
     if not isinstance(encoded_wars, list):
