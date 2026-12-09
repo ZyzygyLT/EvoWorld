@@ -4087,3 +4087,20 @@ def test_restore_rejects_nonreciprocal_trade_relationships(
     }[invalid_relation]
     with pytest.raises(ValueError, match=expected):
         engine_from_checkpoint(state)
+
+def test_restore_rejects_orphan_figure_with_missing_kingdom(
+    small_world, races, governments
+):
+    """Active figure records cannot point to a kingdom absent from the checkpoint."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    assert state["leaders"], "El motor de prueba debe generar al menos un líder"
+
+    orphan = dict(state["leaders"][0])
+    orphan["id"] = state["_next_leader_id"]
+    orphan["kingdom_id"] = max(kingdom["id"] for kingdom in state["kingdoms"]) + 1000
+    state["leaders"].append(orphan)
+    state["_next_leader_id"] += 1
+
+    with pytest.raises(ValueError, match="referencia un reino inexistente"):
+        engine_from_checkpoint(state)
