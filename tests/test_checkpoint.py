@@ -4055,3 +4055,31 @@ def test_checkpoint_serializer_rejects_dangling_trade_tenure_reference(
 
     with pytest.raises(ValueError, match="referencia un reino inválido"):
         checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize("invalid_relation", ["one_way", "missing_tenure", "unequal_tenure"])
+def test_restore_rejects_nonreciprocal_trade_relationships(
+    small_world, races, governments, invalid_relation
+):
+    """Active routes and their tenure must agree at both kingdom endpoints."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    if len(state["kingdoms"]) < 2:
+        pytest.skip("Se necesitan dos reinos para validar la reciprocidad comercial")
+    first, second = state["kingdoms"][:2]
+    first_id, second_id = first["id"], second["id"]
+    first["trade_routes"] = [second_id]
+    second["trade_routes"] = [] if invalid_relation == "one_way" else [first_id]
+    first["trader_kindred"] = {str(second_id): 7}
+    second["trader_kindred"] = (
+        {} if invalid_relation == "missing_tenure"
+        else {str(first_id): 8 if invalid_relation == "unequal_tenure" else 7}
+    )
+
+    expected = {
+        "one_way": "no tiene una referencia recíproca",
+        "missing_tenure": "Falta la antigüedad comercial recíproca",
+        "unequal_tenure": "La antigüedad comercial no coincide",
+    }[invalid_relation]
+    with pytest.raises(ValueError, match=expected):
+        engine_from_checkpoint(state)
