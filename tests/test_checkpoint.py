@@ -4160,3 +4160,35 @@ def test_restore_rejects_figure_not_linked_from_its_kingdom(
     with pytest.raises(ValueError, match="no está asociado a un reino"):
         engine_from_checkpoint(state)
 
+@pytest.mark.parametrize("corruption", ["flag_without_war", "active_war_without_flags"])
+def test_restore_rejects_inconsistent_kingdom_war_participation(
+    small_world, races, governments, corruption
+):
+    """Kingdom at_war flags must match participation in active war records."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    first, second = state["kingdoms"][:2]
+
+    if corruption == "flag_without_war":
+        first["at_war"] = True
+    else:
+        state["wars"].append({
+            "id": state["_next_war_id"],
+            "side_a_id": first["id"],
+            "side_b_id": second["id"],
+            "start_month": state["month"],
+            "name": "Integrity test war",
+            "cause": "test",
+            "end_month": None,
+            "victor_id": None,
+            "battles": 0,
+            "total_dead": 0,
+            "battle_sites": [],
+            "cobelligerents_a": [],
+            "cobelligerents_b": [],
+        })
+        state["_next_war_id"] += 1
+
+    with pytest.raises(ValueError, match="Estado de guerra inconsistente"):
+        engine_from_checkpoint(state)
+
