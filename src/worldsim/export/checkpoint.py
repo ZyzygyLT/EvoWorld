@@ -1798,6 +1798,31 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
                     f"{entity.kingdom_id!r}"
                 )
 
+    # Toda figura activa serializada debe estar enlazada desde su reino.
+    # Evita conservar registros válidos por ID pero desconectados del estado.
+    referenced_leaders = {
+        kingdom.leader.id for kingdom in engine.kingdoms
+        if kingdom.leader is not None
+    }
+    referenced_heroes = {
+        kingdom.hero.id for kingdom in engine.kingdoms
+        if kingdom.hero is not None
+    }
+    referenced_notables = {
+        notable.id for kingdom in engine.kingdoms for notable in kingdom.notables
+    }
+    for entity_name, entities, referenced_ids in (
+        ("líder", leaders_by_id, referenced_leaders),
+        ("héroe", heroes_by_id, referenced_heroes),
+        ("notable", notables_by_id, referenced_notables),
+    ):
+        unlinked_ids = set(entities) - referenced_ids
+        if unlinked_ids:
+            entity_id = min(unlinked_ids)
+            raise ValueError(
+                f"El {entity_name} {entity_id!r} no está asociado a un reino"
+            )
+
     _validate_trade_route_references(encoded_kingdoms)
     encoded_wars = state.get("wars", [])
     if not isinstance(encoded_wars, list):
