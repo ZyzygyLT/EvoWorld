@@ -1253,6 +1253,7 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
 
     # Serializar guerras (por ID de reino)
     war_dicts = [_serialize_war(w) for w in engine.wars]
+    _validate_war_participation(kingdom_dicts, war_dicts)
 
     # Serializar bestias
     beast_dicts = [_serialize_beast(b) for b in engine.beasts]
@@ -1398,6 +1399,29 @@ def _kingdom_index_by_id(kingdoms: list[Kingdom]) -> dict[int, Kingdom]:
             )
         indexed[kingdom.id] = kingdom
     return indexed
+
+
+def _validate_war_participation(
+    kingdom_records: list[dict[str, Any]],
+    war_records: list[dict[str, Any]],
+) -> None:
+    """Ensure kingdom war flags match participation in active wars."""
+    active_participants: set[int] = set()
+    for war in war_records:
+        if war.get("end_month") is not None:
+            continue
+        active_participants.add(war["side_a_id"])
+        active_participants.add(war["side_b_id"])
+        active_participants.update(war.get("cobelligerents_a", []))
+        active_participants.update(war.get("cobelligerents_b", []))
+
+    for kingdom in kingdom_records:
+        kingdom_id = kingdom["id"]
+        if kingdom["at_war"] is not (kingdom_id in active_participants):
+            raise ValueError(
+                f"Estado de guerra inconsistente para el reino {kingdom_id!r}: "
+                "no coincide con su participación en guerras activas"
+            )
 
 
 def _validate_trade_route_references(kingdom_records: list[dict[str, Any]]) -> None:
@@ -1852,6 +1876,8 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
                     f"({x}, {y})"
                 )
         engine.wars.append(w)
+
+    _validate_war_participation(encoded_kingdoms, encoded_wars)
 
     # --- Reconstruir bestias ---
     encoded_beasts = state.get("beasts", [])
