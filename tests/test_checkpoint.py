@@ -4070,11 +4070,15 @@ def test_restore_rejects_nonreciprocal_trade_relationships(
     first_id, second_id = first["id"], second["id"]
     first["trade_routes"] = [second_id]
     second["trade_routes"] = [] if invalid_relation == "one_way" else [first_id]
-    first["trader_kindred"] = {str(second_id): 7}
-    second["trader_kindred"] = (
-        {} if invalid_relation == "missing_tenure"
-        else {str(first_id): 8 if invalid_relation == "unequal_tenure" else 7}
-    )
+    if invalid_relation == "one_way":
+        first["trader_kindred"] = {}
+        second["trader_kindred"] = {}
+    else:
+        first["trader_kindred"] = {str(second_id): 7}
+        second["trader_kindred"] = (
+            {} if invalid_relation == "missing_tenure"
+            else {str(first_id): 8 if invalid_relation == "unequal_tenure" else 7}
+        )
 
     expected = {
         "one_way": "no tiene una referencia recíproca",
