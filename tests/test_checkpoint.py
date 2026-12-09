@@ -4088,19 +4088,38 @@ def test_restore_rejects_nonreciprocal_trade_relationships(
     with pytest.raises(ValueError, match=expected):
         engine_from_checkpoint(state)
 
+@pytest.mark.parametrize("figure_kind", ["leader", "hero", "notable"])
 def test_restore_rejects_orphan_figure_with_missing_kingdom(
-    small_world, races, governments
+    small_world, races, governments, figure_kind
 ):
     """Active figure records cannot point to a kingdom absent from the checkpoint."""
     engine = SimEngine(small_world, races, governments, seed=20261209)
     state = checkpoint_to_dict(engine)
-    assert state["leaders"], "El motor de prueba debe generar al menos un líder"
+    missing_kingdom_id = max(kingdom["id"] for kingdom in state["kingdoms"]) + 1000
 
-    orphan = dict(state["leaders"][0])
-    orphan["id"] = state["_next_leader_id"]
-    orphan["kingdom_id"] = max(kingdom["id"] for kingdom in state["kingdoms"]) + 1000
-    state["leaders"].append(orphan)
-    state["_next_leader_id"] += 1
+    if figure_kind == "leader":
+        records_key, counter_key = "leaders", "_next_leader_id"
+        assert state[records_key], "El motor de prueba debe generar al menos un líder"
+        orphan = dict(state[records_key][0])
+    elif figure_kind == "hero":
+        records_key, counter_key = "heroes", "_next_hero_id"
+        orphan = {
+            "name": "Orphan hero", "strength": 1.0, "battle_deeds": [],
+        }
+    else:
+        records_key, counter_key = "notables", "_next_notable_id"
+        orphan = {
+            "name": "Orphan notable", "role": "warlord",
+            "ambition": 0.5, "piety": 0.5, "greed": 0.5,
+            "born_month": 0, "died_month": None,
+        }
+
+    orphan.update({
+        "id": state[counter_key],
+        "kingdom_id": missing_kingdom_id,
+    })
+    state[records_key].append(orphan)
+    state[counter_key] += 1
 
     with pytest.raises(ValueError, match="referencia un reino inexistente"):
         engine_from_checkpoint(state)
