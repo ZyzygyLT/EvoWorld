@@ -1464,6 +1464,33 @@ def _validate_trade_route_references(kingdom_records: list[dict[str, Any]]) -> N
                     f"{kingdom_id!r}->{partner_id!r}: {months!r}"
                 )
 
+    # Las rutas se crean, actualizan y eliminan en ambos extremos del vínculo.
+    records_by_id = {record["id"]: record for record in kingdom_records}
+    for record in kingdom_records:
+        kingdom_id = record["id"]
+        kindred = record.get("trader_kindred", {})
+        for partner_id in record.get("trade_routes", []):
+            partner = records_by_id[partner_id]
+            partner_routes = partner.get("trade_routes", [])
+            if kingdom_id not in partner_routes:
+                raise ValueError(
+                    f"La ruta comercial {kingdom_id!r}->{partner_id!r} "
+                    "no tiene una referencia recíproca"
+                )
+            partner_kindred = partner.get("trader_kindred", {})
+            raw_partner_id = str(partner_id)
+            raw_kingdom_id = str(kingdom_id)
+            if raw_partner_id not in kindred or raw_kingdom_id not in partner_kindred:
+                raise ValueError(
+                    f"Falta la antigüedad comercial recíproca para la ruta "
+                    f"{kingdom_id!r}<->{partner_id!r}"
+                )
+            if kindred[raw_partner_id] != partner_kindred[raw_kingdom_id]:
+                raise ValueError(
+                    f"La antigüedad comercial no coincide para la ruta "
+                    f"{kingdom_id!r}<->{partner_id!r}"
+                )
+
 
 def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
     """Reconstruye un SimEngine desde un diccionario de checkpoint.
