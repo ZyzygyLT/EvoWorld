@@ -1409,6 +1409,7 @@ def _validate_war_relations(
 ) -> None:
     """Ensure persisted WAR diplomacy links are backed by an active conflict."""
     active_opposing_pairs: set[tuple[int, int]] = set()
+    required_war_pairs: set[tuple[int, int]] = set()
     for war in war_records:
         if war.get("end_month") is not None:
             continue
@@ -1419,7 +1420,20 @@ def _validate_war_relations(
                 active_opposing_pairs.add(
                     (min(first_id, second_id), max(first_id, second_id))
                 )
+        # The engine records direct diplomatic WAR links for each primary
+        # opponent and for each co-belligerent against the opposing primary.
+        required_war_pairs.add(
+            (min(war["side_a_id"], war["side_b_id"]),
+             max(war["side_a_id"], war["side_b_id"]))
+        )
+        for kingdom_id in war.get("cobelligerents_a", []):
+            enemy_id = war["side_b_id"]
+            required_war_pairs.add((min(kingdom_id, enemy_id), max(kingdom_id, enemy_id)))
+        for kingdom_id in war.get("cobelligerents_b", []):
+            enemy_id = war["side_a_id"]
+            required_war_pairs.add((min(kingdom_id, enemy_id), max(kingdom_id, enemy_id)))
 
+    persisted_war_pairs: set[tuple[int, int]] = set()
     for key, relation_name in relation_records.items():
         if relation_name != "WAR":
             continue
@@ -1429,6 +1443,15 @@ def _validate_war_relations(
             raise ValueError(
                 f"La relación diplomática {key!r} indica guerra sin un conflicto activo"
             )
+        persisted_war_pairs.add(pair)
+
+    missing_war_pairs = required_war_pairs - persisted_war_pairs
+    if missing_war_pairs:
+        first_id, second_id = min(missing_war_pairs)
+        raise ValueError(
+            f"Falta la relación diplomática de guerra para el conflicto activo "
+            f"{first_id!r}<->{second_id!r}"
+        )
 
 def _validate_war_outcomes(war_records: list[dict[str, Any]]) -> None:
     """Reject a winner recorded before the corresponding war has ended."""
