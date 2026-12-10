@@ -4089,6 +4089,54 @@ def test_restore_rejects_nonreciprocal_trade_relationships(
         engine_from_checkpoint(state)
 
 
+def test_restore_rejects_active_war_without_diplomatic_link(
+    small_world, races, governments
+):
+    """An active war must retain the primary pair's WAR diplomacy relation."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    first, second = state["kingdoms"][:2]
+    first["at_war"] = True
+    second["at_war"] = True
+    state["wars"].append({
+        "id": state["_next_war_id"],
+        "side_a_id": first["id"],
+        "side_b_id": second["id"],
+        "start_month": state["month"],
+        "name": "Missing diplomatic link",
+        "cause": "test",
+        "end_month": None,
+        "victor_id": None,
+        "battles": 0,
+        "total_dead": 0,
+        "battle_sites": [],
+        "cobelligerents_a": [],
+        "cobelligerents_b": [],
+    })
+    state["_next_war_id"] += 1
+
+    with pytest.raises(ValueError, match="Falta la relación diplomática de guerra"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_active_war_without_diplomatic_link(
+    small_world, races, governments
+):
+    """The serializer must retain the diplomacy link for an active war."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    first, second = engine.kingdoms[:2]
+    first.at_war = True
+    second.at_war = True
+    engine.wars.append(War(
+        id=engine._next_war_id,
+        side_a=first,
+        side_b=second,
+        start_month=engine.month,
+    ))
+    engine._next_war_id += 1
+
+    with pytest.raises(ValueError, match="Falta la relación diplomática de guerra"):
+        checkpoint_to_dict(engine)
 def test_restore_rejects_war_relation_without_active_conflict(
     small_world, races, governments
 ):
