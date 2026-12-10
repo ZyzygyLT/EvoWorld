@@ -1263,6 +1263,7 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
     relations_encoded = {}
     for (a_id, b_id), rel in engine.relations.items():
         relations_encoded[f"{a_id}|{b_id}"] = rel.name
+    _validate_war_relations(relations_encoded, war_dicts)
 
     # Serializar crónica
     event_dicts = [_serialize_event(e, checkpoint_version) for e in engine.chronicle.events]
@@ -1401,6 +1402,33 @@ def _kingdom_index_by_id(kingdoms: list[Kingdom]) -> dict[int, Kingdom]:
         indexed[kingdom.id] = kingdom
     return indexed
 
+
+def _validate_war_relations(
+    relation_records: dict[str, str],
+    war_records: list[dict[str, Any]],
+) -> None:
+    """Ensure persisted WAR diplomacy links are backed by an active conflict."""
+    active_opposing_pairs: set[tuple[int, int]] = set()
+    for war in war_records:
+        if war.get("end_month") is not None:
+            continue
+        side_a = [war["side_a_id"], *war.get("cobelligerents_a", [])]
+        side_b = [war["side_b_id"], *war.get("cobelligerents_b", [])]
+        for first_id in side_a:
+            for second_id in side_b:
+                active_opposing_pairs.add(
+                    (min(first_id, second_id), max(first_id, second_id))
+                )
+
+    for key, relation_name in relation_records.items():
+        if relation_name != "WAR":
+            continue
+        first_id, second_id = (int(part) for part in key.split("|"))
+        pair = (first_id, second_id)
+        if pair not in active_opposing_pairs:
+            raise ValueError(
+                f"La relación diplomática {key!r} indica guerra sin un conflicto activo"
+            )
 
 def _validate_war_outcomes(war_records: list[dict[str, Any]]) -> None:
     """Reject a winner recorded before the corresponding war has ended."""
@@ -1957,6 +1985,7 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
                 f"Tipo de relación diplomática inválido para {key!r}: {rel_name!r}"
             ) from exc
         engine.relations[(a_id, b_id)] = relation
+    _validate_war_relations(encoded_relations, encoded_wars)
 
     # --- Reconstruir crónica ---
     chronicle_state = state.get("chronicle", {})
