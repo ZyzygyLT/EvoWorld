@@ -4389,3 +4389,44 @@ def test_checkpoint_serializer_rejects_non_boolean_flags(engine, target, field, 
 
     with pytest.raises(ValueError, match=message):
         checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("war_exhaustion", 1.5),
+        ("years_since_founding", True),
+        ("founded_month", 2.5),
+        ("last_gov_shift_month", False),
+        ("tech_level", 1.5),
+        ("golden_age_until", True),
+        ("drought_until", 2.5),
+        ("_last_disaster_month", False),
+        ("_last_plague_month", 3.5),
+        ("wars_won", True),
+        ("wars_lost", 1.5),
+    ],
+)
+def test_checkpoint_serializer_rejects_invalid_kingdom_integer_fields(
+    engine, field, invalid_value
+):
+    setattr(engine.kingdoms[0], field, invalid_value)
+
+    with pytest.raises(ValueError, match=f"Campo {field!r} inválido"):
+        checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize("invalid_months", [True, 1.5, -1])
+def test_checkpoint_serializer_rejects_invalid_trade_tenure_months(
+    engine, invalid_months
+):
+    kingdom = engine.kingdoms[0]
+    partner_id = next(iter(kingdom.trade_routes), None)
+    if partner_id is None:
+        partner = next(k for k in engine.kingdoms if k.id != kingdom.id)
+        kingdom.trade_routes.add(partner.id)
+        partner_id = partner.id
+    kingdom.trader_kindred[partner_id] = invalid_months
+
+    with pytest.raises(ValueError, match="Antigüedad comercial inválida"):
+        checkpoint_to_dict(engine)
