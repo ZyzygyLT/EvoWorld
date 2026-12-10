@@ -4368,3 +4368,24 @@ def test_checkpoint_restore_rejects_duplicate_chronicle_kingdom_references(engin
 
     with pytest.raises(ValueError, match="Referencias de reino inválidas"):
         engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("target", "field", "message"),
+    [
+        ("site", "is_capital", "Indicador 'is_capital' inválido"),
+        ("kingdom", "at_war", "Indicador 'at_war' inválido"),
+        ("kingdom", "civilized", "Indicador 'civilized' inválido"),
+        ("kingdom", "collapsed", "Indicador 'collapsed' inválido"),
+    ],
+)
+def test_checkpoint_serializer_rejects_non_boolean_flags(engine, target, field, message):
+    """Boolean state flags must not be normalized from arbitrary truthy values."""
+    if target == "site":
+        entity = next(site for kingdom in engine.kingdoms for site in kingdom.sites)
+    else:
+        entity = engine.kingdoms[0]
+    setattr(entity, field, 1)
+
+    with pytest.raises(ValueError, match=message):
+        checkpoint_to_dict(engine)
