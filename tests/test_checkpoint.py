@@ -20,7 +20,7 @@ from worldsim.export.checkpoint import (
     checkpoint_to_json,
 )
 from worldsim.sim.engine import SimEngine
-from worldsim.sim.models import EventType
+from worldsim.sim.models import EventType, War
 from worldsim.worldgen import WorldConfig
 from worldsim.worldgen.pipeline import generate_world
 
@@ -4087,6 +4087,57 @@ def test_restore_rejects_nonreciprocal_trade_relationships(
     }[invalid_relation]
     with pytest.raises(ValueError, match=expected):
         engine_from_checkpoint(state)
+
+
+def test_restore_rejects_active_war_with_victor(
+    small_world, races, governments
+):
+    """A war cannot have a victor while its end month is still unset."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    first, second = state["kingdoms"][:2]
+    first["at_war"] = True
+    second["at_war"] = True
+    state["wars"].append({
+        "id": state["_next_war_id"],
+        "side_a_id": first["id"],
+        "side_b_id": second["id"],
+        "start_month": state["month"],
+        "name": "Invalid active victory",
+        "cause": "test",
+        "end_month": None,
+        "victor_id": first["id"],
+        "battles": 0,
+        "total_dead": 0,
+        "battle_sites": [],
+        "cobelligerents_a": [],
+        "cobelligerents_b": [],
+    })
+    state["_next_war_id"] += 1
+
+    with pytest.raises(ValueError, match="tiene un vencedor pero sigue activa"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_active_war_with_victor(
+    small_world, races, governments
+):
+    """The serializer must not persist a winner on an active war."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    first, second = engine.kingdoms[:2]
+    first.at_war = True
+    second.at_war = True
+    engine.wars.append(War(
+        id=engine._next_war_id,
+        side_a=first,
+        side_b=second,
+        start_month=engine.month,
+        victor=first,
+    ))
+    engine._next_war_id += 1
+
+    with pytest.raises(ValueError, match="tiene un vencedor pero sigue activa"):
+        checkpoint_to_dict(engine)
 
 @pytest.mark.parametrize("figure_kind", ["leader", "hero", "notable"])
 def test_restore_rejects_orphan_figure_with_missing_kingdom(
