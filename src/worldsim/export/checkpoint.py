@@ -1253,6 +1253,7 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
 
     # Serializar guerras (por ID de reino)
     war_dicts = [_serialize_war(w) for w in engine.wars]
+    _validate_war_outcomes(war_dicts)
     _validate_war_participation(kingdom_dicts, war_dicts)
 
     # Serializar bestias
@@ -1399,6 +1400,15 @@ def _kingdom_index_by_id(kingdoms: list[Kingdom]) -> dict[int, Kingdom]:
             )
         indexed[kingdom.id] = kingdom
     return indexed
+
+
+def _validate_war_outcomes(war_records: list[dict[str, Any]]) -> None:
+    """Reject a winner recorded before the corresponding war has ended."""
+    for war in war_records:
+        if war.get("victor_id") is not None and war.get("end_month") is None:
+            raise ValueError(
+                f"La guerra {war.get('id')!r} tiene un vencedor pero sigue activa"
+            )
 
 
 def _validate_war_participation(
@@ -1877,6 +1887,7 @@ def engine_from_checkpoint(state: dict[str, Any]) -> SimEngine:
                 )
         engine.wars.append(w)
 
+    _validate_war_outcomes(encoded_wars)
     _validate_war_participation(encoded_kingdoms, encoded_wars)
 
     # --- Reconstruir bestias ---
