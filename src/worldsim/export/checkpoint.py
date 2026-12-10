@@ -1136,7 +1136,18 @@ def _decode_params_item_v2(val: Any) -> Any:
     return val
 
 
+def _validate_event_kingdom_ids(kingdom_ids: Any) -> None:
+    """Reject malformed or repeated kingdom references in a chronicle event."""
+    if (
+        not isinstance(kingdom_ids, (list, tuple))
+        or any(type(kid) is not int or kid < 0 for kid in kingdom_ids)
+        or len(set(kingdom_ids)) != len(kingdom_ids)
+    ):
+        raise ValueError("Referencias de reino inválidas en evento de checkpoint")
+
+
 def _serialize_event(e: Event, checkpoint_version: int = 2) -> dict[str, Any]:
+    _validate_event_kingdom_ids(e.kingdom_ids)
     if checkpoint_version == 1:
         params_encoded = _encode_params_v1(e.params)
     elif checkpoint_version == 2:
@@ -1176,10 +1187,7 @@ def _deserialize_event(d: dict[str, Any], checkpoint_version: int = 2) -> Event:
         raise ValueError(f"Mes de evento inválido en checkpoint: {month!r}")
 
     kingdom_ids = d.get("kingdom_ids", [])
-    if not isinstance(kingdom_ids, (list, tuple)) or any(
-        type(kid) is not int or kid < 0 for kid in kingdom_ids
-    ):
-        raise ValueError("Referencias de reino inválidas en evento de checkpoint")
+    _validate_event_kingdom_ids(kingdom_ids)
 
     text_value = d.get("text")
     if not isinstance(text_value, str):
