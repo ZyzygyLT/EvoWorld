@@ -337,6 +337,11 @@ def _deserialize_government(d: dict[str, Any]) -> GovernmentType:
 
 
 def _serialize_site(s: Site) -> dict[str, Any]:
+    if type(s.is_capital) is not bool:
+        raise ValueError(
+            f"Indicador 'is_capital' inválido para sitio {s.name!r}: "
+            "se esperaba un booleano"
+        )
     return {
         "x": s.x,
         "y": s.y,
@@ -344,7 +349,7 @@ def _serialize_site(s: Site) -> dict[str, Any]:
         "category": s.category,
         "population": float(s.population),
         "popcap": float(s.popcap),
-        "is_capital": bool(s.is_capital),
+        "is_capital": s.is_capital,
         "traits": {k: float(v) for k, v in s.traits.items()},
     }
 
@@ -490,6 +495,12 @@ def _deserialize_notable(d: dict[str, Any]) -> Notable:
 
 
 def _serialize_kingdom(k: Kingdom) -> dict[str, Any]:
+    for field in ("at_war", "civilized", "collapsed"):
+        if type(getattr(k, field)) is not bool:
+            raise ValueError(
+                f"Indicador {field!r} inválido para reino {k.id!r}: "
+                "se esperaba un booleano"
+            )
     return {
         "id": k.id,
         "name": k.name,
@@ -498,7 +509,7 @@ def _serialize_kingdom(k: Kingdom) -> dict[str, Any]:
         "color": list(k.color),
         "sites": [_serialize_site(s) for s in k.sites],
         "total_population": float(k.total_population),
-        "at_war": bool(k.at_war),
+        "at_war": k.at_war,
         "army_size": float(k.army_size),
         "army_pos": list(k.army_pos) if k.army_pos is not None else None,
         "war_exhaustion": int(k.war_exhaustion),
@@ -514,7 +525,7 @@ def _serialize_kingdom(k: Kingdom) -> dict[str, Any]:
         "techs": sorted(k.techs),
         "mods": {ak: float(av) for ak, av in k.mods.items()},
         "culture": {ak: float(av) for ak, av in k.culture.items()},
-        "civilized": bool(k.civilized),
+        "civilized": k.civilized,
         "golden_age_until": int(k.golden_age_until),
         "drought_until": int(k.drought_until),
         "happiness": float(k.happiness),
@@ -526,7 +537,7 @@ def _serialize_kingdom(k: Kingdom) -> dict[str, Any]:
         "_last_plague_month": int(k._last_plague_month),
         "wars_won": int(k.wars_won),
         "wars_lost": int(k.wars_lost),
-        "collapsed": bool(k.collapsed),
+        "collapsed": k.collapsed,
     }
 
 
