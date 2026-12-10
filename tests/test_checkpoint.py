@@ -20,7 +20,7 @@ from worldsim.export.checkpoint import (
     checkpoint_to_json,
 )
 from worldsim.sim.engine import SimEngine
-from worldsim.sim.models import EventType, War
+from worldsim.sim.models import EventType, Relation, War
 from worldsim.worldgen import WorldConfig
 from worldsim.worldgen.pipeline import generate_world
 
@@ -4089,6 +4089,30 @@ def test_restore_rejects_nonreciprocal_trade_relationships(
         engine_from_checkpoint(state)
 
 
+def test_restore_rejects_war_relation_without_active_conflict(
+    small_world, races, governments
+):
+    """A persisted WAR relation must be backed by an active war record."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    first, second = state["kingdoms"][:2]
+    key = f"{min(first['id'], second['id'])}|{max(first['id'], second['id'])}"
+    state["relations"][key] = "WAR"
+
+    with pytest.raises(ValueError, match="indica guerra sin un conflicto activo"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_war_relation_without_active_conflict(
+    small_world, races, governments
+):
+    """The serializer must not persist an orphaned diplomatic war status."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    first, second = engine.kingdoms[:2]
+    engine.relations[(min(first.id, second.id), max(first.id, second.id))] = Relation.WAR
+
+    with pytest.raises(ValueError, match="indica guerra sin un conflicto activo"):
+        checkpoint_to_dict(engine)
 def test_restore_rejects_active_war_with_victor(
     small_world, races, governments
 ):
