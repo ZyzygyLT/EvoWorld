@@ -342,6 +342,36 @@ def _serialize_site(s: Site) -> dict[str, Any]:
             f"Indicador 'is_capital' inválido para sitio {s.name!r}: "
             "se esperaba un booleano"
         )
+    for field in ("x", "y"):
+        value = getattr(s, field)
+        if type(value) is not int or value < 0:
+            raise ValueError(
+                f"Coordenada {field!r} inválida para sitio {s.name!r}: "
+                "se esperaba un entero no negativo"
+            )
+    for field in ("population", "popcap"):
+        value = getattr(s, field)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            raise ValueError(
+                f"Campo {field!r} inválido para sitio {s.name!r}: "
+                "se esperaba un número finito no negativo"
+            )
+    if not isinstance(s.traits, dict):
+        raise ValueError(f"Rasgos inválidos para sitio {s.name!r}")
+    for key, value in s.traits.items():
+        if (
+            not isinstance(key, str)
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not 0.0 <= value <= 1.0
+        ):
+            raise ValueError(f"Rasgo inválido para sitio {s.name!r}: {key!r}")
     return {
         "x": s.x,
         "y": s.y,
@@ -364,6 +394,13 @@ def _deserialize_site(d: dict[str, Any]) -> Site:
     is_capital = d["is_capital"]
     if type(is_capital) is not bool:
         raise ValueError(f"Indicador de capital inválido para sitio {site_name!r}")
+    for field in ("x", "y"):
+        value = d[field]
+        if type(value) is not int or value < 0:
+            raise ValueError(
+                f"Coordenada {field!r} inválida para sitio {site_name!r}: "
+                "se esperaba un entero no negativo"
+            )
 
     numeric_fields = {}
     for field in ("population", "popcap"):
