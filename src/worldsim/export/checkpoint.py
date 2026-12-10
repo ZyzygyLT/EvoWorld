@@ -399,7 +399,8 @@ def _deserialize_site(d: dict[str, Any]) -> Site:
         value = d[field]
         if type(value) is not int or value < 0:
             raise ValueError(
-                f"Coordenada {field!r} inválida para sitio {site_name!r}: "
+                f"Coordenada {field!r} inválida para sitio {site_name!r} "
+                "(Coordenadas inválidas para sitio): "
                 "se esperaba un entero no negativo"
             )
 
