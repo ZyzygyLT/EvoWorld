@@ -4430,3 +4430,44 @@ def test_checkpoint_serializer_rejects_invalid_trade_tenure_months(
 
     with pytest.raises(ValueError, match="Antigüedad comercial inválida"):
         checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("x", 1.5, "Coordenada 'x' inválida"),
+        ("y", True, "Coordenada 'y' inválida"),
+        ("population", True, "Campo 'population' inválido"),
+        ("popcap", float("nan"), "Campo 'popcap' inválido"),
+        ("traits", {"fertility": float("inf")}, "Rasgo inválido"),
+        ("traits", {"fertility": True}, "Rasgo inválido"),
+    ],
+)
+def test_checkpoint_serializer_rejects_malformed_site_numeric_state(
+    engine, field, invalid_value, message
+):
+    """Site coordinates and numeric attributes must not be silently normalized."""
+    site = next(site for kingdom in engine.kingdoms for site in kingdom.sites)
+    setattr(site, field, invalid_value)
+
+    with pytest.raises(ValueError, match=message):
+        checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("x", 1.5),
+        ("y", True),
+        ("x", -1),
+    ],
+)
+def test_restore_rejects_invalid_site_coordinates(
+    engine, field, invalid_value
+):
+    """Persisted site coordinates must be exact non-negative integers."""
+    state = checkpoint_to_dict(engine)
+    state["kingdoms"][0]["sites"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match=f"Coordenada '{field}' inválida"):
+        engine_from_checkpoint(state)
