@@ -346,7 +346,8 @@ def _serialize_site(s: Site) -> dict[str, Any]:
         value = getattr(s, field)
         if type(value) is not int or value < 0:
             raise ValueError(
-                f"Coordenada {field!r} inválida para sitio {s.name!r}: "
+                f"Coordenada {field!r} inválida para sitio {s.name!r} "
+                "(Coordenadas inválidas para sitio): "
                 "se esperaba un entero no negativo"
             )
     for field in ("population", "popcap"):
