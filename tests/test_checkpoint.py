@@ -4137,6 +4137,36 @@ def test_checkpoint_serializer_rejects_active_war_without_diplomatic_link(
 
     with pytest.raises(ValueError, match="Falta la relación diplomática de guerra"):
         checkpoint_to_dict(engine)
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("start_month", 1.5, "Campo 'start_month' inválido"),
+        ("battles", True, "Campo 'battles' inválido"),
+        ("total_dead", 2.5, "Campo 'total_dead' inválido"),
+        ("battle_sites", [(1.5, 2)], "Coordenadas inválidas de sitio de batalla"),
+    ],
+)
+def test_checkpoint_serializer_rejects_malformed_war_battle_data(
+    small_world, races, governments, field, invalid_value, message
+):
+    """Malformed in-memory battle history must not be silently coerced."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    first, second = engine.kingdoms[:2]
+    war = War(
+        id=engine._next_war_id,
+        side_a=first,
+        side_b=second,
+        start_month=engine.month,
+        end_month=engine.month,
+    )
+    setattr(war, field, invalid_value)
+    engine.wars.append(war)
+    engine._next_war_id += 1
+
+    with pytest.raises(ValueError, match=message):
+        checkpoint_to_dict(engine)
+
+
 def test_restore_rejects_war_relation_without_active_conflict(
     small_world, races, governments
 ):
