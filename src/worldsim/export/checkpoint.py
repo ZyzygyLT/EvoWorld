@@ -647,17 +647,47 @@ def _deserialize_kingdom(
 
 
 def _serialize_war(w: War) -> dict[str, Any]:
+    # No coercionar campos numéricos: int(1.5) o int(True) ocultaría
+    # corrupción en memoria y produciría un checkpoint que parece válido.
+    for field, value, minimum in (
+        ("id", w.id, 1),
+        ("start_month", w.start_month, 0),
+        ("battles", w.battles, 0),
+        ("total_dead", w.total_dead, 0),
+    ):
+        if type(value) is not int or value < minimum:
+            raise ValueError(
+                f"Campo {field!r} inválido para la guerra {w.id!r}: "
+                f"se esperaba un entero >= {minimum}"
+            )
+    if w.end_month is not None and (
+        type(w.end_month) is not int or w.end_month < w.start_month
+    ):
+        raise ValueError(
+            f"Mes final inválido para la guerra {w.id!r}: {w.end_month!r}"
+        )
+    if not isinstance(w.battle_sites, list):
+        raise ValueError(f"Lista de sitios de batalla inválida para la guerra {w.id!r}")
+    for site in w.battle_sites:
+        if (
+            not isinstance(site, (list, tuple))
+            or len(site) != 2
+            or any(type(coordinate) is not int for coordinate in site)
+        ):
+            raise ValueError(
+                f"Coordenadas inválidas de sitio de batalla para la guerra {w.id!r}"
+            )
     return {
         "id": w.id,
         "side_a_id": w.side_a.id,
         "side_b_id": w.side_b.id,
-        "start_month": int(w.start_month),
+        "start_month": w.start_month,
         "name": w.name,
         "cause": w.cause,
         "end_month": w.end_month,
         "victor_id": w.victor.id if w.victor is not None else None,
-        "battles": int(w.battles),
-        "total_dead": int(w.total_dead),
+        "battles": w.battles,
+        "total_dead": w.total_dead,
         "battle_sites": [list(bs) for bs in w.battle_sites],
         "cobelligerents_a": [c.id for c in w.cobelligerents_a],
         "cobelligerents_b": [c.id for c in w.cobelligerents_b],
