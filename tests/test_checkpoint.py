@@ -4315,3 +4315,26 @@ def test_restore_rejects_inconsistent_kingdom_war_participation(
     with pytest.raises(ValueError, match="Estado de guerra inconsistente"):
         engine_from_checkpoint(state)
 
+def test_checkpoint_serializer_rejects_duplicate_chronicle_kingdom_references(engine):
+    kingdom_id = engine.kingdoms[0].id
+    engine.chronicle.log(
+        engine.month,
+        EventType.BATTLE,
+        "duplicate participants",
+        (kingdom_id, kingdom_id),
+        {},
+        "",
+    )
+
+    with pytest.raises(ValueError, match="Referencias de reino inválidas"):
+        checkpoint_to_dict(engine)
+
+
+def test_checkpoint_restore_rejects_duplicate_chronicle_kingdom_references(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    event = state["chronicle"]["events"][-1]
+    kingdom_id = event["kingdom_ids"][0]
+    event["kingdom_ids"] = [kingdom_id, kingdom_id]
+
+    with pytest.raises(ValueError, match="Referencias de reino inválidas"):
+        engine_from_checkpoint(state)
