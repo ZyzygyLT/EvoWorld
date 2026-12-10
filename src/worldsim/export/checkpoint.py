@@ -495,6 +495,32 @@ def _deserialize_notable(d: dict[str, Any]) -> Notable:
 
 
 def _serialize_kingdom(k: Kingdom) -> dict[str, Any]:
+    for field, minimum in (
+        ("war_exhaustion", 0),
+        ("years_since_founding", 0),
+        ("founded_month", 0),
+        ("last_gov_shift_month", None),
+        ("tech_level", 0),
+        ("golden_age_until", None),
+        ("drought_until", None),
+        ("_last_disaster_month", None),
+        ("_last_plague_month", None),
+        ("wars_won", 0),
+        ("wars_lost", 0),
+    ):
+        value = getattr(k, field)
+        if type(value) is not int or (minimum is not None and value < minimum):
+            expectation = "un entero" if minimum is None else f"un entero >= {minimum}"
+            raise ValueError(
+                f"Campo {field!r} inválido para reino {k.id!r}: "
+                f"se esperaba {expectation}"
+            )
+    for partner_id, months in k.trader_kindred.items():
+        if type(partner_id) is not int or partner_id < 0 or type(months) is not int or months < 0:
+            raise ValueError(
+                f"Antigüedad comercial inválida para reino {k.id!r}: "
+                f"{partner_id!r} -> {months!r}"
+            )
     for field in ("at_war", "civilized", "collapsed"):
         if type(getattr(k, field)) is not bool:
             raise ValueError(
@@ -512,31 +538,31 @@ def _serialize_kingdom(k: Kingdom) -> dict[str, Any]:
         "at_war": k.at_war,
         "army_size": float(k.army_size),
         "army_pos": list(k.army_pos) if k.army_pos is not None else None,
-        "war_exhaustion": int(k.war_exhaustion),
-        "years_since_founding": int(k.years_since_founding),
+        "war_exhaustion": k.war_exhaustion,
+        "years_since_founding": k.years_since_founding,
         "leader_id": k.leader.id if k.leader is not None else None,
         "hero_id": k.hero.id if k.hero is not None else None,
         "notable_ids": [n.id for n in k.notables],
-        "founded_month": int(k.founded_month),
+        "founded_month": k.founded_month,
         "population_history": [float(p) for p in k.population_history],
-        "last_gov_shift_month": int(k.last_gov_shift_month),
-        "tech_level": int(k.tech_level),
+        "last_gov_shift_month": k.last_gov_shift_month,
+        "tech_level": k.tech_level,
         "tech_progress": float(k.tech_progress),
         "techs": sorted(k.techs),
         "mods": {ak: float(av) for ak, av in k.mods.items()},
         "culture": {ak: float(av) for ak, av in k.culture.items()},
         "civilized": k.civilized,
-        "golden_age_until": int(k.golden_age_until),
-        "drought_until": int(k.drought_until),
+        "golden_age_until": k.golden_age_until,
+        "drought_until": k.drought_until,
         "happiness": float(k.happiness),
         "faith": k.faith,
         "temples": sorted(k.temples),
         "trade_routes": sorted(k.trade_routes),
-        "trader_kindred": {str(pid): int(m) for pid, m in k.trader_kindred.items()},
-        "_last_disaster_month": int(k._last_disaster_month),
-        "_last_plague_month": int(k._last_plague_month),
-        "wars_won": int(k.wars_won),
-        "wars_lost": int(k.wars_lost),
+        "trader_kindred": {str(pid): m for pid, m in k.trader_kindred.items()},
+        "_last_disaster_month": k._last_disaster_month,
+        "_last_plague_month": k._last_plague_month,
+        "wars_won": k.wars_won,
+        "wars_lost": k.wars_lost,
         "collapsed": k.collapsed,
     }
 
