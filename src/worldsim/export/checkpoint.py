@@ -448,7 +448,76 @@ def _deserialize_site(d: dict[str, Any]) -> Site:
     )
 
 
+def _validate_figure_integer(
+    value: Any, field: str, figure_name: str, *, minimum: int = 0,
+    allow_none: bool = False,
+) -> None:
+    if allow_none and value is None:
+        return
+    if type(value) is not int or value < minimum:
+        raise ValueError(
+            f"Campo {field!r} inválido para {figure_name}: "
+            f"se esperaba un entero >= {minimum}"
+        )
+
+
+def _validate_figure_text(value: Any, field: str, figure_name: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(
+            f"Campo {field!r} inválido para {figure_name}: se esperaba texto no vacío"
+        )
+
+
+def _validate_figure_number(
+    value: Any, field: str, figure_name: str, *,
+    minimum: float | None = None, maximum: float | None = None,
+) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or (minimum is not None and value < minimum)
+        or (maximum is not None and value > maximum)
+    ):
+        raise ValueError(
+            f"Campo {field!r} inválido para {figure_name}: valor numérico fuera de rango"
+        )
+
+
+def _validate_figure_kingdom_id(value: Any, figure_name: str) -> None:
+    _validate_figure_integer(value, "kingdom_id", figure_name)
+
+
+def _validate_figure_dates(
+    born_month: Any, died_month: Any, figure_name: str,
+    expected_death_month: Any = None,
+) -> None:
+    _validate_figure_integer(born_month, "born_month", figure_name)
+    _validate_figure_integer(
+        died_month, "died_month", figure_name, allow_none=True
+    )
+    if died_month is not None and died_month < born_month:
+        raise ValueError(f"Fecha de muerte anterior al nacimiento para {figure_name}")
+    if expected_death_month is not None:
+        _validate_figure_integer(
+            expected_death_month, "expected_death_month", figure_name
+        )
+        if expected_death_month < born_month:
+            raise ValueError(
+                f"Fecha de muerte esperada anterior al nacimiento para {figure_name}"
+            )
+
+
 def _serialize_leader(l: Leader) -> dict[str, Any]:
+    _validate_figure_integer(l.id, "id", "líder")
+    _validate_figure_kingdom_id(l.kingdom_id, "líder")
+    _validate_figure_text(l.name, "name", "líder")
+    _validate_figure_text(l.title, "title", "líder")
+    _validate_figure_dates(
+        l.born_month, l.died_month, "líder", l.expected_death_month
+    )
+    _validate_figure_integer(l.battles_won, "battles_won", "líder")
+    _validate_figure_integer(l.battles_lost, "battles_lost", "líder")
     return {
         "id": l.id,
         "name": l.name,
@@ -464,14 +533,19 @@ def _serialize_leader(l: Leader) -> dict[str, Any]:
 
 def _deserialize_figure_kingdom_id(d: dict[str, Any], figure_name: str) -> int:
     kingdom_id = d["kingdom_id"]
-    if type(kingdom_id) is not int or kingdom_id < 0:
-        raise ValueError(
-            f"Referencia a reino inválida para {figure_name}: {kingdom_id!r}"
-        )
+    _validate_figure_kingdom_id(kingdom_id, figure_name)
     return kingdom_id
 
 
 def _deserialize_leader(d: dict[str, Any]) -> Leader:
+    _validate_figure_integer(d["id"], "id", "líder")
+    _validate_figure_text(d["name"], "name", "líder")
+    _validate_figure_text(d["title"], "title", "líder")
+    _validate_figure_dates(
+        d["born_month"], d["died_month"], "líder", d["expected_death_month"]
+    )
+    _validate_figure_integer(d["battles_won"], "battles_won", "líder")
+    _validate_figure_integer(d["battles_lost"], "battles_lost", "líder")
     return Leader(
         id=d["id"],
         name=d["name"],
@@ -486,48 +560,81 @@ def _deserialize_leader(d: dict[str, Any]) -> Leader:
 
 
 def _serialize_hero(h: Hero) -> dict[str, Any]:
+    _validate_figure_integer(h.id, "id", "héroe")
+    _validate_figure_kingdom_id(h.kingdom_id, "héroe")
+    _validate_figure_text(h.name, "name", "héroe")
+    _validate_figure_number(h.strength, "strength", "héroe", minimum=0.0)
+    if not isinstance(h.battle_deeds, list) or any(
+        not isinstance(deed, str) for deed in h.battle_deeds
+    ):
+        raise ValueError("Campo 'battle_deeds' inválido para héroe")
     return {
         "id": h.id,
         "name": h.name,
         "kingdom_id": h.kingdom_id,
-        "strength": float(h.strength),
+        "strength": h.strength,
         "battle_deeds": list(h.battle_deeds),
     }
 
 
 def _deserialize_hero(d: dict[str, Any]) -> Hero:
+    _validate_figure_integer(d["id"], "id", "héroe")
+    _validate_figure_text(d["name"], "name", "héroe")
+    _validate_figure_number(d["strength"], "strength", "héroe", minimum=0.0)
+    battle_deeds = d.get("battle_deeds", [])
+    if not isinstance(battle_deeds, list) or any(
+        not isinstance(deed, str) for deed in battle_deeds
+    ):
+        raise ValueError("Campo 'battle_deeds' inválido para héroe")
     return Hero(
         id=d["id"],
         name=d["name"],
         kingdom_id=_deserialize_figure_kingdom_id(d, "héroe"),
-        strength=float(d["strength"]),
-        battle_deeds=list(d.get("battle_deeds", [])),
+        strength=d["strength"],
+        battle_deeds=list(battle_deeds),
     )
 
 
 def _serialize_notable(n: Notable) -> dict[str, Any]:
+    _validate_figure_integer(n.id, "id", "notable")
+    _validate_figure_kingdom_id(n.kingdom_id, "notable")
+    _validate_figure_text(n.name, "name", "notable")
+    _validate_figure_text(n.role, "role", "notable")
+    for field in ("ambition", "piety", "greed"):
+        _validate_figure_number(
+            getattr(n, field), field, "notable", minimum=0.0, maximum=1.0
+        )
+    _validate_figure_dates(n.born_month, n.died_month, "notable")
     return {
         "id": n.id,
         "name": n.name,
         "kingdom_id": n.kingdom_id,
         "role": n.role,
-        "ambition": float(n.ambition),
-        "piety": float(n.piety),
-        "greed": float(n.greed),
+        "ambition": n.ambition,
+        "piety": n.piety,
+        "greed": n.greed,
         "born_month": n.born_month,
         "died_month": n.died_month,
     }
 
 
 def _deserialize_notable(d: dict[str, Any]) -> Notable:
+    _validate_figure_integer(d["id"], "id", "notable")
+    _validate_figure_text(d["name"], "name", "notable")
+    _validate_figure_text(d["role"], "role", "notable")
+    for field in ("ambition", "piety", "greed"):
+        _validate_figure_number(
+            d[field], field, "notable", minimum=0.0, maximum=1.0
+        )
+    _validate_figure_dates(d["born_month"], d["died_month"], "notable")
     return Notable(
         id=d["id"],
         name=d["name"],
         kingdom_id=_deserialize_figure_kingdom_id(d, "notable"),
         role=d["role"],
-        ambition=float(d["ambition"]),
-        piety=float(d["piety"]),
-        greed=float(d["greed"]),
+        ambition=d["ambition"],
+        piety=d["piety"],
+        greed=d["greed"],
         born_month=d["born_month"],
         died_month=d["died_month"],
     )
