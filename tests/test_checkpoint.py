@@ -18,9 +18,15 @@ from worldsim.export.checkpoint import (
     engine_from_checkpoint,
     engine_from_json,
     checkpoint_to_json,
+    _serialize_leader,
+    _deserialize_leader,
+    _serialize_hero,
+    _deserialize_hero,
+    _serialize_notable,
+    _deserialize_notable,
 )
 from worldsim.sim.engine import SimEngine
-from worldsim.sim.models import EventType, Relation, War
+from worldsim.sim.models import EventType, Hero, Leader, Notable, Relation, War
 from worldsim.worldgen import WorldConfig
 from worldsim.worldgen.pipeline import generate_world
 
@@ -4471,3 +4477,108 @@ def test_restore_rejects_invalid_site_coordinates(
 
     with pytest.raises(ValueError, match=f"Coordenada '{field}' inválida"):
         engine_from_checkpoint(state)
+
+
+# ---------------------------------------------------------------------------
+# Tipado estricto de atributos de líderes, héroes y notables
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("id", True),
+        ("born_month", 1.5),
+        ("died_month", -1),
+        ("expected_death_month", True),
+        ("battles_won", 2.5),
+        ("battles_lost", False),
+    ],
+)
+def test_figure_leader_serializer_rejects_malformed_fields(field, value):
+    leader = Leader(
+        id=1, name="Test leader", kingdom_id=0, title="King",
+        born_month=0, expected_death_month=10,
+    )
+    setattr(leader, field, value)
+    with pytest.raises(ValueError):
+        _serialize_leader(leader)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("id", True),
+        ("born_month", 1.5),
+        ("died_month", -1),
+        ("battles_won", 2.5),
+        ("battles_lost", False),
+    ],
+)
+def test_figure_leader_restore_rejects_malformed_fields(field, value):
+    record = {
+        "id": 1, "name": "Test leader", "kingdom_id": 0, "title": "King",
+        "born_month": 0, "died_month": None, "expected_death_month": 10,
+        "battles_won": 0, "battles_lost": 0,
+    }
+    record[field] = value
+    with pytest.raises(ValueError):
+        _deserialize_leader(record)
+
+
+@pytest.mark.parametrize("strength", [True, float("nan"), float("inf"), -0.1])
+def test_figure_hero_serializer_rejects_malformed_strength(strength):
+    hero = Hero(id=1, name="Test hero", kingdom_id=0, strength=strength)
+    with pytest.raises(ValueError, match="strength"):
+        _serialize_hero(hero)
+
+
+@pytest.mark.parametrize("strength", [True, float("nan"), float("-inf"), -0.1])
+def test_figure_hero_restore_rejects_malformed_strength(strength):
+    record = {
+        "id": 1, "name": "Test hero", "kingdom_id": 0,
+        "strength": strength, "battle_deeds": [],
+    }
+    with pytest.raises(ValueError, match="strength"):
+        _deserialize_hero(record)
+
+
+@pytest.mark.parametrize("deeds", [("victory",), ["victory", 1], "victory"])
+def test_figure_hero_serializer_rejects_malformed_battle_deeds(deeds):
+    hero = Hero(id=1, name="Test hero", kingdom_id=0, strength=1.5, battle_deeds=deeds)
+    with pytest.raises(ValueError, match="battle_deeds"):
+        _serialize_hero(hero)
+
+
+@pytest.mark.parametrize("trait", [True, float("nan"), float("inf"), -0.1, 1.1])
+def test_figure_notable_serializer_rejects_malformed_traits(trait):
+    notable = Notable(
+        id=1, name="Test notable", kingdom_id=0, role="shaman",
+        ambition=trait, piety=0.5, greed=0.5, born_month=0,
+    )
+    with pytest.raises(ValueError, match="ambition"):
+        _serialize_notable(notable)
+
+
+@pytest.mark.parametrize("trait", [True, float("nan"), float("-inf"), -0.1, 1.1])
+def test_figure_notable_restore_rejects_malformed_traits(trait):
+    record = {
+        "id": 1, "name": "Test notable", "kingdom_id": 0, "role": "shaman",
+        "ambition": trait, "piety": 0.5, "greed": 0.5,
+        "born_month": 0, "died_month": None,
+    }
+    with pytest.raises(ValueError, match="ambition"):
+        _deserialize_notable(record)
+
+
+@pytest.mark.parametrize(
+    ("born_month", "died_month"),
+    [(5, 4), (True, None), (0, 1.5)],
+)
+def test_figure_notable_serializer_rejects_invalid_lifespan(born_month, died_month):
+    notable = Notable(
+        id=1, name="Test notable", kingdom_id=0, role="shaman",
+        ambition=0.5, piety=0.5, greed=0.5,
+        born_month=born_month, died_month=died_month,
+    )
+    with pytest.raises(ValueError):
+        _serialize_notable(notable)
