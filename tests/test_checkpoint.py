@@ -2467,7 +2467,12 @@ def test_checkpoint_rejects_non_integer_entity_ids(
         pytest.skip(f"La simulación no produjo registros de {collection}")
     records[0]["id"] = bad_id
 
-    with pytest.raises(ValueError, match="Campo 'id' inválido"):
+    expected_error = (
+        "Campo 'id' inválido"
+        if collection in {"leaders", "heroes", "notables"}
+        else "ID inválido"
+    )
+    with pytest.raises(ValueError, match=expected_error):
         engine_from_checkpoint(state)
 
 
