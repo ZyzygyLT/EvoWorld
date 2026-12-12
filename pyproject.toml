@@ -26,6 +26,9 @@ server = [
     "aiosqlite>=0.20",
     "psycopg[binary]>=3.2",
 ]
+e2e = [
+    "playwright>=1.50",
+]
 
 [project.scripts]
 worldsim = "worldsim.cli:main"

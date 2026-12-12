@@ -19,7 +19,7 @@ function WorldBarInner({ tick, lang = 'es', historyRef }) {
 
     return (
         <div style={bar}>
-            <span><strong>{lang === 'es' ? 'Año' : 'Year'} {Math.floor(tick.month / 12)}</strong></span>
+            <span><strong>{t(lang, 'year')} {Math.floor(tick.month / 12)}</strong></span>
             <span>👥 {Math.round(total).toLocaleString()}</span>
             <span>🏰 {alive.length}</span>
             <span style={{ color: wars ? '#f85149' : undefined }}>⚔ {wars}</span>

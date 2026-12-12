@@ -228,6 +228,14 @@ class RecoveryManager:
                 f"checkpoint {cp.id} payload is not valid JSON: {exc!r}"
             ) from exc
 
+        # La raíz JSON debe ser un objeto de estado. Otros valores JSON
+        # son corrupción del checkpoint, no errores de infraestructura.
+        if not isinstance(state, dict):
+            raise _RecoverableCheckpointError(
+                f"checkpoint {cp.id} payload root must be a JSON object; "
+                f"got {type(state).__name__}"
+            )
+
         # Validar versión del checkpoint.
         state_version = state.get("_checkpoint_version")
         if state_version != CHECKPOINT_VERSION:

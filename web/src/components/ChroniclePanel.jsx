@@ -60,15 +60,15 @@ export default function ChroniclePanel({ events, lang = 'es', tick }) {
                     </button>
                 ))}
                 <span style={{ fontSize: 9, color: autoScroll ? '#58a6ff' : '#6e7681', marginLeft: 6 }}>
-                    {lang === 'es' ? (autoScroll ? 'auto ▼' : '▲ pausa') : (autoScroll ? 'auto ▼' : '▲ paused')}
+                    {autoScroll ? t(lang, 'autoScroll') : t(lang, 'scrollPaused')}
                 </span>
             </div>
             <div ref={boxRef} onScroll={onScroll} style={feed}>
                 {shown.length === 0 && (
                     <div style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic', padding: 4 }}>
                         {filter === 'ALL'
-                            ? (lang === 'es' ? 'Aún no hay eventos…' : 'No events yet…')
-                            : (lang === 'es' ? 'Nada en este filtro.' : 'Nothing in this filter.')}
+                            ? t(lang, 'noEventsYet')
+                            : t(lang, 'nothingInFilter')}
                     </div>
                 )}
                 {shown.slice().reverse().map((e, _idx) => (
@@ -80,7 +80,7 @@ export default function ChroniclePanel({ events, lang = 'es', tick }) {
                             fontWeight: e.type === 'MILESTONE' ? 600 : undefined,
                         }}
                     >
-                        <span style={{ color: '#58a6ff' }}>[y{Math.floor(e.month / 12)}]</span>{' '}
+                        <span style={{ color: '#58a6ff' }}>[{t(lang, 'year')} {Math.floor(e.month / 12)}]</span>{' '}
                         {coloredParts(renderEvent(lang, e), tick)}
                     </div>
                 ))}
@@ -91,7 +91,7 @@ export default function ChroniclePanel({ events, lang = 'es', tick }) {
 
 function label(f, lang) {
     // lang is optional — icons are universal, text labels translate
-    if (f === 'ALL') return lang === 'es' ? 'todos' : 'all';
+    if (f === 'ALL') return t(lang, 'filterAll');
     if (f === 'HITOS') return '★';
     if (f === 'WAR') return '⚔';
     if (f === 'LEADER') return '♛';

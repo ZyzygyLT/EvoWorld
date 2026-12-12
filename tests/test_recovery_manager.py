@@ -480,6 +480,52 @@ def test_rm_12_semantically_invalid_invalidates_and_falls_back(
 
 
 # ---------------------------------------------------------------------------
+# RM-12B: raíces JSON que no son objetos se clasifican como corrupción
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "root_value",
+    [None, [], 42, "not-an-object"],
+    ids=["null", "array", "number", "string"],
+)
+def test_rm_12b_non_object_json_root_invalidates_and_falls_back(
+    engine_obj, small_world, races, governments, root_value
+):
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "RM-12B World", months_simulated=10)
+    eng = _make_engine_instance(small_world, races, governments)
+
+    _save_checkpoint(Session, world_id, eng, sequence=1, month=10)
+
+    invalid_payload = json.dumps(root_value).encode("utf-8")
+    invalid_checksum = hashlib.sha256(invalid_payload).hexdigest()
+    _raw_checkpoint_row(
+        Session,
+        world_id,
+        sequence=2,
+        month=11,
+        payload=invalid_payload,
+        checksum=invalid_checksum,
+    )
+
+    result = RecoveryManager(session_factory=Session).recover(world_id)
+
+    assert result.status == "ok"
+    assert result.checkpoint_sequence == 1
+
+    with Session() as s2:
+        corrupt = s2.scalars(
+            select(WorldCheckpoint).where(
+                WorldCheckpoint.world_id == world_id,
+                WorldCheckpoint.sequence == 2,
+            )
+        ).first()
+        assert corrupt is not None
+        assert corrupt.is_valid == 0
+
+
+# ---------------------------------------------------------------------------
 # RM-13: varios checkpoints inválidos seguidos hasta encontrar uno válido
 # ---------------------------------------------------------------------------
 

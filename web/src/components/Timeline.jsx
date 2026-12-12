@@ -1,6 +1,8 @@
 import React from 'react';
 
-export default function Timeline({ history, currentMonth, scrubIndex, onScrub }) {
+import { t } from '../i18n.js';
+
+export default function Timeline({ history, currentMonth, scrubIndex, onScrub, lang = 'es' }) {
     if (!history.length) return null;
     const maxIdx = history.length - 1;
     const isLive = scrubIndex === null;
@@ -12,9 +14,9 @@ export default function Timeline({ history, currentMonth, scrubIndex, onScrub })
                 onChange={e => onScrub(parseInt(e.target.value,10))}
                 style={{ flex: 1 }} />
             <span style={{ fontSize: 11, color: '#8b949e', minWidth: 80, textAlign: 'right' }}>
-                {tick ? `Año ${Math.floor(tick.month/12)}` : ''} {isLive ? '• LIVE' : '◀ REPLAY'}
+                {tick ? `${t(lang, 'year')} ${Math.floor(tick.month/12)}` : ''} {isLive ? `• ${t(lang, 'live')}` : `◀ ${t(lang, 'replay')}`}
             </span>
-            <button onClick={() => onScrub(null)} style={btn} disabled={isLive}>Live</button>
+            <button onClick={() => onScrub(null)} style={btn} disabled={isLive}>{t(lang, 'live')}</button>
             <div style={{ display: 'flex', gap: 2, marginLeft: 8 }}>
                 {(() => {
                     const n = history.length;
@@ -22,7 +24,7 @@ export default function Timeline({ history, currentMonth, scrubIndex, onScrub })
                     const step = Math.max(1, Math.floor(n / dots));
                     const sampled = history.filter((_,i)=> i % step === 0).slice(-dots);
                     return sampled.map((h,i)=> (
-                        <div key={i} title={`Año ${Math.floor(h.month/12)} — ${h.kingdoms.length} reinos`}
+                        <div key={i} title={`${t(lang, 'year')} ${Math.floor(h.month/12)} — ${h.kingdoms.length} ${t(lang, 'kingdoms').toLowerCase()}`}
                             style={{ width: 8, height: 18, background: `hsl(${120 + h.kingdoms.length*8},60%,40%)`, borderRadius: 2, opacity: 0.85, border: i===sampled.length-1 ? '1px solid #58a6ff' : 'none' }} />
                     ));
                 })()}

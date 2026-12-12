@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from worldsim.worldgen import SEA_LEVEL, WorldConfig
 from worldsim.worldgen.biomes import Biome, classify
@@ -22,6 +23,24 @@ def test_different_seeds_differ():
     a = generate_world(WorldConfig(seed=1, width=80, height=40))
     b = generate_world(WorldConfig(seed=2, width=80, height=40))
     assert not np.array_equal(a.height, b.height)
+
+
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [(120, 60), (200, 80), (320, 128)],
+    ids=["small", "medium", "large"],
+)
+def test_playable_map_sizes_are_reproducible(width, height):
+    """Every size offered by the lobby must preserve dimensions and seed determinism."""
+    config = WorldConfig(seed=20261206, width=width, height=height)
+    first = generate_world(config)
+    second = generate_world(config)
+
+    for layer_name in ("height", "temperature", "precipitation", "drainage", "prosperity", "biome", "rivers"):
+        first_layer = getattr(first, layer_name)
+        second_layer = getattr(second, layer_name)
+        assert first_layer.shape == (height, width), layer_name
+        assert np.array_equal(first_layer, second_layer), layer_name
 
 
 def test_shapes_and_ranges(small_world):

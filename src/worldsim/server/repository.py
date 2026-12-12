@@ -327,7 +327,7 @@ class CheckpointRepository:
             s.flush()  # assign checkpoint.id before the world update
 
             # Update world metadata in the same transaction.
-            s.execute(
+            metadata_update = s.execute(
                 text(
                     """
                     UPDATE worlds
@@ -335,6 +335,7 @@ class CheckpointRepository:
                         months_simulated = :month,
                         checkpoint_count = checkpoint_count + 1
                     WHERE id = :world_id
+                      AND deleted_at IS NULL
                     """
                 ),
                 {
@@ -343,6 +344,12 @@ class CheckpointRepository:
                     "world_id": world_id,
                 },
             )
+            # The world may have been logically deleted after the initial
+            # read.  The conditional UPDATE is the concurrency boundary:
+            # if it no longer matches, abort so the checkpoint insert rolls
+            # back with the metadata update.
+            if metadata_update.rowcount != 1:
+                raise ValueError(f"World {world_id} does not exist")
             self._commit_or_flush(s)
             return checkpoint.id
         except Exception:

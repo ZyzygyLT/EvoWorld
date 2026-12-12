@@ -974,7 +974,7 @@ class SimEngine:
 
         # prune routes whose partner is gone/at war/collapsed (also called from _cut_wartime_trade monthly)
         for k in living:
-            for partner_id in list(k.trade_routes):
+            for partner_id in sorted(k.trade_routes):
                 partner = next((q for q in self.kingdoms if q.id == partner_id), None)
                 if partner is None or partner.collapsed or not partner.sites or k.at_war or partner.at_war:
                     k.trade_routes.discard(partner_id)
@@ -1044,7 +1044,7 @@ class SimEngine:
 
         # bump tenure for surviving routes
         for k in living:
-            for pid in list(k.trade_routes):
+            for pid in sorted(k.trade_routes):
                 k.trader_kindred[pid] = k.trader_kindred.get(pid, 0) + 1
 
     # -- faith & temples ----------------------------------------------------
@@ -1145,7 +1145,7 @@ class SimEngine:
         for k in self.kingdoms:
             if k.collapsed or not k.trade_routes:
                 continue
-            for pid in list(k.trade_routes):
+            for pid in sorted(k.trade_routes):
                 if pid in war_ids or k.id in war_ids:
                     partner = next((q for q in self.kingdoms if q.id == pid), None)
                     if partner and (k.at_war or partner.at_war):
@@ -1316,9 +1316,9 @@ class SimEngine:
         # object (avoids double-counting battles/losses for the same conflict)
         if joiner not in war.cobelligerents_a and joiner not in war.cobelligerents_b:
             if war.side_a is enemy:
-                war.cobelligerents_a.append(joiner)
-            else:
                 war.cobelligerents_b.append(joiner)
+            else:
+                war.cobelligerents_a.append(joiner)
         self._ev(
             EventType.ALLIANCE_JOINED_WAR, "alliance_joined_war",
             {"joiner": joiner.name, "war": war.name, "enemy": enemy.name},
@@ -1414,48 +1414,51 @@ class SimEngine:
                 self._end_war(war)
 
     def _end_war(self, war: War) -> None:
-        """Clear at_war flags when a war closes (both sides, or survivor if one died)."""
-        war.side_a.at_war = any(
-            w is not war and not w.is_over and war.side_a in (w.side_a, w.side_b)
-            for w in self.wars
-        )
-        war.side_b.at_war = any(
-            w is not war and not w.is_over and war.side_b in (w.side_a, w.side_b)
-            for w in self.wars
-        )
-        # diplomacy resets: former enemies can fight again or become allies
-        a_still_war = any(
-            w is not war and not w.is_over and (
-                (war.side_a is w.side_a and war.side_b is w.side_b)
-                or (war.side_a is w.side_b and war.side_b is w.side_a)
+        """Recompute war flags for every participant when a war closes."""
+        participants = [
+            war.side_a,
+            war.side_b,
+            *war.cobelligerents_a,
+            *war.cobelligerents_b,
+        ]
+        for participant in participants:
+            participant.at_war = any(
+                w is not war
+                and not w.is_over
+                and (
+                    participant in (w.side_a, w.side_b)
+                    or participant in w.cobelligerents_a
+                    or participant in w.cobelligerents_b
+                )
+                for w in self.wars
             )
-            for w in self.wars
-        )
-        if not a_still_war:
+        # Keep WAR while the pair remains on opposing sides of any active
+        # conflict, including participation as a co-belligerent.
+        def still_at_war_between(first: Kingdom, second: Kingdom) -> bool:
+            return any(
+                w is not war
+                and not w.is_over
+                and (
+                    (
+                        first in [w.side_a, *w.cobelligerents_a]
+                        and second in [w.side_b, *w.cobelligerents_b]
+                    )
+                    or (
+                        second in [w.side_a, *w.cobelligerents_a]
+                        and first in [w.side_b, *w.cobelligerents_b]
+                    )
+                )
+                for w in self.wars
+            )
+
+        if not still_at_war_between(war.side_a, war.side_b):
             self._set_relation(war.side_a, war.side_b, Relation.PEACE)
-        # cobelligerents: clear their at_war and relations if no other war
+        # Co-belligerents retain their relation to the opposing primary side
+        # only while another active conflict still places the pair at war.
         for coblist, enemy in [(war.cobelligerents_a, war.side_b), (war.cobelligerents_b, war.side_a)]:
             for cob in coblist:
-                cob.at_war = any(
-                    w is not war and not w.is_over and cob in (w.side_a, w.side_b)
-                    or w is not war and not w.is_over and (
-                        cob in w.cobelligerents_a or cob in w.cobelligerents_b
-                    )
-                    for w in self.wars
-                )
-                still_vs_enemy = any(
-                    w is not war and not w.is_over and (
-                        (cob is w.side_a and enemy is w.side_b)
-                        or (cob is w.side_b and enemy is w.side_a)
-                        or (cob in w.cobelligerents_a and enemy is w.side_b)
-                        or (cob in w.cobelligerents_b and enemy is w.side_a)
-                    )
-                    for w in self.wars
-                )
-                if not still_vs_enemy:
+                if not still_at_war_between(cob, enemy):
                     self._set_relation(cob, enemy, Relation.PEACE)
-        war.cobelligerents_a = []
-        war.cobelligerents_b = []
         # war record bookkeeping (drives the W/L stats)
         if war.victor is not None:
             loser = war.side_b if war.victor is war.side_a else war.side_a
@@ -1590,7 +1593,7 @@ class SimEngine:
                 continue
             k.collapsed = True
             # cut all trade routes touching the dead realm
-            for pid in list(k.trade_routes):
+            for pid in sorted(k.trade_routes):
                 partner = next((q for q in self.kingdoms if q.id == pid), None)
                 if partner:
                     partner.trade_routes.discard(k.id)
@@ -1735,7 +1738,7 @@ class SimEngine:
             "plague": 0.0, "colony": 0.0, "capture": 0.0,
             "influence": 0.0, "golden": 0.0,
         }
-        for tid in k.techs:
+        for tid in sorted(k.techs):
             for eff, val in TECHS[tid]["effects"].items():
                 mods[eff] = mods.get(eff, 0.0) + val
         k.mods = mods

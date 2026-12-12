@@ -14,13 +14,14 @@ import threading
 import time
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session as SQLAlchemySession, sessionmaker
 
 from worldsim.data.loaders import load_governments, load_races
 from worldsim.export.checkpoint import (
@@ -415,6 +416,251 @@ def test_persistence_service_concurrency(
         # Both sequences should be distinct.
         seqs = sorted(cp.sequence for cp in cps)
         assert seqs[0] != seqs[1]
+
+    service.close()
+
+
+def test_submit_failure_does_not_leave_phantom_pending_write(
+    engine_obj, small_world, races, governments
+):
+    """A failed executor dispatch must leave the service retryable."""
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "Submit Failure Test", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session, max_workers=1)
+
+    real_submit = service.executor.submit
+    with mock.patch.object(
+        service.executor,
+        "submit",
+        side_effect=RuntimeError("simulated executor submission failure"),
+    ):
+        with pytest.raises(RuntimeError, match="simulated executor submission failure"):
+            service.save_checkpoint_now(
+                world_id=world_id, engine=eng, checkpoint_type="manual",
+            )
+
+    assert service.has_pending_write(world_id) is False
+
+    # The per-world dispatch lock must have been released on the exception.
+    with mock.patch.object(service.executor, "submit", side_effect=real_submit):
+        future = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+    assert future.result(timeout=10) > 0
+    service.wait_pending_writes()
+    assert service.has_pending_write(world_id) is False
+    service.close()
+
+
+def test_checkpoint_snapshot_order_matches_submission_sequence(
+    engine_obj, small_world, races, governments
+):
+    """Concurrent saves must submit snapshots in their serialization order."""
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "Snapshot Ordering Test", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session, max_workers=1)
+
+    first_submit_entered = threading.Event()
+    release_first_submit = threading.Event()
+    second_call_started = threading.Event()
+    real_submit = service.executor.submit
+    submit_count = 0
+    submit_count_lock = threading.Lock()
+
+    def controlled_submit(*args, **kwargs):
+        nonlocal submit_count
+        with submit_count_lock:
+            submit_count += 1
+            current = submit_count
+        if current == 1:
+            # Pause after the first snapshot has been serialized but before
+            # its worker is queued. A second caller must not overtake it.
+            first_submit_entered.set()
+            assert release_first_submit.wait(timeout=10)
+        return real_submit(*args, **kwargs)
+
+    futures = {}
+
+    def save_first():
+        futures["first"] = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+
+    def save_second():
+        second_call_started.set()
+        futures["second"] = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+
+    with mock.patch.object(service.executor, "submit", controlled_submit):
+        first_thread = threading.Thread(target=save_first)
+        first_thread.start()
+        assert first_submit_entered.wait(timeout=10)
+
+        # The first snapshot is now fixed. Advance the engine before asking
+        # for the second snapshot.
+        first_month = int(eng.month)
+        eng.tick()
+        second_month = int(eng.month)
+        assert second_month > first_month
+
+        second_thread = threading.Thread(target=save_second)
+        second_thread.start()
+        assert second_call_started.wait(timeout=10)
+        time.sleep(0.1)  # let the second caller reach the dispatch boundary
+        release_first_submit.set()
+
+        first_thread.join(timeout=10)
+        second_thread.join(timeout=10)
+        assert not first_thread.is_alive()
+        assert not second_thread.is_alive()
+
+    first_id = futures["first"].result(timeout=10)
+    second_id = futures["second"].result(timeout=10)
+    with Session() as s2:
+        first_cp = s2.get(WorldCheckpoint, first_id)
+        second_cp = s2.get(WorldCheckpoint, second_id)
+        assert first_cp is not None
+        assert second_cp is not None
+        assert first_cp.sequence < second_cp.sequence
+        assert first_cp.month == first_month
+        assert second_cp.month == second_month
+
+    service.close()
+
+
+
+def test_later_checkpoint_recovers_after_failed_predecessor(
+    engine_obj, small_world, races, governments
+):
+    """A failed same-world write must not poison a later queued checkpoint."""
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "Failed Predecessor Recovery Test", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session, max_workers=2)
+
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    real_write = service._write_checkpoint
+    calls_lock = threading.Lock()
+    calls = 0
+
+    def fail_first_then_write(*args, **kwargs):
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+            current = calls
+        if current == 1:
+            first_entered.set()
+            assert release_first.wait(timeout=10), "first write was not released"
+            raise RuntimeError("simulated first checkpoint failure")
+        return real_write(*args, **kwargs)
+
+    with mock.patch.object(
+        service, "_write_checkpoint", side_effect=fail_first_then_write
+    ):
+        first = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+        assert first_entered.wait(timeout=10)
+
+        eng.tick()
+        second_month = int(eng.month)
+        second = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+
+        # The second worker is queued and chained behind the first.
+        assert not second.done()
+        release_first.set()
+
+        with pytest.raises(RuntimeError, match="simulated first checkpoint failure"):
+            first.result(timeout=10)
+        second_id = second.result(timeout=10)
+        assert second_id > 0
+
+    with pytest.raises(PersistenceWriteError) as excinfo:
+        service.wait_pending_writes()
+    assert world_id in excinfo.value.failures
+    assert any(
+        isinstance(exc, RuntimeError) and "simulated first checkpoint failure" in str(exc)
+        for exc in excinfo.value.failures[world_id]
+    )
+
+    with Session() as s2:
+        checkpoints = s2.scalars(
+            select(WorldCheckpoint)
+            .where(WorldCheckpoint.world_id == world_id)
+            .order_by(WorldCheckpoint.sequence)
+        ).all()
+        assert len(checkpoints) == 1
+        assert checkpoints[0].id == second_id
+        assert checkpoints[0].sequence == 1
+        assert checkpoints[0].month == second_month
+
+    service.close()
+
+
+def test_checkpoint_workers_cannot_overtake_prior_world_write(
+    engine_obj, small_world, races, governments
+):
+    """A later worker must not assign a sequence before its predecessor."""
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "Worker Ordering Test", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session, max_workers=2)
+
+    first_worker_entered = threading.Event()
+    release_first_worker = threading.Event()
+    second_worker_entered = threading.Event()
+    calls_lock = threading.Lock()
+    calls = 0
+    real_write = service._write_checkpoint
+
+    def controlled_write(*args, **kwargs):
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+            current = calls
+        if current == 1:
+            first_worker_entered.set()
+            assert release_first_worker.wait(timeout=10)
+        else:
+            second_worker_entered.set()
+        return real_write(*args, **kwargs)
+
+    with mock.patch.object(service, "_write_checkpoint", side_effect=controlled_write):
+        first_month = int(eng.month)
+        first = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+        assert first_worker_entered.wait(timeout=10)
+
+        eng.tick()
+        second_month = int(eng.month)
+        assert second_month > first_month
+        second = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+
+        # With two workers the second task is runnable, but must wait for the
+        # first write rather than racing for the persistence lock.
+        assert not second_worker_entered.wait(timeout=0.2)
+        release_first_worker.set()
+        first_id = first.result(timeout=10)
+        second_id = second.result(timeout=10)
+        assert second_worker_entered.is_set()
+
+    with Session() as s2:
+        first_cp = s2.get(WorldCheckpoint, first_id)
+        second_cp = s2.get(WorldCheckpoint, second_id)
+        assert first_cp is not None
+        assert second_cp is not None
+        assert first_cp.sequence < second_cp.sequence
+        assert first_cp.month == first_month
+        assert second_cp.month == second_month
 
     service.close()
 
@@ -996,6 +1242,83 @@ def test_ps_r6_failure_before_commit_leaves_no_partial_state(
         world_id=world_id, engine=eng, checkpoint_type="periodic",
     )
     assert retry.result() is not None
+    with Session() as s2:
+        cps = s2.scalars(
+            select(WorldCheckpoint).where(WorldCheckpoint.world_id == world_id)
+        ).all()
+        assert len(cps) == 1
+        world_row = s2.get(WorldRow, world_id)
+        assert world_row.checkpoint_count == 1
+
+    service.close()
+
+
+# ---------------------------------------------------------------------------
+# PS-R7 — Borrado lógico concurrente durante save_checkpoint
+# ---------------------------------------------------------------------------
+
+def test_ps_r7_logical_delete_race_rolls_back_checkpoint_and_metadata(
+    engine_obj, small_world, races, governments
+):
+    """PS-R7: rowcount=0 en el UPDATE condicional aborta toda la transacción.
+
+    Se simula determinísticamente el resultado que produciría un borrado
+    lógico concurrente después del SELECT inicial: el UPDATE protegido por
+    deleted_at IS NULL no encuentra la fila. Así se comprueban el error
+    contractual, el rollback del INSERT previo y la propagación del fallo.
+    """
+    _engine, Session = engine_obj
+    world_id = _make_world(Session, "PS-R7 Logical Delete Race", months_simulated=0)
+    eng = _make_engine_instance(small_world, races, governments)
+    service = PersistenceService(session_factory=Session)
+
+    real_execute = SQLAlchemySession.execute
+    update_attempted = threading.Event()
+
+    def return_no_matching_world(session, statement, *args, **kwargs):
+        sql = str(statement)
+        if (
+            "UPDATE worlds" in sql
+            and "deleted_at IS NULL" in sql
+        ):
+            update_attempted.set()
+            return SimpleNamespace(rowcount=0)
+        return real_execute(session, statement, *args, **kwargs)
+
+    with mock.patch.object(
+        SQLAlchemySession, "execute", autospec=True,
+        side_effect=return_no_matching_world,
+    ):
+        future = service.save_checkpoint_now(
+            world_id=world_id, engine=eng, checkpoint_type="manual",
+        )
+        with pytest.raises(ValueError, match=f"World {world_id} does not exist"):
+            future.result(timeout=10)
+
+        assert update_attempted.is_set()
+        with pytest.raises(PersistenceWriteError) as excinfo:
+            service.wait_pending_writes()
+        assert world_id in excinfo.value.failures
+        assert isinstance(excinfo.value.failures[world_id][0], ValueError)
+
+    # El INSERT ya se había ejecutado y flusheado antes del UPDATE simulado;
+    # el rollback del servicio debe eliminarlo y preservar metadatos previos.
+    with Session() as s2:
+        cps = s2.scalars(
+            select(WorldCheckpoint).where(WorldCheckpoint.world_id == world_id)
+        ).all()
+        assert cps == []
+        world_row = s2.get(WorldRow, world_id)
+        assert world_row is not None
+        assert world_row.deleted_at is None
+        assert world_row.checkpoint_count == 0
+        assert world_row.months_simulated == 0
+
+    # La sesión/servicio siguen operativos después de drenar el fallo.
+    retry = service.save_checkpoint_now(
+        world_id=world_id, engine=eng, checkpoint_type="manual",
+    )
+    assert retry.result(timeout=10) is not None
     with Session() as s2:
         cps = s2.scalars(
             select(WorldCheckpoint).where(WorldCheckpoint.world_id == world_id)

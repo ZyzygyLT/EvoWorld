@@ -1110,6 +1110,30 @@ def test_ws_owner_gets_full_etapa5_stream(tmp_path):
         assert data["type"] == "tick"
 
 
+def test_ws_owner_session_revocation_closes_and_unsubscribes(tmp_path, monkeypatch):
+    """Revoking an owner's session terminates its full-data WebSocket."""
+    from worldsim.server import auth as authmod
+
+    monkeypatch.setattr(appmod, "_WS_SESSION_REVALIDATE_SECONDS", 0.0)
+    c = _fresh(tmp_path)
+    owner = _register(c, "revoked")
+    token = owner["Authorization"].split(" ", 1)[1]
+    wid = _create(c, owner)
+
+    with c.websocket_connect(_ws_url(wid, owner)) as ws:
+        assert ws.receive_json()["type"] == "tick"
+        runner = runnermod.registry.get_existing(wid)
+        assert runner is not None
+        assert len(runner.subscribers) == 1
+
+        authmod.logout(token)
+        with pytest.raises(WebSocketDisconnect) as exc:
+            while True:
+                ws.receive_json()
+        assert exc.value.code == ws_close_code(401)
+        assert not runner.subscribers
+
+
 def test_ws_public_third_party_bounded_only(tmp_path):
     """Critical prohibition: a third party on a PUBLIC world gets ONE
     bounded allowlist message and is NEVER subscribed — no tick snapshot,
