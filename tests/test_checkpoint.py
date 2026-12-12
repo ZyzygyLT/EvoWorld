@@ -4587,6 +4587,55 @@ def test_figure_leader_restore_rejects_malformed_fields(field, value):
         _deserialize_leader(record)
 
 
+
+@pytest.mark.parametrize("figure_type", ["leader", "hero", "notable"])
+def test_figure_serializers_reject_zero_id(figure_type):
+    if figure_type == "leader":
+        figure = Leader(
+            id=0, name="Test leader", kingdom_id=0, title="King", born_month=0,
+        )
+        serializer = _serialize_leader
+    elif figure_type == "hero":
+        figure = Hero(id=0, name="Test hero", kingdom_id=0, strength=1.5)
+        serializer = _serialize_hero
+    else:
+        figure = Notable(
+            id=0, name="Test notable", kingdom_id=0, role="shaman",
+            ambition=0.5, piety=0.5, greed=0.5, born_month=0,
+        )
+        serializer = _serialize_notable
+
+    with pytest.raises(ValueError, match="id"):
+        serializer(figure)
+
+
+@pytest.mark.parametrize("figure_type", ["leader", "hero", "notable"])
+def test_figure_deserializers_reject_zero_id(figure_type):
+    if figure_type == "leader":
+        record = {
+            "id": 0, "name": "Test leader", "kingdom_id": 0, "title": "King",
+            "born_month": 0, "died_month": None, "expected_death_month": 10,
+            "battles_won": 0, "battles_lost": 0,
+        }
+        deserializer = _deserialize_leader
+    elif figure_type == "hero":
+        record = {
+            "id": 0, "name": "Test hero", "kingdom_id": 0,
+            "strength": 1.5, "battle_deeds": [],
+        }
+        deserializer = _deserialize_hero
+    else:
+        record = {
+            "id": 0, "name": "Test notable", "kingdom_id": 0, "role": "shaman",
+            "ambition": 0.5, "piety": 0.5, "greed": 0.5,
+            "born_month": 0, "died_month": None,
+        }
+        deserializer = _deserialize_notable
+
+    with pytest.raises(ValueError, match="id"):
+        deserializer(record)
+
+
 @pytest.mark.parametrize("strength", [True, float("nan"), float("inf"), -0.1])
 def test_figure_hero_serializer_rejects_malformed_strength(strength):
     hero = Hero(id=1, name="Test hero", kingdom_id=0, strength=strength)
