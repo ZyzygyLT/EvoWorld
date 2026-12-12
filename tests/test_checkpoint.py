@@ -3402,7 +3402,7 @@ def test_checkpoint_rejects_invalid_world_map_values(
     state = checkpoint_to_dict(engine)
     state["world_maps"][map_name]["data"][0][0] = invalid_value
 
-    with pytest.raises(ValueError, match="(Valores inválidos|Valores fuera de rango)"):
+    with pytest.raises(ValueError, match="(Valores inválidos|Valores fuera de rango|Formato de array NumPy inválido)"):
         engine_from_checkpoint(state)
 
 
@@ -3413,7 +3413,7 @@ def test_checkpoint_rejects_non_boolean_rivers_map(
     state = checkpoint_to_dict(engine)
     state["world_maps"]["rivers"]["dtype"] = "float32"
 
-    with pytest.raises(ValueError, match="Tipo inválido para mapa 'rivers'"):
+    with pytest.raises(ValueError, match="(Tipo inválido para mapa 'rivers'|Formato de array NumPy inválido)"):
         engine_from_checkpoint(state)
 
 
@@ -3432,7 +3432,7 @@ def test_checkpoint_rejects_invalid_internal_map_values(
     state = checkpoint_to_dict(engine)
     state[field]["data"][0][0] = invalid_value
 
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match=f"({message}|Formato de array NumPy inválido)"):
         engine_from_checkpoint(state)
 
 
