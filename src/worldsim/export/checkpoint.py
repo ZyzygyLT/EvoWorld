@@ -117,7 +117,37 @@ def _decode_ndarray(d: dict[str, Any]) -> np.ndarray:
         decoded_dtype = np.dtype(dtype)
         if decoded_dtype.kind not in "biuf":
             raise ValueError("dtype no numérico compatible")
-        return np.array(d["data"], dtype=decoded_dtype).reshape(shape)
+
+        data = d["data"]
+
+        def validate_values(value: Any, depth: int) -> None:
+            if depth < len(shape):
+                if not isinstance(value, list) or len(value) != shape[depth]:
+                    raise ValueError("data no coincide con shape")
+                for item in value:
+                    validate_values(item, depth + 1)
+                return
+
+            if decoded_dtype.kind == "b":
+                valid = type(value) is bool
+            elif decoded_dtype.kind in "iu":
+                valid = type(value) is int
+                if valid:
+                    limits = np.iinfo(decoded_dtype)
+                    valid = limits.min <= value <= limits.max
+            else:
+                valid = (
+                    type(value) in (int, float)
+                    and math.isfinite(value)
+                )
+            if not valid:
+                raise ValueError("valor incompatible con dtype")
+
+        validate_values(data, 0)
+        array = np.array(data, dtype=decoded_dtype).reshape(shape)
+        if decoded_dtype.kind == "f" and not np.isfinite(array).all():
+            raise ValueError("valor flotante fuera de rango")
+        return array
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("Formato de array NumPy inválido: dtype, shape o data incompatibles") from exc
 
