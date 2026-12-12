@@ -2397,6 +2397,32 @@ def test_decoder_rejects_malformed_numpy_array_metadata(encoded):
         _decode_ndarray(encoded)
 
 
+@pytest.mark.parametrize(
+    ("dtype", "shape", "data"),
+    [
+        ("int32", [1], [1.5]),
+        ("int32", [1], [True]),
+        ("uint32", [1], [-1]),
+        ("float64", [1], ["1.5"]),
+        ("float64", [1], [float("inf")]),
+        ("float64", [1], [float("nan")]),
+        ("bool", [1], [1]),
+        ("int32", [1, 1], [1]),
+    ],
+)
+def test_decoder_rejects_numpy_array_value_coercion(dtype, shape, data):
+    """Los datos no deben convertirse silenciosamente al dtype declarado."""
+    from worldsim.export.checkpoint import _decode_ndarray
+
+    encoded = {
+        "__checkpoint_array__": 1,
+        "dtype": dtype,
+        "shape": shape,
+        "data": data,
+    }
+    with pytest.raises(ValueError, match="Formato de array NumPy inválido"):
+        _decode_ndarray(encoded)
+
 
 def test_checkpoint_rejects_duplicate_leader_ids(small_world, races, governments):
     """IDs repetidos no deben sobrescribir líderes al reconstruir referencias."""
