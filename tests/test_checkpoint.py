@@ -2355,7 +2355,9 @@ def test_checkpoint_rejects_world_map_shape_mismatch(
     engine = SimEngine(small_world, races, governments, seed=31)
     state = checkpoint_to_dict(engine)
     state["world_maps"][map_name]["shape"] = [1, 1]
-    state["world_maps"][map_name]["data"] = [[0]]
+    # Mantener el tipo del mapa para que el decoder supere la validación
+    # del array y la prueba alcance la validación de dimensiones del mundo.
+    state["world_maps"][map_name]["data"] = [[False if map_name == "rivers" else 0]]
 
     with pytest.raises(ValueError, match="Forma inválida para mapa"):
         engine_from_checkpoint(state)
