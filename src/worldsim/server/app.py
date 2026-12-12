@@ -101,6 +101,9 @@ from worldsim.worldgen.pipeline import generate_world
 
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 
+# Revalidate active owner WebSocket sessions periodically.
+_WS_SESSION_REVALIDATE_SECONDS = 5.0
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -2562,6 +2565,8 @@ def _tick_payload(eng: SimEngine) -> dict:
         "influence": eng.influence_map().tolist(),
         "wars_ongoing": [
             {"name": w.name, "a": w.side_a.name, "b": w.side_b.name,
+             "cobelligerents_a": [k.name for k in w.cobelligerents_a],
+             "cobelligerents_b": [k.name for k in w.cobelligerents_b],
              "battles": w.battles, "dead": w.total_dead}
             for w in eng.wars if not w.is_over
         ],
@@ -2599,6 +2604,8 @@ def _tick_payload(eng: SimEngine) -> dict:
         # recent finished wars for records (longest war etc.)
         "wars_recent": [
             {"name": w.name, "a": w.side_a.name, "b": w.side_b.name,
+             "cobelligerents_a": [k.name for k in w.cobelligerents_a],
+             "cobelligerents_b": [k.name for k in w.cobelligerents_b],
              "battles": w.battles, "dead": w.total_dead,
              "victor": w.victor.name if w.victor else None,
              "start_month": w.start_month, "end_month": w.end_month}
@@ -2640,12 +2647,19 @@ async def ws_world(ws: WebSocket, world_id: int) -> None:
     try:
         # DEC20: identity — Authorization header first, ?token= query as
         # the browser-friendly fallback (session token only).
-        user = _auth_user(ws.headers.get("authorization"))
-        if user is None:
-            from worldsim.server import auth as authmod
+        from worldsim.server import auth as authmod
 
+        authorization = ws.headers.get("authorization")
+        session_token = (
+            authorization[7:].strip()
+            if authorization and authorization.startswith("Bearer ")
+            else None
+        )
+        user = _auth_user(authorization)
+        if user is None:
             query_token = ws.query_params.get("token")
             if query_token:
+                session_token = query_token
                 user = authmod.user_from_token(query_token)
         # Order fixed by §14.3: existence + visibility (404) BEFORE the
         # DEC16 guard (409), so a private world can never be probed.
@@ -2683,10 +2697,17 @@ async def ws_world(ws: WebSocket, world_id: int) -> None:
                 json.dumps({"type": "world", **_public_detail(row, user)})
             )
 
+        next_session_check = time.monotonic() + _WS_SESSION_REVALIDATE_SECONDS
         while True:
             try:
                 raw = await asyncio.wait_for(ws.receive_text(), timeout=0.01)
             except TimeoutError:
+                if runner is not None and session_token and time.monotonic() >= next_session_check:
+                    if authmod.user_from_token(session_token) is None:
+                        runner.unsubscribe(ws)
+                        await ws.close(code=ws_close_code(401))
+                        return
+                    next_session_check = time.monotonic() + _WS_SESSION_REVALIDATE_SECONDS
                 await asyncio.sleep(0.1)
                 continue
             # Parse the client message; anything malformed → 4400 (invalid params).

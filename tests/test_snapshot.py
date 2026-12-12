@@ -189,7 +189,13 @@ def test_snapshot_independent_of_later_source_data_mutations(races, governments)
     before = snap.to_bytes()
 
     # Mutaciones in-place sobre estructuras de origen compartidas/internas.
-    eng.fallen.append({"name": "zz_colapsado", "month": eng.month})
+    eng.fallen.append({
+        "name": "zz_colapsado",
+        "race": "Human",
+        "color": [12, 34, 56],
+        "month": eng.month,
+        "at_war": False,
+    })
     eng.chronicle.events[0].params["zz_mutado"] = "sí"
     eng.chronicle.log(
         eng.month, EventType.MILESTONE, "evento posterior", (), {}, "zz"

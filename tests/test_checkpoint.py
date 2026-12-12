@@ -18,9 +18,15 @@ from worldsim.export.checkpoint import (
     engine_from_checkpoint,
     engine_from_json,
     checkpoint_to_json,
+    _serialize_leader,
+    _deserialize_leader,
+    _serialize_hero,
+    _deserialize_hero,
+    _serialize_notable,
+    _deserialize_notable,
 )
 from worldsim.sim.engine import SimEngine
-from worldsim.sim.models import EventType
+from worldsim.sim.models import EventType, Hero, Leader, Notable, Relation, War
 from worldsim.worldgen import WorldConfig
 from worldsim.worldgen.pipeline import generate_world
 
@@ -72,6 +78,13 @@ def test_serialize_fresh_engine(engine):
     assert "_battle_heat" in state
     assert "rng_state" in state
     assert "chronicle" in state
+
+
+@pytest.mark.parametrize("invalid_version", [True, False, 1.0, 2.0, 3, 0])
+def test_checkpoint_serializer_rejects_invalid_version(engine, invalid_version):
+    """El serializador no debe producir checkpoints que su propio loader rechaza."""
+    with pytest.raises(ValueError, match="Versión de checkpoint incompatible"):
+        checkpoint_to_dict(engine, checkpoint_version=invalid_version)
 
 
 # ---------------------------------------------------------------------------
@@ -163,11 +176,11 @@ def test_continued_simulation_matches(small_world, races, governments):
     for _ in range(80):
         e1.tick()
 
-    # Checkpoint de A en mes 80
-    state = checkpoint_to_dict(e1)
+    # Checkpoint de A en mes 80: recorrer el mismo JSON que persiste el servicio.
+    checkpoint_json = checkpoint_to_json(e1)
 
-    # Fase 2: B restaura desde checkpoint
-    e2 = engine_from_checkpoint(state)
+    # Fase 2: B restaura desde el JSON persistido.
+    e2 = engine_from_json(checkpoint_json)
 
     # Fase 3: Ambos avanzan 60 meses más (mes 140 total)
     for _ in range(60):
@@ -211,6 +224,18 @@ def test_continued_simulation_matches(small_world, races, governments):
     # Mapas
     assert (e1._occupancy == e2._occupancy).all()
     assert (e1._battle_heat == e2._battle_heat).all()
+
+    # Compare the complete canonical checkpoint, including RNG state, maps,
+    # object metadata, event indexes, and every serialized simulation field.
+    canonical_a = json.dumps(
+        checkpoint_to_dict(e1), ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    )
+    canonical_b = json.dumps(
+        checkpoint_to_dict(e2), ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    )
+    assert canonical_a == canonical_b, "El checkpoint completo difiere tras restaurar"
 
 
 # ---------------------------------------------------------------------------
@@ -362,6 +387,15 @@ def test_incompatible_version_raises(engine):
         engine_from_checkpoint(state)
 
 
+@pytest.mark.parametrize("invalid_version", [True, False, 1.0, 2.0])
+def test_checkpoint_version_rejects_bool_and_float(engine, invalid_version):
+    """La versión debe ser un entero real, no bool ni float equivalentes."""
+    state = checkpoint_to_dict(engine)
+    state["_checkpoint_version"] = invalid_version
+    with pytest.raises(ValueError, match="incompatible"):
+        engine_from_checkpoint(state)
+
+
 def test_invalid_type_raises(engine):
     state = checkpoint_to_dict(engine)
     state["_checkpoint_type"] = "not_simengine"
@@ -504,31 +538,6 @@ def test_restore_two_worlds_reverse_order_isolation(
     e2_restored.tick()
     assert e1_restored.month == 81
     assert e2_restored.month == 81
-
-
-def test_event_ids_unique_within_each_world(small_world, races, governments):
-    """Los IDs de eventos deben ser únicos dentro de cada mundo restaurado."""
-    e1 = SimEngine(small_world, races, governments, seed=47)
-    e2 = SimEngine(small_world, races, governments, seed=53)
-
-    for _ in range(100):
-        e1.tick()
-        e2.tick()
-
-    r1 = engine_from_checkpoint(checkpoint_to_dict(e1))
-    r2 = engine_from_checkpoint(checkpoint_to_dict(e2))
-
-    ids_1 = [ev.id for ev in r1.chronicle.events]
-    ids_2 = [ev.id for ev in r2.chronicle.events]
-
-    assert len(ids_1) == len(set(ids_1)), f"IDs duplicados en mundo 1: {ids_1}"
-    assert len(ids_2) == len(set(ids_2)), f"IDs duplicados en mundo 2: {ids_2}"
-    assert min(ids_1) >= 1
-    assert min(ids_2) >= 1
-
-    # Los IDs deben ser secuenciales desde 1 dentro de cada mundo
-    assert sorted(ids_1) == list(range(1, len(ids_1) + 1))
-    assert sorted(ids_2) == list(range(1, len(ids_2) + 1))
 
 
 def test_event_ids_unique_within_each_world(small_world, races, governments):
@@ -811,6 +820,48 @@ def test_register_new_event_after_restore_no_collision(
     assert new_event.id == next_id
     assert new_event.id not in existing_ids - {new_event.id}
     assert restored.chronicle._next_event_id == next_id + 1
+
+
+def test_restore_checkpoint_preserves_valid_counter_gap(
+    small_world, races, governments
+):
+    """Un contador válido por encima del máximo conserva su reserva de IDs."""
+    engine = SimEngine(small_world, races, governments, seed=13)
+    for _ in range(30):
+        engine.tick()
+    max_id = max((event.id for event in engine.chronicle.events), default=0)
+    reserved_next_id = max_id + 25
+    engine.chronicle._next_event_id = reserved_next_id
+
+    restored = engine_from_checkpoint(checkpoint_to_dict(engine))
+
+    assert restored.chronicle._next_event_id == reserved_next_id
+    event = restored.chronicle.log(
+        restored.month, EventType.WORLD_AGE, "reserved ID", (), {}, ""
+    )
+    assert event.id == reserved_next_id
+
+
+def test_restore_empty_chronicle_preserves_valid_counter(
+    small_world, races, governments
+):
+    """Una crónica vacía también conserva un contador válido preexistente."""
+    engine = SimEngine(small_world, races, governments, seed=17)
+    state = checkpoint_to_dict(engine)
+    # El constructor crea eventos iniciales; vaciar explícitamente la crónica
+    # serializada para probar el caso de una crónica realmente vacía.
+    state["chronicle"]["events"] = []
+    state["chronicle"]["_by_kingdom"] = {}
+    state["chronicle"]["_next_event_id"] = 42
+
+    restored = engine_from_checkpoint(state)
+
+    assert restored.chronicle.events == []
+    assert restored.chronicle._next_event_id == 42
+    event = restored.chronicle.log(
+        restored.month, EventType.WORLD_AGE, "first event", (), {}, ""
+    )
+    assert event.id == 42
 
 
 def test_restore_checkpoint_with_inconsistent_counter(
@@ -2102,6 +2153,38 @@ def test_v1_checkpoint_nested_collision_keys(
     assert last_ev.params == nested
 
 
+def test_v1_checkpoint_restores_numpy_arrays_in_nested_params(
+    small_world, races, governments
+):
+    """Los arrays NumPy codificados por el formato v1 se reconstruyen al restaurar."""
+    import numpy as np
+
+    e1 = SimEngine(small_world, races, governments, seed=73)
+    array = np.array([[1, 2], [3, 4]], dtype=np.int16)
+    params = {
+        "direct": array,
+        "nested": {"values": [array, {"more": array}]},
+    }
+    e1.chronicle.log(
+        e1.month, EventType.KINGDOM_FOUNDED,
+        "test v1 ndarray params", (), params, ""
+    )
+
+    state = _make_v1_checkpoint_state(e1)
+    restored = engine_from_checkpoint(state)
+    restored_params = restored.chronicle.events[-1].params
+
+    for actual in (
+        restored_params["direct"],
+        restored_params["nested"]["values"][0],
+        restored_params["nested"]["values"][1]["more"],
+    ):
+        assert isinstance(actual, np.ndarray)
+        assert actual.dtype == array.dtype
+        assert actual.shape == array.shape
+        assert np.array_equal(actual, array)
+
+
 def test_v2_checkpoint_with_typed_dicts_roundtrip(
     small_world, races, governments
 ):
@@ -2240,3 +2323,2399 @@ def test_v2_deterministic_continuation_after_restore(
         assert ev1.params == ev2.params, (
             f"Params difieren en evento {ev1.id}"
         )
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        {"__checkpoint_kind__": "dict"},
+        {"__checkpoint_kind__": "dict", "items": "not-a-list"},
+        {"__checkpoint_kind__": "dict", "items": [["valid", 1], ["broken"]]},
+        {"__checkpoint_kind__": "dict", "items": [[1, "non-string-key"]]},
+        {"__checkpoint_kind__": "dict", "items": [], "unexpected": True},
+        {"__checkpoint_kind__": "dict", "items": [["duplicate", 1], ["duplicate", 2]]},
+    ],
+)
+def test_v2_rejects_malformed_typed_dict_wrappers(malformed):
+    """Los envoltorios v2 incompletos o ambiguos no deben perder datos en silencio."""
+    from worldsim.export.checkpoint import _decode_params
+
+    with pytest.raises(ValueError, match="Envoltorio de diccionario v2 inválido"):
+        _decode_params({"payload": malformed}, 2)
+
+
+
+@pytest.mark.parametrize(
+    "map_name",
+    ["height", "temperature", "precipitation", "drainage", "biome", "prosperity", "rivers"],
+)
+def test_checkpoint_rejects_world_map_shape_mismatch(
+    small_world, races, governments, map_name
+):
+    """Los mapas de mundo deben coincidir con las dimensiones configuradas."""
+    engine = SimEngine(small_world, races, governments, seed=31)
+    state = checkpoint_to_dict(engine)
+    state["world_maps"][map_name]["shape"] = [1, 1]
+    state["world_maps"][map_name]["data"] = [[0]]
+
+    with pytest.raises(ValueError, match="Forma inválida para mapa"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("map_name", ["_occupancy", "_battle_heat"])
+def test_checkpoint_rejects_internal_map_shape_mismatch(
+    small_world, races, governments, map_name
+):
+    """Los mapas internos deben compartir la forma del mapa del mundo."""
+    engine = SimEngine(small_world, races, governments, seed=31)
+    state = checkpoint_to_dict(engine)
+    state[map_name]["shape"] = [1, 1]
+    state[map_name]["data"] = [[0]]
+
+    with pytest.raises(ValueError, match="Forma inválida para mapa interno"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    "encoded",
+    [
+        {"__checkpoint_array__": 1, "dtype": 123, "shape": [1], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "float64", "shape": [-1], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "float64", "shape": [True], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "not-a-numpy-dtype", "shape": [1], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "int32", "shape": [2], "data": [1]},
+        {"__checkpoint_array__": True, "dtype": "float64", "shape": [1], "data": [1]},
+        {"__checkpoint_array__": 1, "dtype": "object", "shape": [1], "data": ["x"]},
+        {"__checkpoint_array__": 1, "dtype": "U1", "shape": [1], "data": ["x"]},
+        {"__checkpoint_array__": 1, "dtype": "complex128", "shape": [1], "data": [1]},
+    ],
+)
+def test_decoder_rejects_malformed_numpy_array_metadata(encoded):
+    """Los metadatos NumPy inválidos fallan con un error de formato explícito."""
+    from worldsim.export.checkpoint import _decode_ndarray
+
+    with pytest.raises(ValueError, match="Formato de array NumPy (codificado )?inválido"):
+        _decode_ndarray(encoded)
+
+
+@pytest.mark.parametrize(
+    ("dtype", "shape", "data"),
+    [
+        ("int32", [1], [1.5]),
+        ("int32", [1], [True]),
+        ("uint32", [1], [-1]),
+        ("float64", [1], ["1.5"]),
+        ("float64", [1], [float("inf")]),
+        ("float64", [1], [float("nan")]),
+        ("bool", [1], [1]),
+        ("int32", [1, 1], [1]),
+    ],
+)
+def test_decoder_rejects_numpy_array_value_coercion(dtype, shape, data):
+    """Los datos no deben convertirse silenciosamente al dtype declarado."""
+    from worldsim.export.checkpoint import _decode_ndarray
+
+    encoded = {
+        "__checkpoint_array__": 1,
+        "dtype": dtype,
+        "shape": shape,
+        "data": data,
+    }
+    with pytest.raises(ValueError, match="Formato de array NumPy inválido"):
+        _decode_ndarray(encoded)
+
+
+def test_checkpoint_rejects_duplicate_leader_ids(small_world, races, governments):
+    """IDs repetidos no deben sobrescribir líderes al reconstruir referencias."""
+    engine = SimEngine(small_world, races, governments, seed=19)
+    for _ in range(100):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    assert state["leaders"], "La simulación de prueba debe generar líderes"
+    state["leaders"].append(dict(state["leaders"][0]))
+
+    with pytest.raises(ValueError, match="ID duplicado de líder"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_kingdom_ids(small_world, races, governments):
+    """IDs repetidos de reino no deben redirigir referencias de guerras."""
+    engine = SimEngine(small_world, races, governments, seed=23)
+    for _ in range(100):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"], "La simulación de prueba debe generar reinos"
+    state["kingdoms"].append(dict(state["kingdoms"][0]))
+
+    with pytest.raises(ValueError, match="ID duplicado de reino"):
+        engine_from_checkpoint(state)
+
+
+
+def test_checkpoint_rejects_leader_linked_to_wrong_kingdom(small_world, races, governments):
+    """Una referencia válida por ID no puede enlazar un líder de otro reino."""
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+
+    kingdom = next(
+        (item for item in state["kingdoms"] if item.get("leader_id") is not None),
+        None,
+    )
+    assert kingdom is not None, "La simulación debe producir al menos un líder"
+    leader = next(
+        item for item in state["leaders"] if item["id"] == kingdom["leader_id"]
+    )
+    leader["kingdom_id"] = kingdom["id"] + 100000
+
+    with pytest.raises(ValueError, match="no pertenece al reino"):
+        engine_from_checkpoint(state)
+
+@pytest.mark.parametrize(
+    ("collection", "bad_id"),
+    [
+        ("leaders", True),
+        ("heroes", 1.0),
+        ("notables", "1"),
+        ("wars", False),
+        ("beasts", 1.5),
+    ],
+)
+def test_checkpoint_rejects_non_integer_entity_ids(
+    small_world, races, governments, collection, bad_id
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    records = state[collection]
+    if not records:
+        pytest.skip(f"La simulación no produjo registros de {collection}")
+    records[0]["id"] = bad_id
+
+    expected_error = (
+        "Campo 'id' inválido"
+        if collection in {"leaders", "heroes", "notables"}
+        else "ID inválido"
+    )
+    with pytest.raises(ValueError, match=expected_error):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("counter", "collection"),
+    [
+        ("_next_war_id", "wars"),
+        ("_next_leader_id", "leaders"),
+        ("_next_hero_id", "heroes"),
+        ("_next_beast_id", "beasts"),
+        ("_next_notable_id", "notables"),
+    ],
+)
+def test_checkpoint_rejects_invalid_next_id_counters(
+    small_world, races, governments, counter, collection
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    state[counter] = True
+
+    with pytest.raises(ValueError, match="Contador .* entero positivo"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("counter", "collection"),
+    [
+        ("_next_war_id", "wars"),
+        ("_next_leader_id", "leaders"),
+        ("_next_hero_id", "heroes"),
+        ("_next_beast_id", "beasts"),
+        ("_next_notable_id", "notables"),
+    ],
+)
+def test_checkpoint_rejects_next_id_not_above_existing_ids(
+    small_world, races, governments, counter, collection
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    records = state[collection]
+    if not records:
+        pytest.skip(f"La simulación no produjo registros de {collection}")
+    state[counter] = max(record["id"] for record in records)
+
+    with pytest.raises(ValueError, match="debe superar el ID máximo"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_beast_ids(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    state = checkpoint_to_dict(engine)
+    if not state["beasts"]:
+        pytest.skip("La simulación no produjo bestias")
+    state["beasts"].append(dict(state["beasts"][0]))
+
+    with pytest.raises(ValueError, match="ID duplicado de bestia"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_notable_references(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = next(
+        (item for item in state["kingdoms"] if item.get("notable_ids")),
+        None,
+    )
+    if kingdom is None:
+        pytest.skip("La simulación no produjo notables")
+    kingdom["notable_ids"].append(kingdom["notable_ids"][0])
+
+    with pytest.raises(ValueError, match="referencias a notables duplicadas"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_kingdom_reference_to_missing_notable(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = next(
+        (item for item in state["kingdoms"] if item.get("notable_ids")),
+        None,
+    )
+    if kingdom is None:
+        pytest.skip("La simulación no produjo notables")
+    kingdom["notable_ids"][0] = max(
+        (item["id"] for item in state["notables"]), default=0
+    ) + 10000
+
+    with pytest.raises(ValueError, match="notable inexistente"):
+        engine_from_checkpoint(state)
+
+
+def _checkpoint_with_war(small_world, races, governments):
+    """Genera un checkpoint determinista que contiene al menos una guerra."""
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    assert state["wars"], "La simulación de prueba debe producir al menos una guerra"
+    return state
+
+
+@pytest.mark.parametrize(
+    "reference_field",
+    ["side_a_id", "side_b_id", "victor_id", "cobelligerents_a"],
+)
+def test_checkpoint_rejects_war_references_to_missing_kingdom(
+    small_world, races, governments, reference_field
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    missing_id = max(k["id"] for k in state["kingdoms"]) + 10000
+
+    if reference_field == "cobelligerents_a":
+        war[reference_field] = [missing_id]
+    else:
+        war[reference_field] = missing_id
+
+    with pytest.raises(ValueError, match="reino inexistente"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("start_month", True, "Mes inicial inválido"),
+        ("start_month", -1, "Mes inicial inválido"),
+        ("start_month", 1.5, "Mes inicial inválido"),
+        ("start_month", "12", "Mes inicial inválido"),
+        ("end_month", True, "Mes final inválido"),
+        ("end_month", -1, "Mes final inválido"),
+        ("end_month", 1.5, "Mes final inválido"),
+        ("end_month", "12", "Mes final inválido"),
+        ("battles", True, "Cantidad de batallas inválida"),
+        ("battles", -1, "Cantidad de batallas inválida"),
+        ("battles", 1.5, "Cantidad de batallas inválida"),
+        ("battles", "2", "Cantidad de batallas inválida"),
+        ("total_dead", True, "Total de bajas inválido"),
+        ("total_dead", -1, "Total de bajas inválido"),
+        ("total_dead", 1.5, "Total de bajas inválido"),
+        ("total_dead", "2", "Total de bajas inválido"),
+    ],
+)
+def test_checkpoint_rejects_invalid_war_counters_and_months(
+    small_world, races, governments, field, invalid_value, message
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    war[field] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_war_end_month_before_start(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    war["end_month"] = war["start_month"] - 1
+
+    with pytest.raises(ValueError, match="Mes final inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("field", ["start_month", "end_month"])
+def test_checkpoint_rejects_war_month_after_checkpoint(
+    small_world, races, governments, field
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    future_month = state["month"] + 1
+    if field == "start_month":
+        war["start_month"] = future_month
+        if war["end_month"] is not None:
+            war["end_month"] = max(war["end_month"], future_month)
+    else:
+        war["end_month"] = max(war["start_month"], future_month)
+
+    with pytest.raises(ValueError, match="meses posteriores al checkpoint"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("name", None),
+        ("name", 1),
+        ("name", []),
+        ("cause", None),
+        ("cause", 1),
+        ("cause", {}),
+    ],
+)
+def test_checkpoint_rejects_non_string_war_description_fields(
+    small_world, races, governments, field, invalid_value
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    state["wars"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match=f"Campo '{field}' inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    "battle_sites",
+    [
+        None,
+        {},
+        [1, 2],
+        [[True, 1]],
+        [[1.5, 1]],
+        [["1", 1]],
+        [[1]],
+        [[1, 2, 3]],
+    ],
+)
+def test_checkpoint_rejects_malformed_war_battle_sites(
+    small_world, races, governments, battle_sites
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    state["wars"][0]["battle_sites"] = battle_sites
+
+    with pytest.raises(ValueError, match="sitios de batalla|Coordenadas inválidas"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("coordinate", [(-1, 0), (0, -1), (999, 0), (0, 999)])
+def test_checkpoint_rejects_out_of_bounds_war_battle_sites(
+    small_world, races, governments, coordinate
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    state["wars"][0]["battle_sites"] = [list(coordinate)]
+
+    with pytest.raises(ValueError, match="Coordenadas fuera del mapa"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_war_with_same_kingdom_on_both_sides(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    war["side_b_id"] = war["side_a_id"]
+
+    with pytest.raises(ValueError, match="no puede enfrentar un reino consigo mismo"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_war_victor_outside_primary_sides(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    outsider = next(
+        (k["id"] for k in state["kingdoms"]
+         if k["id"] not in (war["side_a_id"], war["side_b_id"])),
+        None,
+    )
+    if outsider is None:
+        pytest.skip("La simulación no produjo un tercer reino")
+    war["victor_id"] = outsider
+
+    with pytest.raises(ValueError, match="no pertenece a ninguno de sus bandos"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_war_cobelligerent(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    outsider = next(
+        (k["id"] for k in state["kingdoms"]
+         if k["id"] not in (war["side_a_id"], war["side_b_id"])),
+        None,
+    )
+    if outsider is None:
+        pytest.skip("La simulación no produjo un tercer reino")
+    war["cobelligerents_a"] = [outsider, outsider]
+
+    with pytest.raises(ValueError, match="cobeligerantes duplicados"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_cobelligerent_on_both_war_sides(
+    small_world, races, governments
+):
+    state = _checkpoint_with_war(small_world, races, governments)
+    war = state["wars"][0]
+    outsider = next(
+        (k["id"] for k in state["kingdoms"]
+         if k["id"] not in (war["side_a_id"], war["side_b_id"])),
+        None,
+    )
+    if outsider is None:
+        pytest.skip("La simulación no produjo un tercer reino")
+    war["cobelligerents_a"] = [outsider]
+    war["cobelligerents_b"] = [outsider]
+
+    with pytest.raises(ValueError, match="asigna un cobeligerante a ambos bandos"):
+        engine_from_checkpoint(state)
+
+@pytest.mark.parametrize(
+    ("relation_key", "relation_name", "message"),
+    [
+        ("self", "PEACE", "no puede conectar el reino"),
+        ("reverse", "PEACE", "no canónica"),
+        ("missing", "PEACE", "reino inexistente"),
+        ("normal", "NOT_A_RELATION", "Tipo de relación diplomática inválido"),
+    ],
+)
+def test_checkpoint_rejects_invalid_diplomatic_relation(
+    engine, relation_key, relation_name, message
+):
+    state = checkpoint_to_dict(engine)
+    first, second = sorted(k.id for k in engine.kingdoms)[:2]
+    if relation_key == "self":
+        key = f"{first}|{first}"
+    elif relation_key == "reverse":
+        key = f"{second}|{first}"
+    elif relation_key == "missing":
+        key = f"{first}|999999999"
+    else:
+        key = f"{first}|{second}"
+    state["relations"][key] = relation_name
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+def _checkpoint_with_chronicle_event(engine):
+    kingdom_id = engine.kingdoms[0].id if engine.kingdoms else 987654
+    engine.chronicle.log(
+        engine.month, EventType.WORLD_AGE, "checkpoint chronicle test",
+        (kingdom_id,), {}, ""
+    )
+    return checkpoint_to_dict(engine)
+
+
+def test_checkpoint_rejects_duplicate_chronicle_event_ids(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    event = dict(state["chronicle"]["events"][-1])
+    state["chronicle"]["events"].append(event)
+
+    with pytest.raises(ValueError, match="ID duplicado de evento"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_unknown_chronicle_event_type(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1]["type"] = "NOT_A_REAL_EVENT"
+
+    with pytest.raises(ValueError, match="Tipo de evento inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("id", True, "ID de evento inválido"),
+        ("id", 0, "ID de evento inválido"),
+        ("month", -1, "Mes de evento inválido"),
+        ("month", False, "Mes de evento inválido"),
+        ("kingdom_ids", [True], "Referencias de reino inválidas"),
+        ("kingdom_ids", [-1], "Referencias de reino inválidas"),
+    ],
+)
+def test_checkpoint_rejects_invalid_chronicle_event_fields(
+    engine, field, value, message
+):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1][field] = value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("text", None, "Texto de evento inválido"),
+        ("msg_key", [], "Clave de mensaje de evento inválida"),
+        ("params", [], "Parámetros de evento inválidos"),
+    ],
+)
+def test_checkpoint_rejects_invalid_chronicle_event_payload(
+    engine, field, value, message
+):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1][field] = value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_chronicle_event_after_checkpoint_month(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1]["month"] = state["month"] + 1
+
+    with pytest.raises(ValueError, match="mes posterior al checkpoint"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_chronicle_event_ids_out_of_order(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    first = dict(state["chronicle"]["events"][-1])
+    second = dict(first)
+    first["id"] = 10
+    second["id"] = 9
+    state["chronicle"]["events"] = [first, second]
+
+    with pytest.raises(ValueError, match="IDs de eventos fuera de orden"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_non_mapping_chronicle_event(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    state["chronicle"]["events"][-1] = "not-an-event"
+
+    with pytest.raises(ValueError, match="Registro de evento inválido"):
+        engine_from_checkpoint(state)
+
+
+
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "not-a-mapping",
+        "non-string-bit-generator",
+        "state-not-a-mapping",
+        "missing-increment",
+        "missing-has-uint32",
+    ],
+)
+def test_checkpoint_rejects_malformed_rng_structure(engine, corruption):
+    """El estado RNG malformado debe fallar con ValueError, no errores internos."""
+    state = checkpoint_to_dict(engine)
+    rng_state = state["rng_state"]
+    if corruption == "not-a-mapping":
+        state["rng_state"] = []
+    elif corruption == "non-string-bit-generator":
+        rng_state["bit_generator"] = []
+    elif corruption == "state-not-a-mapping":
+        rng_state["state"] = []
+    elif corruption == "missing-increment":
+        del rng_state["state"]["inc"]
+    else:
+        del rng_state["has_uint32"]
+
+    with pytest.raises(ValueError, match="RNG|PCG64|BitGenerator"):
+        engine_from_checkpoint(state)
+
+
+
+@pytest.mark.parametrize("invalid_state", [None, [], "checkpoint", 42])
+def test_engine_from_checkpoint_rejects_non_mapping_top_level(invalid_state):
+    """El checkpoint raíz debe ser un objeto, no provocar errores internos."""
+    with pytest.raises(ValueError, match="Checkpoint inválido"):
+        engine_from_checkpoint(invalid_state)
+
+
+@pytest.mark.parametrize("invalid_config", [None, [], "config", 42])
+def test_checkpoint_rejects_non_mapping_world_config(
+    small_world, races, governments, invalid_config
+):
+    """La configuración raíz del mundo debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=37)
+    state = checkpoint_to_dict(engine)
+    state["world_config"] = invalid_config
+
+    with pytest.raises(ValueError, match="Configuración de mundo inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_maps", [None, [], "maps", 42])
+def test_checkpoint_rejects_non_mapping_world_maps(
+    small_world, races, governments, invalid_maps
+):
+    """El contenedor de mapas debe ser un objeto antes de buscar sus claves."""
+    engine = SimEngine(small_world, races, governments, seed=41)
+    state = checkpoint_to_dict(engine)
+    state["world_maps"] = invalid_maps
+
+    with pytest.raises(ValueError, match="Mapas de mundo inválidos"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_races", [None, {}, "races", 42])
+def test_checkpoint_rejects_non_list_races(
+    small_world, races, governments, invalid_races
+):
+    """Las razas deben estar codificadas como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=43)
+    state = checkpoint_to_dict(engine)
+    state["races"] = invalid_races
+
+    with pytest.raises(ValueError, match="Lista de razas inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_governments", [None, {}, "governments", 42])
+def test_checkpoint_rejects_non_list_governments(
+    small_world, races, governments, invalid_governments
+):
+    """Los gobiernos deben estar codificados como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=47)
+    state = checkpoint_to_dict(engine)
+    state["governments"] = invalid_governments
+
+    with pytest.raises(ValueError, match="Lista de gobiernos inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_race", [None, [], "race", 42])
+def test_checkpoint_rejects_non_mapping_race_entries(
+    small_world, races, governments, invalid_race
+):
+    """Cada elemento de la lista de razas debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=53)
+    state = checkpoint_to_dict(engine)
+    state["races"][0] = invalid_race
+
+    with pytest.raises(ValueError, match="Registro de raza inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_government", [None, [], "government", 42])
+def test_checkpoint_rejects_non_mapping_government_entries(
+    small_world, races, governments, invalid_government
+):
+    """Cada elemento de la lista de gobiernos debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=59)
+    state = checkpoint_to_dict(engine)
+    state["governments"][0] = invalid_government
+
+    with pytest.raises(ValueError, match="Registro de gobierno inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_beasts", [None, {}, "beasts", 42])
+def test_checkpoint_rejects_non_list_beasts(
+    small_world, races, governments, invalid_beasts
+):
+    """Las bestias deben estar codificadas como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=61)
+    state = checkpoint_to_dict(engine)
+    state["beasts"] = invalid_beasts
+
+    with pytest.raises(ValueError, match="Lista de bestias inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_beast", [None, [], "beast", 42])
+def test_checkpoint_rejects_non_mapping_beast_entries(
+    small_world, races, governments, invalid_beast
+):
+    """Cada elemento de la lista de bestias debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=67)
+    state = checkpoint_to_dict(engine)
+    state["beasts"] = [invalid_beast]
+
+    with pytest.raises(ValueError, match="Registro de bestia inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_relations", [None, [], "relations", 42])
+def test_checkpoint_rejects_non_mapping_relations(
+    small_world, races, governments, invalid_relations
+):
+    """Las relaciones diplomáticas deben estar codificadas como un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=71)
+    state = checkpoint_to_dict(engine)
+    state["relations"] = invalid_relations
+
+    with pytest.raises(ValueError, match="Mapa de relaciones diplomáticas inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("leaders", None, "Lista de líderes inválida"),
+        ("leaders", {}, "Lista de líderes inválida"),
+        ("leaders", "leaders", "Lista de líderes inválida"),
+        ("leaders", 42, "Lista de líderes inválida"),
+        ("heroes", None, "Lista de héroes inválida"),
+        ("heroes", {}, "Lista de héroes inválida"),
+        ("heroes", "heroes", "Lista de héroes inválida"),
+        ("heroes", 42, "Lista de héroes inválida"),
+        ("notables", None, "Lista de notables inválida"),
+        ("notables", {}, "Lista de notables inválida"),
+        ("notables", "notables", "Lista de notables inválida"),
+        ("notables", 42, "Lista de notables inválida"),
+    ],
+)
+def test_checkpoint_rejects_non_list_character_collections(
+    small_world, races, governments, field, invalid_value, message
+):
+    """Las colecciones de figuras deben conservar su formato de lista."""
+    engine = SimEngine(small_world, races, governments, seed=73)
+    state = checkpoint_to_dict(engine)
+    state[field] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_kingdoms", [None, {}, "kingdoms", 42])
+def test_checkpoint_rejects_non_list_kingdoms(
+    small_world, races, governments, invalid_kingdoms
+):
+    """Los reinos deben estar codificados como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=79)
+    state = checkpoint_to_dict(engine)
+    state["kingdoms"] = invalid_kingdoms
+
+    with pytest.raises(ValueError, match="Lista de reinos inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_kingdom", [None, [], "kingdom", 42])
+def test_checkpoint_rejects_non_mapping_kingdom_entries(
+    small_world, races, governments, invalid_kingdom
+):
+    """Cada elemento de la lista de reinos debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=83)
+    state = checkpoint_to_dict(engine)
+    state["kingdoms"] = [invalid_kingdom]
+
+    with pytest.raises(ValueError, match="Registro de reino inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_wars", [None, {}, "wars", 42])
+def test_checkpoint_rejects_non_list_wars(
+    small_world, races, governments, invalid_wars
+):
+    """Las guerras deben estar codificadas como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=89)
+    state = checkpoint_to_dict(engine)
+    state["wars"] = invalid_wars
+
+    with pytest.raises(ValueError, match="Lista de guerras inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_war", [None, [], "war", 42])
+def test_checkpoint_rejects_non_mapping_war_entries(
+    small_world, races, governments, invalid_war
+):
+    """Cada elemento de la lista de guerras debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=97)
+    state = checkpoint_to_dict(engine)
+    state["wars"] = [invalid_war]
+
+    with pytest.raises(ValueError, match="Registro de guerra inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_fallen", [None, {}, "fallen", 42])
+def test_checkpoint_rejects_non_list_fallen(
+    small_world, races, governments, invalid_fallen
+):
+    """Los reinos caídos deben estar codificados como una lista."""
+    engine = SimEngine(small_world, races, governments, seed=101)
+    state = checkpoint_to_dict(engine)
+    state["fallen"] = invalid_fallen
+
+    with pytest.raises(ValueError, match="Lista de reinos caídos inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_fallen_entry", [None, [], "fallen", 42])
+def test_checkpoint_rejects_non_mapping_fallen_entries(
+    small_world, races, governments, invalid_fallen_entry
+):
+    """Cada memorial de reino caído debe ser un objeto."""
+    engine = SimEngine(small_world, races, governments, seed=103)
+    state = checkpoint_to_dict(engine)
+    state["fallen"] = [invalid_fallen_entry]
+
+    with pytest.raises(ValueError, match="Registro de reino caído inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("_milestones", None, "Lista de hitos inválida"),
+        ("_milestones", {}, "Lista de hitos inválida"),
+        ("_milestones", "milestones", "Lista de hitos inválida"),
+        ("_milestones", 42, "Lista de hitos inválida"),
+        ("_world_techs", None, "Lista de tecnologías mundiales inválida"),
+        ("_world_techs", {}, "Lista de tecnologías mundiales inválida"),
+        ("_world_techs", "techs", "Lista de tecnologías mundiales inválida"),
+        ("_world_techs", 42, "Lista de tecnologías mundiales inválida"),
+    ],
+)
+def test_checkpoint_rejects_non_list_milestone_and_world_tech_collections(
+    small_world, races, governments, field, invalid_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=107)
+    state = checkpoint_to_dict(engine)
+    state[field] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_entry", "message"),
+    [
+        ("_milestones", None, "Hito inválido"),
+        ("_milestones", [], "Hito inválido"),
+        ("_milestones", 42, "Hito inválido"),
+        ("_world_techs", None, "Tecnología mundial inválida"),
+        ("_world_techs", [], "Tecnología mundial inválida"),
+        ("_world_techs", 42, "Tecnología mundial inválida"),
+    ],
+)
+def test_checkpoint_rejects_non_string_milestones_and_world_techs(
+    small_world, races, governments, field, invalid_entry, message
+):
+    engine = SimEngine(small_world, races, governments, seed=109)
+    state = checkpoint_to_dict(engine)
+    state[field] = [invalid_entry]
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("name", 42, "Nombre o raza inválidos"),
+        ("race", None, "Nombre o raza inválidos"),
+        ("color", [1, 2], "Color inválido"),
+        ("color", [1, 2, 256], "Color inválido"),
+        ("color", [1, True, 3], "Color inválido"),
+        ("month", True, "Mes inválido"),
+        ("month", -1, "Mes inválido"),
+        ("at_war", 1, "Estado de guerra inválido"),
+    ],
+)
+def test_checkpoint_rejects_invalid_fallen_record_fields(
+    small_world, races, governments, field, invalid_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=113)
+    state = checkpoint_to_dict(engine)
+    fallen = {"name": "Old Realm", "race": "Human", "color": [10, 20, 30],
+              "month": 12, "at_war": False}
+    fallen[field] = invalid_value
+    state["fallen"] = [fallen]
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("missing_field", ["name", "race", "color", "month", "at_war"])
+def test_checkpoint_rejects_incomplete_fallen_records(
+    small_world, races, governments, missing_field
+):
+    engine = SimEngine(small_world, races, governments, seed=127)
+    state = checkpoint_to_dict(engine)
+    fallen = {"name": "Old Realm", "race": "Human", "color": [10, 20, 30],
+              "month": 12, "at_war": False}
+    del fallen[missing_field]
+    state["fallen"] = [fallen]
+
+    with pytest.raises(ValueError, match="Registro de reino caído incompleto"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_preserves_valid_fallen_record(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=131)
+    state = checkpoint_to_dict(engine)
+    fallen = {"name": "Old Realm", "race": "Human", "color": [10, 20, 30],
+              "month": 12, "at_war": True, "legacy_note": "preserve"}
+    state["fallen"] = [fallen]
+
+    restored = engine_from_checkpoint(state)
+
+    assert restored.fallen == [fallen]
+
+
+@pytest.mark.parametrize("invalid_month", [None, True, False, -1, 1.5, "12", [], {}])
+def test_checkpoint_rejects_invalid_top_level_month(
+    small_world, races, governments, invalid_month
+):
+    engine = SimEngine(small_world, races, governments, seed=137)
+    state = checkpoint_to_dict(engine)
+    state["month"] = invalid_month
+
+    with pytest.raises(ValueError, match="Mes del checkpoint inválido"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_accepts_zero_top_level_month(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=139)
+    state = checkpoint_to_dict(engine)
+    state["month"] = 0
+
+    restored = engine_from_checkpoint(state)
+
+    assert restored.month == 0
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("width", True), ("width", 0), ("width", "64"),
+        ("height", False), ("height", -1), ("height", 32.5),
+        ("seed", True), ("seed", -1), ("seed", "7"),
+        ("big_hills", True), ("big_hills", -1), ("small_hills", 1.5),
+        ("rivers", False), ("rivers", -2),
+        ("margin", True), ("margin", float("nan")),
+        ("margin", float("inf")), ("sea_level", "0.2"),
+        ("sea_level", float("-inf")),
+    ],
+)
+def test_checkpoint_rejects_invalid_world_config_fields(
+    small_world, races, governments, field, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=149)
+    state = checkpoint_to_dict(engine)
+    state["world_config"][field] = invalid_value
+
+    with pytest.raises(ValueError, match="Configuración de mundo inválida"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_accepts_valid_world_config(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=151)
+    state = checkpoint_to_dict(engine)
+
+    restored = engine_from_checkpoint(state)
+
+    assert restored.world.config == engine.world.config
+
+
+@pytest.mark.parametrize("invalid_seed", [True, False, 1.0, "42", None, -1])
+def test_checkpoint_rejects_invalid_top_level_seed(
+    small_world, races, governments, invalid_seed
+):
+    engine = SimEngine(small_world, races, governments, seed=151)
+    state = checkpoint_to_dict(engine)
+    state["seed"] = invalid_seed
+
+    with pytest.raises(ValueError, match="Semilla del checkpoint inválida"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_top_level_seed_mismatch(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=151)
+    state = checkpoint_to_dict(engine)
+    state["seed"] = state["seed"] + 1
+
+    with pytest.raises(ValueError, match="Semilla del checkpoint inconsistente"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_missing_top_level_seed(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=151)
+    state = checkpoint_to_dict(engine)
+    del state["seed"]
+
+    with pytest.raises(ValueError, match="Semilla del checkpoint inválida"):
+        engine_from_checkpoint(state)
+
+
+# ---------------------------------------------------------------------------
+# Integridad de valores en los mapas del checkpoint
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("map_name", "invalid_value"),
+    [
+        ("height", 1.5),
+        ("temperature", float("nan")),
+        ("precipitation", -0.1),
+        ("drainage", float("inf")),
+        ("prosperity", 1.1),
+        ("biome", 7),
+    ],
+)
+def test_checkpoint_rejects_invalid_world_map_values(
+    small_world, races, governments, map_name, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=157)
+    state = checkpoint_to_dict(engine)
+    state["world_maps"][map_name]["data"][0][0] = invalid_value
+
+    with pytest.raises(ValueError, match="(Valores inválidos|Valores fuera de rango)"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_non_boolean_rivers_map(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=163)
+    state = checkpoint_to_dict(engine)
+    state["world_maps"]["rivers"]["dtype"] = "float32"
+
+    with pytest.raises(ValueError, match="Tipo inválido para mapa 'rivers'"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("_occupancy", -1, "enteros con signo no negativos"),
+        ("_battle_heat", float("nan"), "flotantes finitos no negativos"),
+        ("_battle_heat", -0.5, "flotantes finitos no negativos"),
+    ],
+)
+def test_checkpoint_rejects_invalid_internal_map_values(
+    small_world, races, governments, field, invalid_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=167)
+    state = checkpoint_to_dict(engine)
+    state[field]["data"][0][0] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+# ---------------------------------------------------------------------------
+# Correspondencia entre sitios de reinos y mapa de ocupación
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("name", "", "Nombre inválido para sitio"),
+        ("category", None, "Categoría inválida para sitio"),
+        ("is_capital", 1, "Indicador de capital inválido"),
+        ("is_capital", "false", "Indicador de capital inválido"),
+        ("population", True, "Campo 'population' inválido"),
+        ("population", float("nan"), "Campo 'population' inválido"),
+        ("population", -1, "Campo 'population' inválido"),
+        ("popcap", float("inf"), "Campo 'popcap' inválido"),
+        ("popcap", -1, "Campo 'popcap' inválido"),
+        ("traits", [], "Rasgos inválidos para sitio"),
+    ],
+)
+def test_checkpoint_rejects_invalid_site_fields(
+    small_world, races, governments, field, invalid_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=173)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    state["kingdoms"][0]["sites"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("at_war", 1),
+        ("at_war", "false"),
+        ("at_war", None),
+        ("civilized", 1),
+        ("civilized", "false"),
+        ("civilized", None),
+        ("collapsed", 1),
+        ("collapsed", "false"),
+        ("collapsed", None),
+    ],
+)
+def test_checkpoint_rejects_non_boolean_kingdom_flags(
+    small_world, races, governments, field, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=181)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"]
+    state["kingdoms"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match=f"Indicador '{field}' inválido para reino"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("trait_value", "message"),
+    [
+        (True, "Rasgo inválido para sitio"),
+        (float("nan"), "Rasgo inválido para sitio"),
+        (-0.1, "Rasgo inválido para sitio"),
+        (1.1, "Rasgo inválido para sitio"),
+    ],
+)
+def test_checkpoint_rejects_invalid_site_trait_values(
+    small_world, races, governments, trait_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=179)
+    state = checkpoint_to_dict(engine)
+    site = state["kingdoms"][0]["sites"][0]
+    site["traits"]["fertility"] = trait_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_site_outside_world_bounds(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=173)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    state["kingdoms"][0]["sites"][0]["x"] = state["world_config"]["width"]
+
+    with pytest.raises(ValueError, match="Coordenadas fuera del mapa"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_non_integer_site_coordinates(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=179)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    state["kingdoms"][0]["sites"][0]["x"] = True
+
+    with pytest.raises(ValueError, match="Coordenadas inválidas para sitio"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_site_occupancy_mismatch(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=181)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    site = state["kingdoms"][0]["sites"][0]
+    state["_occupancy"]["data"][site["y"]][site["x"]] = 0
+
+    with pytest.raises(ValueError, match="Mapa de ocupación inconsistente para sitio"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_orphan_occupancy_cell(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=191)
+    state = checkpoint_to_dict(engine)
+    occupancy = state["_occupancy"]["data"]
+    empty_cell = next(
+        (x, y)
+        for y, row in enumerate(occupancy)
+        for x, value in enumerate(row)
+        if value == 0
+    )
+    x, y = empty_cell
+    occupancy[y][x] = state["kingdoms"][0]["id"] + 1
+
+    with pytest.raises(ValueError, match="celdas sin un sitio asociado"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_duplicate_sites_on_same_cell(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=193)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"] and state["kingdoms"][0]["sites"]
+    first_site = state["kingdoms"][0]["sites"][0]
+    duplicate = dict(first_site)
+    state["kingdoms"][0]["sites"].append(duplicate)
+
+    with pytest.raises(ValueError, match="Sitios duplicados en mapa de ocupación"):
+        engine_from_checkpoint(state)
+
+
+
+def test_checkpoint_rejects_unsigned_occupancy_dtype(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=197)
+    state = checkpoint_to_dict(engine)
+    encoded = state["_occupancy"]
+    encoded["dtype"] = "uint32"
+
+    with pytest.raises(ValueError, match="enteros con signo no negativos"):
+        engine_from_checkpoint(state)
+
+
+# ---------------------------------------------------------------------------
+# Tipado estricto de referencias entre entidades
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("collection", ["leaders", "heroes", "notables"])
+def test_checkpoint_rejects_non_integer_figure_kingdom_reference(
+    small_world, races, governments, collection
+):
+    engine = SimEngine(small_world, races, governments, seed=211)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"]
+    kingdom_id = state["kingdoms"][0]["id"]
+    figure_id = max((item["id"] for item in state[collection]), default=0) + 1
+
+    if collection == "leaders":
+        figure = {
+            "id": figure_id,
+            "name": "Checkpoint test leader",
+            "kingdom_id": float(kingdom_id),
+            "title": "Test",
+            "born_month": 0,
+            "died_month": None,
+            "expected_death_month": 100,
+            "battles_won": 0,
+            "battles_lost": 0,
+        }
+        state["_next_leader_id"] = figure_id + 1
+    elif collection == "heroes":
+        figure = {
+            "id": figure_id,
+            "name": "Checkpoint test hero",
+            "kingdom_id": float(kingdom_id),
+            "strength": 1.0,
+            "battle_deeds": [],
+        }
+        state["_next_hero_id"] = figure_id + 1
+    else:
+        figure = {
+            "id": figure_id,
+            "name": "Checkpoint test notable",
+            "kingdom_id": float(kingdom_id),
+            "role": "test",
+            "ambition": 0.0,
+            "piety": 0.0,
+            "greed": 0.0,
+            "born_month": 0,
+            "died_month": None,
+        }
+        state["_next_notable_id"] = figure_id + 1
+    state[collection].append(figure)
+
+    with pytest.raises(ValueError, match="Campo 'kingdom_id' inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("field", ["leader_id", "hero_id"])
+def test_checkpoint_rejects_missing_kingdom_figure_reference(
+    small_world, races, governments, field
+):
+    engine = SimEngine(small_world, races, governments, seed=211)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = next((k for k in state["kingdoms"] if k[field] is not None), None)
+    if kingdom is None:
+        pytest.skip(f"No hay referencia {field} en el checkpoint")
+    records_key = "leaders" if field == "leader_id" else "heroes"
+    missing_id = max((item["id"] for item in state[records_key]), default=0) + 10000
+    kingdom[field] = missing_id
+    entity_name = "líder" if field == "leader_id" else "héroe"
+
+    with pytest.raises(ValueError, match=f"{entity_name} inexistente"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("field", ["leader_id", "hero_id"])
+
+def test_checkpoint_rejects_boolean_kingdom_figure_reference(
+    small_world, races, governments, field
+):
+    engine = SimEngine(small_world, races, governments, seed=211)
+    state = checkpoint_to_dict(engine)
+    kingdom = next((k for k in state["kingdoms"] if k[field] is not None), None)
+    if kingdom is None:
+        pytest.skip(f"No hay referencia {field} en el mundo inicial")
+    kingdom[field] = True
+
+    with pytest.raises(ValueError, match="Referencia a (líder|héroe) inválida"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("collection", "message"),
+    [
+        ("races", "Nombres de raza duplicados"),
+        ("governments", "Nombres de gobierno duplicados"),
+    ],
+)
+def test_checkpoint_rejects_duplicate_race_or_government_names(
+    small_world, races, governments, collection, message
+):
+    engine = SimEngine(small_world, races, governments, seed=223)
+    state = checkpoint_to_dict(engine)
+    records = state[collection]
+    assert records
+    records.append(dict(records[0]))
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_missing_beast_race(small_world, races, governments):
+    engine = SimEngine(small_world, races, governments, seed=229)
+    state = checkpoint_to_dict(engine)
+    assert state["beasts"]
+    state["beasts"][0]["race"] = "__checkpoint_missing_race__"
+
+    with pytest.raises(ValueError, match="Raza inexistente en bestia"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("id", True),
+        ("id", 1.5),
+        ("id", 0),
+        ("name", ""),
+        ("name", None),
+        ("x", True),
+        ("x", 1.5),
+        ("y", "2"),
+        ("hp", True),
+        ("hp", -1),
+        ("power", 1.5),
+        ("power", -1),
+        ("aggression", True),
+        ("aggression", -1),
+        ("aggression", 3),
+    ],
+)
+def test_checkpoint_rejects_invalid_beast_fields(
+    small_world, races, governments, field, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=229)
+    state = checkpoint_to_dict(engine)
+    assert state["beasts"]
+    state["beasts"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match="(ID inválido|Nombre inválido|Campo|Agresividad inválida)"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(("field", "invalid_value"), [("x", 10_000), ("y", 10_000)])
+def test_checkpoint_rejects_beast_coordinates_outside_world(
+    small_world, races, governments, field, invalid_value
+):
+    engine = SimEngine(small_world, races, governments, seed=229)
+    state = checkpoint_to_dict(engine)
+    assert state["beasts"]
+    state["beasts"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match="Coordenadas fuera del mapa para bestia"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "missing_value", "message"),
+    [
+        ("race", "__checkpoint_missing_race__", "Raza inexistente"),
+        ("government", "__checkpoint_missing_government__", "Gobierno inexistente"),
+    ],
+)
+def test_checkpoint_rejects_missing_kingdom_race_or_government(
+    small_world, races, governments, field, missing_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=227)
+    state = checkpoint_to_dict(engine)
+    assert state["kingdoms"]
+    state["kingdoms"][0][field] = missing_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_boolean_notable_reference(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=223)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = next((k for k in state["kingdoms"] if k["notable_ids"]), None)
+    if kingdom is None:
+        pytest.skip("No hay notables asociados en el checkpoint")
+    kingdom["notable_ids"][0] = True
+
+    with pytest.raises(ValueError, match="referencia a notable inválida"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_rejects_boolean_cobelligerent_reference(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=227)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    war = next((w for w in state["wars"] if w["cobelligerents_a"] or w["cobelligerents_b"]), None)
+    if war is None:
+        pytest.skip("No hay cobeligerantes en el checkpoint")
+    refs = war["cobelligerents_a"] or war["cobelligerents_b"]
+    refs[0] = True
+
+    with pytest.raises(ValueError, match="Referencia a cobeligerante inválida"):
+        engine_from_checkpoint(state)
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "message"),
+    [
+        ("name", "", "Nombre de raza inválido en checkpoint"),
+        ("preferred_biomes", "3", "Biomas preferidos inválidos"),
+        ("preferred_biomes", [999], "Biomas preferidos inválidos"),
+        ("preferred_biomes", [True], "Biomas preferidos inválidos"),
+        ("strength", True, "Campo 'strength' inválido"),
+        ("strength", 4, "Campo 'strength' inválido"),
+        ("size", 0, "Campo 'size' inválido"),
+        ("reproduction", -1, "Campo 'reproduction' inválido"),
+        ("aggressiveness", 3, "Campo 'aggressiveness' inválido"),
+        ("form", "unknown", "Forma inválida para raza"),
+    ],
+)
+def test_checkpoint_rejects_invalid_race_fields(
+    small_world, races, governments, field, bad_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=31)
+    state = checkpoint_to_dict(engine)
+    state["races"][0][field] = bad_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "message"),
+    [
+        ("name", "", "Nombre de gobierno inválido en checkpoint"),
+        ("description", None, "Descripción inválida para gobierno"),
+        ("aggressiveness", True, "Agresividad inválida para gobierno"),
+        ("aggressiveness", 0, "Agresividad inválida para gobierno"),
+        ("militarization", -1, "Militarización inválida para gobierno"),
+        ("militarization", 101, "Militarización inválida para gobierno"),
+        ("militarization", 20.5, "Militarización inválida para gobierno"),
+        ("tech_bonus", False, "Bonificación tecnológica inválida para gobierno"),
+    ],
+)
+def test_checkpoint_rejects_invalid_government_fields(
+    small_world, races, governments, field, bad_value, message
+):
+    engine = SimEngine(small_world, races, governments, seed=37)
+    state = checkpoint_to_dict(engine)
+    state["governments"][0][field] = bad_value
+
+    with pytest.raises(ValueError, match=message):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize("invalid_counter", [True, False, 1.5, "3", 0, -1, None])
+def test_checkpoint_serializer_rejects_invalid_next_event_counter(engine, invalid_counter):
+    engine.chronicle._next_event_id = invalid_counter
+
+    with pytest.raises(ValueError, match="Contador de eventos inválido"):
+        checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize("invalid_counter", [True, False, 1.5, "3", -1, None])
+def test_checkpoint_rejects_invalid_color_counter(
+    small_world, races, governments, invalid_counter
+):
+    engine = SimEngine(small_world, races, governments, seed=239)
+    state = checkpoint_to_dict(engine)
+    state["_color_counter"] = invalid_counter
+
+    with pytest.raises(ValueError, match="Contador de colores inválido"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("counter_name", "invalid_counter"),
+    [
+        (counter_name, invalid_counter)
+        for counter_name in (
+            "_next_war_id", "_next_leader_id", "_next_hero_id",
+            "_next_beast_id", "_next_notable_id",
+        )
+        for invalid_counter in (True, False, 1.5, "2", 0, -1, None)
+    ],
+)
+def test_checkpoint_rejects_invalid_entity_id_counters(
+    small_world, races, governments, counter_name, invalid_counter
+):
+    engine = SimEngine(small_world, races, governments, seed=241)
+    state = checkpoint_to_dict(engine)
+    state[counter_name] = invalid_counter
+
+    with pytest.raises(ValueError, match=f"Contador {counter_name!r} inválido"):
+        engine_from_checkpoint(state)
+
+@pytest.mark.parametrize(
+    ("counter_name", "invalid_counter"),
+    [
+        (counter_name, invalid_counter)
+        for counter_name in (
+            "_next_war_id", "_next_leader_id", "_next_hero_id",
+            "_next_beast_id", "_next_notable_id",
+        )
+        for invalid_counter in (True, False, 1.5, "2", 0, -1, None)
+    ],
+)
+def test_checkpoint_serializer_rejects_invalid_entity_id_counters(
+    engine, counter_name, invalid_counter
+):
+    setattr(engine, counter_name, invalid_counter)
+
+    with pytest.raises(
+        ValueError,
+        match=f"Contador {counter_name!r} inválido al serializar checkpoint",
+    ):
+        checkpoint_to_dict(engine)
+
+@pytest.mark.parametrize(
+    "counter_name",
+    [
+        "_next_war_id",
+        "_next_leader_id",
+        "_next_hero_id",
+        "_next_beast_id",
+        "_next_notable_id",
+    ],
+)
+def test_checkpoint_serializer_rejects_entity_counter_not_above_max_id(
+    small_world, races, governments, counter_name
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(320):
+        engine.tick()
+
+    records_by_counter = {
+        "_next_war_id": engine.wars,
+        "_next_leader_id": [k.leader for k in engine.kingdoms if k.leader is not None],
+        "_next_hero_id": [k.hero for k in engine.kingdoms if k.hero is not None],
+        "_next_beast_id": engine.beasts,
+        "_next_notable_id": [
+            notable for kingdom in engine.kingdoms for notable in kingdom.notables
+        ],
+    }
+    records = records_by_counter[counter_name]
+    if not records:
+        pytest.skip(f"No hay entidades para validar {counter_name}")
+
+    max_id = max(record.id for record in records)
+    setattr(engine, counter_name, max_id)
+
+    with pytest.raises(
+        ValueError,
+        match=f"Contador {counter_name!r} inconsistente al serializar checkpoint",
+    ):
+        checkpoint_to_dict(engine)
+
+@pytest.mark.parametrize("invalid_counter", [True, False, 1.5, "3", -1, None])
+def test_checkpoint_serializer_rejects_invalid_color_counter(
+    engine, invalid_counter
+):
+    engine._color_counter = invalid_counter
+
+    with pytest.raises(
+        ValueError,
+        match="Contador de colores inválido al serializar checkpoint",
+    ):
+        checkpoint_to_dict(engine)
+
+
+def test_checkpoint_serializer_accepts_zero_color_counter(engine):
+    engine._color_counter = 0
+
+    state = checkpoint_to_dict(engine)
+
+    assert state["_color_counter"] == 0
+
+@pytest.mark.parametrize(
+    ("fallen_records", "message"),
+    [
+        (None, "Lista de reinos caídos inválida al serializar checkpoint"),
+        ([None], "Registro de reino caído inválido al serializar checkpoint"),
+        ([{}], "Registro de reino caído incompleto al serializar checkpoint"),
+        ([{"name": 7, "race": "Human", "color": [1, 2, 3], "month": 0, "at_war": False}],
+         "Nombre o raza inválidos en registro de reino caído"),
+        ([{"name": "A", "race": "Human", "color": [1, 2, 256], "month": 0, "at_war": False}],
+         "Color inválido en registro de reino caído"),
+        ([{"name": "A", "race": "Human", "color": [1, 2, 3], "month": -1, "at_war": False}],
+         "Mes inválido en registro de reino caído"),
+        ([{"name": "A", "race": "Human", "color": [1, 2, 3], "month": 0, "at_war": 1}],
+         "Estado de guerra inválido en registro de reino caído"),
+    ],
+)
+def test_checkpoint_serializer_rejects_invalid_fallen_records(
+    engine, fallen_records, message
+):
+    engine.fallen = fallen_records
+
+    with pytest.raises(ValueError, match=message):
+        checkpoint_to_dict(engine)
+
+
+
+@pytest.mark.parametrize("route_kind", ["self", "missing"])
+def test_restore_rejects_invalid_trade_route_references(
+    small_world, races, governments, route_kind
+):
+    """A checkpoint cannot restore a route to self or a missing kingdom."""
+    engine = SimEngine(small_world, races, governments, seed=20261208)
+    state = checkpoint_to_dict(engine)
+    kingdom = state["kingdoms"][0]
+    partner_id = kingdom["id"] if route_kind == "self" else 999999
+    kingdom["trade_routes"] = [partner_id]
+
+    expected = (
+        "no puede tener una ruta comercial consigo mismo"
+        if route_kind == "self"
+        else "referencia un reino inexistente"
+    )
+    with pytest.raises(ValueError, match=expected):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_invalid_trade_route_reference(
+    small_world, races, governments
+):
+    """The serializer must not persist a dangling trade route."""
+    engine = SimEngine(small_world, races, governments, seed=20261208)
+    engine.kingdoms[0].trade_routes.add(999999)
+
+    with pytest.raises(ValueError, match="referencia un reino inexistente"):
+        checkpoint_to_dict(engine)
+
+
+
+@pytest.mark.parametrize("invalid_kindred", ["self", "missing", "orphan", "negative_months"])
+def test_restore_rejects_invalid_trade_tenure_references(
+    small_world, races, governments, invalid_kindred
+):
+    """Trade tenure must refer to a valid active route and nonnegative months."""
+    engine = SimEngine(small_world, races, governments, seed=20261208)
+    for _ in range(240):
+        engine.tick()
+    state = checkpoint_to_dict(engine)
+    kingdom = state["kingdoms"][0]
+
+    if invalid_kindred == "self":
+        partner_id = kingdom["id"]
+        expected = "referencia un reino inválido"
+    elif invalid_kindred == "missing":
+        partner_id = 999999
+        expected = "referencia un reino inválido"
+    else:
+        partner = next(
+            (item for item in state["kingdoms"] if item["id"] != kingdom["id"]),
+            None,
+        )
+        if partner is None:
+            pytest.skip("No hay dos reinos para validar la referencia comercial")
+        partner_id = partner["id"]
+        expected = (
+            "no corresponde a una ruta activa"
+            if invalid_kindred == "orphan"
+            else "antigüedad comercial del reino"
+        )
+
+    months = -1 if invalid_kindred == "negative_months" else 0
+    kingdom["trader_kindred"] = {str(partner_id): months}
+
+    with pytest.raises(ValueError, match=expected):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_dangling_trade_tenure_reference(
+    small_world, races, governments
+):
+    """The serializer must not persist tenure for a nonexistent trade partner."""
+    engine = SimEngine(small_world, races, governments, seed=20261208)
+    engine.kingdoms[0].trader_kindred[999999] = 3
+
+    with pytest.raises(ValueError, match="referencia un reino inválido"):
+        checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize("invalid_relation", ["one_way", "missing_tenure", "unequal_tenure"])
+def test_restore_rejects_nonreciprocal_trade_relationships(
+    small_world, races, governments, invalid_relation
+):
+    """Active routes and their tenure must agree at both kingdom endpoints."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    if len(state["kingdoms"]) < 2:
+        pytest.skip("Se necesitan dos reinos para validar la reciprocidad comercial")
+    first, second = state["kingdoms"][:2]
+    first_id, second_id = first["id"], second["id"]
+    first["trade_routes"] = [second_id]
+    second["trade_routes"] = [] if invalid_relation == "one_way" else [first_id]
+    if invalid_relation == "one_way":
+        first["trader_kindred"] = {}
+        second["trader_kindred"] = {}
+    else:
+        first["trader_kindred"] = {str(second_id): 7}
+        second["trader_kindred"] = (
+            {} if invalid_relation == "missing_tenure"
+            else {str(first_id): 8 if invalid_relation == "unequal_tenure" else 7}
+        )
+
+    expected = {
+        "one_way": "no tiene una referencia recíproca",
+        "missing_tenure": "Falta la antigüedad comercial recíproca",
+        "unequal_tenure": "La antigüedad comercial no coincide",
+    }[invalid_relation]
+    with pytest.raises(ValueError, match=expected):
+        engine_from_checkpoint(state)
+
+
+def test_restore_rejects_active_war_without_diplomatic_link(
+    small_world, races, governments
+):
+    """An active war must retain the primary pair's WAR diplomacy relation."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    first, second = state["kingdoms"][:2]
+    first["at_war"] = True
+    second["at_war"] = True
+    state["wars"].append({
+        "id": state["_next_war_id"],
+        "side_a_id": first["id"],
+        "side_b_id": second["id"],
+        "start_month": state["month"],
+        "name": "Missing diplomatic link",
+        "cause": "test",
+        "end_month": None,
+        "victor_id": None,
+        "battles": 0,
+        "total_dead": 0,
+        "battle_sites": [],
+        "cobelligerents_a": [],
+        "cobelligerents_b": [],
+    })
+    state["_next_war_id"] += 1
+
+    with pytest.raises(ValueError, match="Falta la relación diplomática de guerra"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_active_war_without_diplomatic_link(
+    small_world, races, governments
+):
+    """The serializer must retain the diplomacy link for an active war."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    first, second = engine.kingdoms[:2]
+    first.at_war = True
+    second.at_war = True
+    engine.wars.append(War(
+        id=engine._next_war_id,
+        side_a=first,
+        side_b=second,
+        start_month=engine.month,
+    ))
+    engine._next_war_id += 1
+
+    with pytest.raises(ValueError, match="Falta la relación diplomática de guerra"):
+        checkpoint_to_dict(engine)
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("start_month", 1.5, "Campo 'start_month' inválido"),
+        ("battles", True, "Campo 'battles' inválido"),
+        ("total_dead", 2.5, "Campo 'total_dead' inválido"),
+        ("battle_sites", [(1.5, 2)], "Coordenadas inválidas de sitio de batalla"),
+    ],
+)
+def test_checkpoint_serializer_rejects_malformed_war_battle_data(
+    small_world, races, governments, field, invalid_value, message
+):
+    """Malformed in-memory battle history must not be silently coerced."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    first, second = engine.kingdoms[:2]
+    war = War(
+        id=engine._next_war_id,
+        side_a=first,
+        side_b=second,
+        start_month=engine.month,
+        end_month=engine.month,
+    )
+    setattr(war, field, invalid_value)
+    engine.wars.append(war)
+    engine._next_war_id += 1
+
+    with pytest.raises(ValueError, match=message):
+        checkpoint_to_dict(engine)
+
+
+def test_restore_rejects_war_relation_without_active_conflict(
+    small_world, races, governments
+):
+    """A persisted WAR relation must be backed by an active war record."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    first, second = state["kingdoms"][:2]
+    key = f"{min(first['id'], second['id'])}|{max(first['id'], second['id'])}"
+    state["relations"][key] = "WAR"
+
+    with pytest.raises(ValueError, match="indica guerra sin un conflicto activo"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_war_relation_without_active_conflict(
+    small_world, races, governments
+):
+    """The serializer must not persist an orphaned diplomatic war status."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    first, second = engine.kingdoms[:2]
+    engine.relations[(min(first.id, second.id), max(first.id, second.id))] = Relation.WAR
+
+    with pytest.raises(ValueError, match="indica guerra sin un conflicto activo"):
+        checkpoint_to_dict(engine)
+def test_restore_rejects_active_war_with_victor(
+    small_world, races, governments
+):
+    """A war cannot have a victor while its end month is still unset."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    first, second = state["kingdoms"][:2]
+    first["at_war"] = True
+    second["at_war"] = True
+    state["wars"].append({
+        "id": state["_next_war_id"],
+        "side_a_id": first["id"],
+        "side_b_id": second["id"],
+        "start_month": state["month"],
+        "name": "Invalid active victory",
+        "cause": "test",
+        "end_month": None,
+        "victor_id": first["id"],
+        "battles": 0,
+        "total_dead": 0,
+        "battle_sites": [],
+        "cobelligerents_a": [],
+        "cobelligerents_b": [],
+    })
+    state["_next_war_id"] += 1
+
+    with pytest.raises(ValueError, match="tiene un vencedor pero sigue activa"):
+        engine_from_checkpoint(state)
+
+
+def test_checkpoint_serializer_rejects_active_war_with_victor(
+    small_world, races, governments
+):
+    """The serializer must not persist a winner on an active war."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    first, second = engine.kingdoms[:2]
+    first.at_war = True
+    second.at_war = True
+    engine.wars.append(War(
+        id=engine._next_war_id,
+        side_a=first,
+        side_b=second,
+        start_month=engine.month,
+        victor=first,
+    ))
+    engine._next_war_id += 1
+
+    with pytest.raises(ValueError, match="tiene un vencedor pero sigue activa"):
+        checkpoint_to_dict(engine)
+
+@pytest.mark.parametrize("figure_kind", ["leader", "hero", "notable"])
+def test_restore_rejects_orphan_figure_with_missing_kingdom(
+    small_world, races, governments, figure_kind
+):
+    """Active figure records cannot point to a kingdom absent from the checkpoint."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    missing_kingdom_id = max(kingdom["id"] for kingdom in state["kingdoms"]) + 1000
+
+    if figure_kind == "leader":
+        records_key, counter_key = "leaders", "_next_leader_id"
+        assert state[records_key], "El motor de prueba debe generar al menos un líder"
+        orphan = dict(state[records_key][0])
+    elif figure_kind == "hero":
+        records_key, counter_key = "heroes", "_next_hero_id"
+        orphan = {
+            "name": "Orphan hero", "strength": 1.0, "battle_deeds": [],
+        }
+    else:
+        records_key, counter_key = "notables", "_next_notable_id"
+        orphan = {
+            "name": "Orphan notable", "role": "warlord",
+            "ambition": 0.5, "piety": 0.5, "greed": 0.5,
+            "born_month": 0, "died_month": None,
+        }
+
+    orphan.update({
+        "id": state[counter_key],
+        "kingdom_id": missing_kingdom_id,
+    })
+    state[records_key].append(orphan)
+    state[counter_key] += 1
+
+    with pytest.raises(ValueError, match="referencia un reino inexistente"):
+        engine_from_checkpoint(state)
+
+@pytest.mark.parametrize("figure_kind", ["leader", "hero", "notable"])
+def test_restore_rejects_figure_not_linked_from_its_kingdom(
+    small_world, races, governments, figure_kind
+):
+    """A figure cannot remain in the checkpoint without a kingdom back-reference."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    kingdom_id = state["kingdoms"][0]["id"]
+
+    if figure_kind == "leader":
+        records_key, counter_key = "leaders", "_next_leader_id"
+        assert state[records_key], "El motor de prueba debe generar al menos un líder"
+        orphan = dict(state[records_key][0])
+    elif figure_kind == "hero":
+        records_key, counter_key = "heroes", "_next_hero_id"
+        orphan = {
+            "name": "Unlinked hero", "strength": 1.0, "battle_deeds": [],
+        }
+    else:
+        records_key, counter_key = "notables", "_next_notable_id"
+        orphan = {
+            "name": "Unlinked notable", "role": "warlord",
+            "ambition": 0.5, "piety": 0.5, "greed": 0.5,
+            "born_month": 0, "died_month": None,
+        }
+
+    orphan.update({
+        "id": state[counter_key],
+        "kingdom_id": kingdom_id,
+    })
+    state[records_key].append(orphan)
+    state[counter_key] += 1
+
+    with pytest.raises(ValueError, match="no está asociado a un reino"):
+        engine_from_checkpoint(state)
+
+@pytest.mark.parametrize("corruption", ["flag_without_war", "active_war_without_flags"])
+def test_restore_rejects_inconsistent_kingdom_war_participation(
+    small_world, races, governments, corruption
+):
+    """Kingdom at_war flags must match participation in active war records."""
+    engine = SimEngine(small_world, races, governments, seed=20261209)
+    state = checkpoint_to_dict(engine)
+    first, second = state["kingdoms"][:2]
+
+    if corruption == "flag_without_war":
+        first["at_war"] = True
+    else:
+        state["wars"].append({
+            "id": state["_next_war_id"],
+            "side_a_id": first["id"],
+            "side_b_id": second["id"],
+            "start_month": state["month"],
+            "name": "Integrity test war",
+            "cause": "test",
+            "end_month": None,
+            "victor_id": None,
+            "battles": 0,
+            "total_dead": 0,
+            "battle_sites": [],
+            "cobelligerents_a": [],
+            "cobelligerents_b": [],
+        })
+        state["_next_war_id"] += 1
+
+    with pytest.raises(ValueError, match="Estado de guerra inconsistente"):
+        engine_from_checkpoint(state)
+
+def test_checkpoint_serializer_rejects_duplicate_chronicle_kingdom_references(engine):
+    kingdom_id = engine.kingdoms[0].id
+    engine.chronicle.log(
+        engine.month,
+        EventType.BATTLE,
+        "duplicate participants",
+        (kingdom_id, kingdom_id),
+        {},
+        "",
+    )
+
+    with pytest.raises(ValueError, match="Referencias de reino inválidas"):
+        checkpoint_to_dict(engine)
+
+
+def test_checkpoint_restore_rejects_duplicate_chronicle_kingdom_references(engine):
+    state = _checkpoint_with_chronicle_event(engine)
+    event = state["chronicle"]["events"][-1]
+    kingdom_id = event["kingdom_ids"][0]
+    event["kingdom_ids"] = [kingdom_id, kingdom_id]
+
+    with pytest.raises(ValueError, match="Referencias de reino inválidas"):
+        engine_from_checkpoint(state)
+
+
+@pytest.mark.parametrize(
+    ("target", "field", "message"),
+    [
+        ("site", "is_capital", "Indicador 'is_capital' inválido"),
+        ("kingdom", "at_war", "Indicador 'at_war' inválido"),
+        ("kingdom", "civilized", "Indicador 'civilized' inválido"),
+        ("kingdom", "collapsed", "Indicador 'collapsed' inválido"),
+    ],
+)
+def test_checkpoint_serializer_rejects_non_boolean_flags(engine, target, field, message):
+    """Boolean state flags must not be normalized from arbitrary truthy values."""
+    if target == "site":
+        entity = next(site for kingdom in engine.kingdoms for site in kingdom.sites)
+    else:
+        entity = engine.kingdoms[0]
+    setattr(entity, field, 1)
+
+    with pytest.raises(ValueError, match=message):
+        checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("war_exhaustion", 1.5),
+        ("years_since_founding", True),
+        ("founded_month", 2.5),
+        ("last_gov_shift_month", False),
+        ("tech_level", 1.5),
+        ("golden_age_until", True),
+        ("drought_until", 2.5),
+        ("_last_disaster_month", False),
+        ("_last_plague_month", 3.5),
+        ("wars_won", True),
+        ("wars_lost", 1.5),
+    ],
+)
+def test_checkpoint_serializer_rejects_invalid_kingdom_integer_fields(
+    engine, field, invalid_value
+):
+    setattr(engine.kingdoms[0], field, invalid_value)
+
+    with pytest.raises(ValueError, match=f"Campo {field!r} inválido"):
+        checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize("invalid_months", [True, 1.5, -1])
+def test_checkpoint_serializer_rejects_invalid_trade_tenure_months(
+    engine, invalid_months
+):
+    kingdom = engine.kingdoms[0]
+    partner_id = next(iter(kingdom.trade_routes), None)
+    if partner_id is None:
+        partner = next(k for k in engine.kingdoms if k.id != kingdom.id)
+        kingdom.trade_routes.add(partner.id)
+        partner_id = partner.id
+    kingdom.trader_kindred[partner_id] = invalid_months
+
+    with pytest.raises(ValueError, match="Antigüedad comercial inválida"):
+        checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value", "message"),
+    [
+        ("x", 1.5, "Coordenada 'x' inválida"),
+        ("y", True, "Coordenada 'y' inválida"),
+        ("population", True, "Campo 'population' inválido"),
+        ("popcap", float("nan"), "Campo 'popcap' inválido"),
+        ("traits", {"fertility": float("inf")}, "Rasgo inválido"),
+        ("traits", {"fertility": True}, "Rasgo inválido"),
+    ],
+)
+def test_checkpoint_serializer_rejects_malformed_site_numeric_state(
+    engine, field, invalid_value, message
+):
+    """Site coordinates and numeric attributes must not be silently normalized."""
+    site = next(site for kingdom in engine.kingdoms for site in kingdom.sites)
+    setattr(site, field, invalid_value)
+
+    with pytest.raises(ValueError, match=message):
+        checkpoint_to_dict(engine)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("x", 1.5),
+        ("y", True),
+        ("x", -1),
+    ],
+)
+def test_restore_rejects_invalid_site_coordinates(
+    engine, field, invalid_value
+):
+    """Persisted site coordinates must be exact non-negative integers."""
+    state = checkpoint_to_dict(engine)
+    state["kingdoms"][0]["sites"][0][field] = invalid_value
+
+    with pytest.raises(ValueError, match=f"Coordenada '{field}' inválida"):
+        engine_from_checkpoint(state)
+
+
+
+@pytest.mark.parametrize("figure_type", ["leader", "hero", "notable"])
+def test_checkpoint_serializer_rejects_figure_attached_to_wrong_kingdom(
+    small_world, races, governments, figure_type
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(200):
+        engine.tick()
+    assert len(engine.kingdoms) >= 2
+    owner, attached_to = engine.kingdoms[:2]
+
+    if figure_type == "leader":
+        owner.leader = Leader(
+            id=10_001, name="Misplaced leader", kingdom_id=attached_to.id,
+            title="King", born_month=engine.month,
+        )
+        engine._next_leader_id = 10_002
+    elif figure_type == "hero":
+        owner.hero = Hero(
+            id=10_001, name="Misplaced hero", kingdom_id=attached_to.id,
+            strength=1.5,
+        )
+        engine._next_hero_id = 10_002
+    else:
+        owner.notables = [Notable(
+            id=10_001, name="Misplaced notable", kingdom_id=attached_to.id,
+            role="shaman", ambition=0.5, piety=0.5, greed=0.5,
+            born_month=engine.month,
+        )]
+        engine._next_notable_id = 10_002
+
+    with pytest.raises(ValueError, match="no pertenece al reino"):
+        checkpoint_to_dict(engine)
+
+
+def test_checkpoint_serializer_rejects_duplicate_figure_ids(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(200):
+        engine.tick()
+    assert len(engine.kingdoms) >= 2
+    first, second = engine.kingdoms[:2]
+    first.leader = Leader(
+        id=10_001, name="First leader", kingdom_id=first.id,
+        title="King", born_month=engine.month,
+    )
+    second.leader = Leader(
+        id=10_001, name="Second leader", kingdom_id=second.id,
+        title="King", born_month=engine.month,
+    )
+    engine._next_leader_id = 10_002
+
+    with pytest.raises(ValueError, match="ID duplicado de líder"):
+        checkpoint_to_dict(engine)
+
+
+# ---------------------------------------------------------------------------
+# Tipado estricto de atributos de líderes, héroes y notables
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("id", True),
+        ("born_month", 1.5),
+        ("died_month", -1),
+        ("expected_death_month", True),
+        ("battles_won", 2.5),
+        ("battles_lost", False),
+    ],
+)
+def test_figure_leader_serializer_rejects_malformed_fields(field, value):
+    leader = Leader(
+        id=1, name="Test leader", kingdom_id=0, title="King",
+        born_month=0, expected_death_month=10,
+    )
+    setattr(leader, field, value)
+    with pytest.raises(ValueError):
+        _serialize_leader(leader)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("id", True),
+        ("born_month", 1.5),
+        ("died_month", -1),
+        ("battles_won", 2.5),
+        ("battles_lost", False),
+    ],
+)
+def test_figure_leader_restore_rejects_malformed_fields(field, value):
+    record = {
+        "id": 1, "name": "Test leader", "kingdom_id": 0, "title": "King",
+        "born_month": 0, "died_month": None, "expected_death_month": 10,
+        "battles_won": 0, "battles_lost": 0,
+    }
+    record[field] = value
+    with pytest.raises(ValueError):
+        _deserialize_leader(record)
+
+
+
+@pytest.mark.parametrize("figure_type", ["leader", "hero", "notable"])
+def test_figure_serializers_reject_zero_id(figure_type):
+    if figure_type == "leader":
+        figure = Leader(
+            id=0, name="Test leader", kingdom_id=0, title="King", born_month=0,
+        )
+        serializer = _serialize_leader
+    elif figure_type == "hero":
+        figure = Hero(id=0, name="Test hero", kingdom_id=0, strength=1.5)
+        serializer = _serialize_hero
+    else:
+        figure = Notable(
+            id=0, name="Test notable", kingdom_id=0, role="shaman",
+            ambition=0.5, piety=0.5, greed=0.5, born_month=0,
+        )
+        serializer = _serialize_notable
+
+    with pytest.raises(ValueError, match="id"):
+        serializer(figure)
+
+
+@pytest.mark.parametrize("figure_type", ["leader", "hero", "notable"])
+def test_figure_deserializers_reject_zero_id(figure_type):
+    if figure_type == "leader":
+        record = {
+            "id": 0, "name": "Test leader", "kingdom_id": 0, "title": "King",
+            "born_month": 0, "died_month": None, "expected_death_month": 10,
+            "battles_won": 0, "battles_lost": 0,
+        }
+        deserializer = _deserialize_leader
+    elif figure_type == "hero":
+        record = {
+            "id": 0, "name": "Test hero", "kingdom_id": 0,
+            "strength": 1.5, "battle_deeds": [],
+        }
+        deserializer = _deserialize_hero
+    else:
+        record = {
+            "id": 0, "name": "Test notable", "kingdom_id": 0, "role": "shaman",
+            "ambition": 0.5, "piety": 0.5, "greed": 0.5,
+            "born_month": 0, "died_month": None,
+        }
+        deserializer = _deserialize_notable
+
+    with pytest.raises(ValueError, match="id"):
+        deserializer(record)
+
+
+@pytest.mark.parametrize("strength", [True, float("nan"), float("inf"), -0.1])
+def test_figure_hero_serializer_rejects_malformed_strength(strength):
+    hero = Hero(id=1, name="Test hero", kingdom_id=0, strength=strength)
+    with pytest.raises(ValueError, match="strength"):
+        _serialize_hero(hero)
+
+
+@pytest.mark.parametrize("strength", [True, float("nan"), float("-inf"), -0.1])
+def test_figure_hero_restore_rejects_malformed_strength(strength):
+    record = {
+        "id": 1, "name": "Test hero", "kingdom_id": 0,
+        "strength": strength, "battle_deeds": [],
+    }
+    with pytest.raises(ValueError, match="strength"):
+        _deserialize_hero(record)
+
+
+@pytest.mark.parametrize("deeds", [("victory",), ["victory", 1], "victory"])
+def test_figure_hero_serializer_rejects_malformed_battle_deeds(deeds):
+    hero = Hero(id=1, name="Test hero", kingdom_id=0, strength=1.5, battle_deeds=deeds)
+    with pytest.raises(ValueError, match="battle_deeds"):
+        _serialize_hero(hero)
+
+
+@pytest.mark.parametrize("trait", [True, float("nan"), float("inf"), -0.1, 1.1])
+def test_figure_notable_serializer_rejects_malformed_traits(trait):
+    notable = Notable(
+        id=1, name="Test notable", kingdom_id=0, role="shaman",
+        ambition=trait, piety=0.5, greed=0.5, born_month=0,
+    )
+    with pytest.raises(ValueError, match="ambition"):
+        _serialize_notable(notable)
+
+
+@pytest.mark.parametrize("trait", [True, float("nan"), float("-inf"), -0.1, 1.1])
+def test_figure_notable_restore_rejects_malformed_traits(trait):
+    record = {
+        "id": 1, "name": "Test notable", "kingdom_id": 0, "role": "shaman",
+        "ambition": trait, "piety": 0.5, "greed": 0.5,
+        "born_month": 0, "died_month": None,
+    }
+    with pytest.raises(ValueError, match="ambition"):
+        _deserialize_notable(record)
+
+
+@pytest.mark.parametrize(
+    ("born_month", "died_month"),
+    [(5, 4), (True, None), (0, 1.5)],
+)
+def test_figure_notable_serializer_rejects_invalid_lifespan(born_month, died_month):
+    notable = Notable(
+        id=1, name="Test notable", kingdom_id=0, role="shaman",
+        ambition=0.5, piety=0.5, greed=0.5,
+        born_month=born_month, died_month=died_month,
+    )
+    with pytest.raises(ValueError):
+        _serialize_notable(notable)

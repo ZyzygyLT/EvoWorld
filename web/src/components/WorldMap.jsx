@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { biomeColor } from '../biomes.js';
-import { vocab } from '../i18n.js';
+import { t, vocab } from '../i18n.js';
 import StatsPanel from './StatsPanel.jsx';
 
 /**
@@ -293,7 +293,8 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
                 const ka = tick.kingdoms.find(k => k.name === w.a);
                 const kb = tick.kingdoms.find(k => k.name === w.b);
                 if (!ka || !kb) continue;
-                const ca = ka.sites[0], cb = kb.sites[0];
+                const ca = ka.sites.find(s => s.is_capital) ?? ka.sites[0];
+                const cb = kb.sites.find(s => s.is_capital) ?? kb.sites[0];
                 if (!ca || !cb) continue;
                 ctx.strokeStyle = 'rgba(255,60,60,0.6)';
                 ctx.setLineDash([4, 3]);
@@ -438,7 +439,7 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
         10: 'PEAK', 11: 'ICE', 12: 'ICE', 13: 'ICE', 14: 'SMALL HILLS',
         15: 'SHRUBLAND', 16: 'HILL',
     };
-    const ERAS = ['Stone Age', 'Bronze', 'Iron', 'Classical', 'Medieval', 'Renaissance', 'Enlightenment'];
+    const ERAS = ['Stone Age', 'Bronze Age', 'Iron Age', 'Classical Era', 'Medieval Era', 'Renaissance', 'Enlightenment'];
     const biomeName = (id) => vocab(lang, BIOME_LABELS[id] || '?');
     const eraName = (lvl) => vocab(lang, ERAS[lvl] ?? '?');
 
@@ -524,6 +525,19 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
             if (onBackgroundClick) onBackgroundClick();
         }
     };
+    // Pointer events cover mouse, pen, and touch. Capture keeps drags alive
+    // when a finger or pointer briefly leaves the canvas.
+    const onPointerDown = (e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        onDown(e);
+    };
+    const onPointerUp = (e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+        onUp(e);
+    };
+
     const onWheel = useCallback((e) => {
         if (fixed) return;
         e.preventDefault();
@@ -554,9 +568,9 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
             {/* map mode + fixed toggle */}
             <div style={{ position: 'absolute', top: 6, left: 6, zIndex: 5, display: 'flex', gap: 4 }}>
                 {onToggleFixed && (
-                    <button onClick={onToggleFixed} title={fixed ? 'modo libre (pan/zoom)' : 'modo fijo'}
+                    <button onClick={onToggleFixed} title={fixed ? vocab(lang, 'mapFreeTitle') : vocab(lang, 'mapFixedTitle')}
                         style={{ background: fixed ? '#161b22e0' : '#2f81f7', border: '1px solid #30363d', color: fixed ? '#8b949e' : '#fff', borderRadius: 4, padding: '2px 8px', cursor: 'pointer', fontSize: 12 }}>
-                        {fixed ? '🔒 fijo' : '🔓 libre'}
+                        {fixed ? `🔒 ${vocab(lang, 'mapFixed')}` : `🔓 ${vocab(lang, 'mapFree')}`}
                     </button>
                 )}
                 {['biome', 'realms', 'political', 'battles'].map(m => (
@@ -573,14 +587,14 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
                             fontSize: 12,
                             textTransform: 'capitalize',
                         }}
-                    >{m}</button>
+                    >{t(lang, `mapLayer${m[0].toUpperCase()}${m.slice(1)}`)}</button>
                 ))}
             </div>
             <canvas
                 ref={canvasRef}
-                style={{ width: '100%', height: '100%', cursor: fixed ? 'pointer' : 'grab', display: 'block' }}
-                onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp}
-                onMouseLeave={onUp}
+                style={{ width: '100%', height: '100%', cursor: fixed ? 'pointer' : 'grab', display: 'block', touchAction: fixed ? 'pan-y' : 'none' }}
+                onPointerDown={onPointerDown} onPointerMove={onMove} onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
             />
             {/* floating stats panel for the selected kingdom (always visible) */}
             {stats && (
@@ -596,7 +610,7 @@ export default function WorldMap({ state, tick, mode = 'biome', mapMode = 'biome
             )}
             {hover && (
                 <div style={{ position: 'absolute', bottom: 4, left: 4, background: '#000c', padding: '2px 6px', fontSize: 11 }}>
-                    {hover} · F = re-fit
+                    {hover} · {t(lang, 'fitView')}
                 </div>
             )}
         </div>

@@ -41,14 +41,14 @@ function scoreLabel(k, tickMonth, lang) {
     const bd = breakdown(k, tickMonth);
     const total = totalScore(k, tickMonth);
     const parts = [];
-    if (bd.pop) parts.push(`${bd.pop} hab`);
-    if (bd.sites) parts.push(`${bd.sites} terr`);
-    if (bd.cities) parts.push(`${bd.cities} urb`);
-    if (bd.tech) parts.push(`${bd.tech} tec`);
-    if (bd.faith) parts.push(`${bd.faith} fe`);
-    if (bd.trade) parts.push(`${bd.trade} com`);
-    if (bd.wars) parts.push(`${bd.wars > 0 ? '+' : ''}${bd.wars} guerra`);
-    if (bd.golden) parts.push(`+${bd.golden} dorada`);
+    if (bd.pop) parts.push(`${bd.pop} ${t(lang, 'rankPopulationShort')}`);
+    if (bd.sites) parts.push(`${bd.sites} ${t(lang, 'rankLandShort')}`);
+    if (bd.cities) parts.push(`${bd.cities} ${t(lang, 'rankUrbanShort')}`);
+    if (bd.tech) parts.push(`${bd.tech} ${t(lang, 'rankTechShort')}`);
+    if (bd.faith) parts.push(`${bd.faith} ${t(lang, 'faithShort')}`);
+    if (bd.trade) parts.push(`${bd.trade} ${t(lang, 'tradeShort')}`);
+    if (bd.wars) parts.push(`${bd.wars > 0 ? '+' : ''}${bd.wars} ${t(lang, 'warShort')}`);
+    if (bd.golden) parts.push(`+${bd.golden} ${t(lang, 'goldenShort')}`);
     return { total, parts: parts.join(' + ') };
 }
 
@@ -75,12 +75,18 @@ function siteCompText(k, lang) {
         else villages++;
     }
     const parts = [];
-    if (cities) parts.push(`${cities} Ciudad${cities > 1 ? 'es' : ''}`);
-    if (towns) parts.push(`${towns} Pueblo${towns > 1 ? 's' : ''}`);
-    if (villages) parts.push(`${villages} Aldea${villages > 1 ? 's' : ''}`);
+    if (cities) parts.push(`${cities} ${t(lang, cities === 1 ? 'citySingular' : 'cityPlural')}`);
+    if (towns) parts.push(`${towns} ${t(lang, towns === 1 ? 'townSingular' : 'townPlural')}`);
+    if (villages) parts.push(`${villages} ${t(lang, villages === 1 ? 'villageSingular' : 'villagePlural')}`);
     const cap = sites.find(s => s.is_capital);
     const capName = cap ? ` · cap ${cap.name}` : '';
     return `${sites.length} sitio${sites.length !== 1 ? 's' : ''}: ${parts.join(' · ') || '—'}${capName}`;
+}
+
+export function rankingEmptyMessageKey(tick) {
+    return tick?.kingdoms?.some(k => (k.sites?.length ?? 0) > 0)
+        ? 'noKingdomsFilter'
+        : 'noActiveKingdoms';
 }
 
 export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, selected, onSelect, worldId, worldMode, claims, standings, onClaim, lang = 'es', followId = null, onFollow, onWarClick }) {
@@ -114,18 +120,18 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
         });
     }, [tick?.kingdoms, tick?.month, rankSort, rankFilter, standings]);
 
-    if (!tick) return <aside style={aside}>waiting for simulation…</aside>;
+    if (!tick) return <aside style={aside}>{t(lang, 'waitingSimulation')}</aside>;
     const kStyle = (k) => ({ color: `rgb(${k.color[0]},${k.color[1]},${k.color[2]})` });
 
     return (
         <aside style={aside}>
             <div style={{ marginBottom: 8 }}>
-                <strong>{lang === 'es' ? 'Año' : 'Year'} {Math.floor(tick.month / 12)}</strong> — {lang === 'es' ? 'mes' : 'month'} {tick.month}
+                <strong>{t(lang, 'year')} {Math.floor(tick.month / 12)}</strong> — {t(lang, 'month')} {tick.month}
             </div>
 
             {/* controls */}
             <div style={{ marginBottom: 10, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                <button style={btn} onClick={onPause}>{paused ? (lang === 'es' ? '▶ correr' : '▶ run') : (lang === 'es' ? '⏸ pausa' : '⏸ pause')}</button>
+                <button style={btn} onClick={onPause}>{paused ? t(lang, 'run') : t(lang, 'pause')}</button>
                 {[1, 3, 12, 48].map(s => (
                     <button key={s} style={{ ...btn, background: speed === s ? '#2f81f7' : btn.background }} onClick={() => onSpeed(s)}>x{s}</button>
                 ))}
@@ -133,14 +139,14 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
 
             {/* Ranking */}
             <div style={{ ...sectionTitle, display: 'flex', alignItems: 'center', gap: 4 }}>
-                Ranking — {tick.kingdoms.filter(k => k.sites.length).length} {lang === 'es' ? 'reinos' : 'kingdoms'}
+                {t(lang, 'rankingTitle')} — {tick.kingdoms.filter(k => k.sites.length).length} {t(lang, 'kingdoms').toLowerCase()}
                 <button style={{ ...btn, fontSize: 10, padding: '1px 6px', marginLeft: 6 }} onClick={() => setShowKingdoms(s => !s)}>{showKingdoms ? '▾' : '▸'}</button>
             </div>
             {showKingdoms && (
                 <div style={{ marginBottom: 6 }}>
                     <div style={{ display: 'flex', gap: 3, marginBottom: 4, flexWrap: 'wrap' }}>
                         {[
-                            ['points', '★ Pts'], ['pop', '👥 Hab'], ['sites', '🏰 Terr'], ['tech', '📜 Tec'], ['military', '⚔ Mil'], ['politics', '🏛 Pol'],
+                            ['points', t(lang, 'rankPoints')], ['pop', t(lang, 'rankPopulation')], ['sites', t(lang, 'rankTerritory')], ['tech', t(lang, 'rankTechnology')], ['military', t(lang, 'rankMilitary')], ['politics', t(lang, 'rankPolitics')],
                         ].map(([k, label]) => (
                             <button key={k} onClick={() => setRankSort(k)}
                                 style={{ ...btn, fontSize: 10, padding: '1px 6px', background: rankSort === k ? '#2f81f7' : btn.background }}>{label}</button>
@@ -148,7 +154,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                     </div>
                     <div style={{ display: 'flex', gap: 3, marginBottom: 6, flexWrap: 'wrap' }}>
                         {[
-                            ['all', 'Todos'], ['war', '⚔ Guerra'], ['peace', '☮ Paz'], ['civilized', 'Civil'], ['tribal', 'Tribal'],
+                            ['all', t(lang, 'filterAll')], ['war', t(lang, 'filterWar')], ['peace', t(lang, 'filterPeace')], ['civilized', t(lang, 'filterCivilized')], ['tribal', t(lang, 'filterTribal')],
                         ].map(([k, label]) => (
                             <button key={k} onClick={() => setRankFilter(k)}
                                 style={{ ...btn, fontSize: 10, padding: '1px 6px', background: rankFilter === k ? '#2f81f7' : btn.background }}>{label}</button>
@@ -169,17 +175,17 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                                         <span style={{ ...kStyle(k), fontWeight: 600, flex: 1, fontSize: 12 }}>{k.at_war ? '⚔ ' : ''}{k.name}</span>
                                         {rankSort === 'points' && (
                                             <span style={{ fontSize: 11, color: '#f0c674', fontWeight: 700 }} title={sc.parts}>
-                                                {leaguePts !== undefined ? `${leaguePts}★` : `${sc.total} pts`}
+                                                {leaguePts !== undefined ? `${leaguePts}★` : `${sc.total} ${t(lang, 'pointsShort')}`}
                                             </span>
                                         )}
                                         <button
-                                            title={followId === k.id ? 'stop following' : 'follow capital'}
+                                            title={followId === k.id ? t(lang, 'stopFollowing') : t(lang, 'followCapital')}
                                             onClick={(e) => { e.stopPropagation(); onFollow && onFollow(followId === k.id ? null : k.id); }}
                                             style={{ ...btn, fontSize: 10, padding: '0 5px', marginLeft: 2, background: followId === k.id ? '#2f81f7' : btn.background }}
                                         >◎</button>
                                     </div>
                                     <div style={{ fontSize: 11, color: '#8b949e', marginTop: 2, lineHeight: 1.35 }}>
-                                        {rankSort === 'pop' && <PopLine k={k} />}
+                                        {rankSort === 'pop' && <PopLine k={k} lang={lang} />}
                                         {rankSort === 'sites' && <SitesLine k={k} lang={lang} />}
                                         {rankSort === 'tech' && <TechLine k={k} lang={lang} />}
                                         {rankSort === 'military' && <MilitaryLine k={k} lang={lang} />}
@@ -190,7 +196,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                             );
                         })}
                         {sortedKingdoms.length === 0 && (
-                            <div style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic', textAlign: 'center', marginTop: 4 }}>Sin reinos en este filtro</div>
+                            <div style={{ fontSize: 11, color: '#6e7681', fontStyle: 'italic', textAlign: 'center', marginTop: 4 }}>{t(lang, rankingEmptyMessageKey(tick))}</div>
                         )}
                     </div>
                     {rankSort === 'points' && (
@@ -215,7 +221,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
                 <div style={{ fontSize: 11, color: '#f85149', marginBottom: 4 }}>
                     {tick.wars_ongoing.map((w, i) => (
                         <div key={i} onClick={() => onWarClick && onWarClick(w)} style={{ cursor: onWarClick ? 'pointer' : 'default', textDecoration: onWarClick ? 'underline' : 'none' }}>
-                            ⚔ {w.name}: {w.a} vs {w.b} ({w.battles}b, {w.dead} dead) {onWarClick ? ' →' : ''}
+                            ⚔ {w.name}: {w.a}{w.cobelligerents_a?.length ? ` + ${w.cobelligerents_a.join(', ')}` : ''} {t(lang, 'versus')} {w.b}{w.cobelligerents_b?.length ? ` + ${w.cobelligerents_b.join(', ')}` : ''} ({w.battles} {t(lang, 'battlesShort')}, {w.dead} {t(lang, 'dead')}) {onWarClick ? ' →' : ''}
                         </div>
                     ))}
                 </div>
@@ -234,7 +240,7 @@ export default function Sidebar({ tick, meta, paused, speed, onSpeed, onPause, s
 
 // ── per-tab sub-lines (each shows unique, non-overlapping info) ──
 
-function PopLine({ k }) {
+function PopLine({ k, lang }) {
     const sites = k.sites ?? [];
     const cap = sites.find(s => s.is_capital);
     const avg = sites.length ? Math.round(k.population / sites.length) : 0;
@@ -243,10 +249,10 @@ function PopLine({ k }) {
     const trend = peak > 0 ? (k.population >= peak ? '▲' : k.population > peak * 0.85 ? '─' : '▼') : '';
     return (
         <span>
-            <b style={{ color: '#c9d1d9' }}>{Math.round(k.population).toLocaleString()}</b> hab
-            {cap && <span> · cap <b style={{ color: '#c9d1d9' }}>{Math.round(cap.population).toLocaleString()}</b></span>}
-            <span> · Ø {avg.toLocaleString()}/sitio</span>
-            {hist.length > 1 && <span> · pico {Math.round(peak).toLocaleString()} {trend}</span>}
+            <b style={{ color: '#c9d1d9' }}>{Math.round(k.population).toLocaleString()}</b> {t(lang, 'rankPopulationShort')}
+            {cap && <span> · {t(lang, 'capitalShort')} <b style={{ color: '#c9d1d9' }}>{Math.round(cap.population).toLocaleString()}</b></span>}
+            <span> · Ø {avg.toLocaleString()}/{t(lang, 'siteShort')}</span>
+            {hist.length > 1 && <span> · {t(lang, 'peak').toLowerCase()} {Math.round(peak).toLocaleString()} {trend}</span>}
         </span>
     );
 }
@@ -260,14 +266,14 @@ function SitesLine({ k, lang }) {
         else villages++;
     }
     const parts = [];
-    if (cities) parts.push(`${cities} Ciudad${cities > 1 ? 'es' : ''}`);
-    if (towns) parts.push(`${towns} Pueblo${towns > 1 ? 's' : ''}`);
-    if (villages) parts.push(`${villages} Aldea${villages > 1 ? 's' : ''}`);
+    if (cities) parts.push(`${cities} ${t(lang, cities === 1 ? 'citySingular' : 'cityPlural')}`);
+    if (towns) parts.push(`${towns} ${t(lang, towns === 1 ? 'townSingular' : 'townPlural')}`);
+    if (villages) parts.push(`${villages} ${t(lang, villages === 1 ? 'villageSingular' : 'villagePlural')}`);
     const cap = sites.find(s => s.is_capital);
     return (
         <span>
-            <b style={{ color: '#c9d1d9' }}>{sites.length}</b> sitio{sites.length !== 1 ? 's' : ''}: {parts.join(' · ') || '—'}
-            {cap && <span style={{ color: '#6e7681' }}> · cap {cap.name}</span>}
+            <b style={{ color: '#c9d1d9' }}>{sites.length}</b> {t(lang, sites.length === 1 ? 'siteSingular' : 'sitePlural')}: {parts.join(' · ') || '—'}
+            {cap && <span style={{ color: '#6e7681' }}> · {t(lang, 'capitalShort')} {cap.name}</span>}
         </span>
     );
 }
@@ -278,10 +284,10 @@ function TechLine({ k, lang }) {
     const totalTechs = 24; // approx total nodes
     return (
         <span>
-            <b style={{ color: '#d2a8ff' }}>{era}</b> · {nTechs} techs
+            <b style={{ color: '#d2a8ff' }}>{era}</b> · {nTechs} {t(lang, 'technologiesShort')}
             {nTechs > 0 && <span style={{ color: '#6e7681' }}> ({Math.round(nTechs / totalTechs * 100)}%)</span>}
-            {k.golden_age && <span style={{ color: '#f0c674' }}> ✨ dorada</span>}
-            {k.drought && <span style={{ color: '#ff7800' }}> 🏜️ sequía</span>}
+            {k.golden_age && <span style={{ color: '#f0c674' }}> ✨ {t(lang, 'goldenShort')}</span>}
+            {k.drought && <span style={{ color: '#ff7800' }}> 🏜️ {t(lang, 'droughtShort')}</span>}
         </span>
     );
 }
@@ -291,12 +297,12 @@ function MilitaryLine({ k, lang }) {
     const power = k.military_power ?? '?';
     const pct = k.militarization_pct ?? 20;
     const hero = k.hero ? ` · ♛ ${k.hero.name} ×${k.hero.strength}` : '';
-    const leader = k.leader ? ` · ${k.leader.title} ${k.leader.reign_years}y` : '';
+    const leader = k.leader ? ` · ${k.leader.title} ${k.leader.reign_years}${t(lang, 'yearsShort')}` : '';
     return (
         <span>
-            ej <b style={{ color: '#c9d1d9' }}>{Math.round(army).toLocaleString()}</b>
-            {' '}· poder <b style={{ color: '#f85149' }}>{typeof power === 'number' ? Math.round(power).toLocaleString() : power}</b>
-            <span style={{ color: '#6e7681' }}> · {pct}% milit</span>
+            {t(lang, 'armyShort')} <b style={{ color: '#c9d1d9' }}>{Math.round(army).toLocaleString()}</b>
+            {' '}· {t(lang, 'powerShort')} <b style={{ color: '#f85149' }}>{typeof power === 'number' ? Math.round(power).toLocaleString() : power}</b>
+            <span style={{ color: '#6e7681' }}> · {pct}% {t(lang, 'militaryShort')}</span>
             <span style={{ color: '#8b949e' }}>{hero}{leader}</span>
         </span>
     );
@@ -312,10 +318,10 @@ function PoliticsLine({ k, lang }) {
     const wars = (k.wars_won ?? 0) || (k.wars_lost ?? 0) ? ` · ${k.wars_won ?? 0}V/${k.wars_lost ?? 0}D` : '';
     return (
         <span>
-            {vocab(lang, k.government)}{k.civilized ? '' : ` (${lang === 'es' ? 'tribal' : 'tribal'})`}
+            {vocab(lang, k.government)}{k.civilized ? '' : ` (${t(lang, 'filterTribal').toLowerCase()})`}
             <span style={{ color: happyColor }}> · {happyIcon} {happy}%</span>
             {faith && <span> · {faith}{nTemples ? ` ${nTemples}⛪` : ''}</span>}
-            {nRoutes > 0 && <span style={{ color: '#58a6ff' }}> · {nRoutes} ruta{nRoutes > 1 ? 's' : ''}</span>}
+            {nRoutes > 0 && <span style={{ color: '#58a6ff' }}> · {nRoutes} {t(lang, nRoutes === 1 ? 'routeSingular' : 'routePlural')}</span>}
             <span style={{ color: '#8b949e' }}>{wars}</span>
         </span>
     );
@@ -324,7 +330,7 @@ function PoliticsLine({ k, lang }) {
 function PointsLine({ k, tickMonth, lang, sc }) {
     return (
         <span title={sc.parts}>
-            <b style={{ color: '#f0c674' }}>{sc.total} pts</b>
+            <b style={{ color: '#f0c674' }}>{sc.total} {t(lang, 'pointsShort')}</b>
             <span style={{ color: '#6e7681', fontSize: 10 }}> — {sc.parts || '—'}</span>
             <span style={{ color: '#8b949e' }}> · {vocab(lang, k.race)}</span>
             {k.golden_age && <span style={{ color: '#f0c674' }}> ✨</span>}
@@ -356,23 +362,23 @@ function HitosPanel({ tick, lang }) {
     );
 }
 
-function computeRecords(tick, lang) {
+export function computeRecords(tick, lang) {
     const out = [];
     if (!tick?.kingdoms?.length) return out;
     let city = null;
     for (const k of tick.kingdoms) for (const s of k.sites ?? []) if (!city || s.population > city.pop) city = { name: s.name, pop: s.population, k: k.name };
-    if (city) out.push({ icon: '🏙', label: vocab(lang, 'city'), value: `${city.name} (${city.k}) — ${Math.floor(city.pop).toLocaleString()}` });
+    if (city) out.push({ icon: '🏙', label: t(lang, 'largestCity'), value: `${city.name} (${city.k}) — ${Math.floor(city.pop).toLocaleString()}` });
     const cells = tick.battle_heat?.cells ?? [];
-    if (cells.length) { const top = cells.reduce((a, b) => (b.v > a.v ? b : a), cells[0]); out.push({ icon: '🩸', label: vocab(lang, 'battle'), value: `(${top.x},${top.y}) — ${Math.floor(top.v).toLocaleString()} dead` }); }
+    if (cells.length) { const top = cells.reduce((a, b) => (b.v > a.v ? b : a), cells[0]); out.push({ icon: '🩸', label: t(lang, 'bloodiestBattle'), value: `(${top.x},${top.y}) — ${Math.floor(top.v).toLocaleString()} ${t(lang, 'dead')}` }); }
     const wars = [...(tick.wars_recent ?? []), ...(tick.wars_ongoing ?? []).map(w => ({ ...w, battles: w.battles }))];
-    if (wars.length) { const top = wars.reduce((a, b) => ((b.battles ?? 0) > (a.battles ?? 0) ? b : a), wars[0]); out.push({ icon: '⚔', label: vocab(lang, 'war'), value: `${top.name} — ${top.battles ?? 0} battles` }); }
+    if (wars.length) { const top = wars.reduce((a, b) => ((b.battles ?? 0) > (a.battles ?? 0) ? b : a), wars[0]); out.push({ icon: '⚔', label: t(lang, 'warRecord'), value: `${top.name} — ${top.battles ?? 0} ${t(lang, 'battlesShort')}` }); }
     let reign = null;
     for (const k of tick.kingdoms) if (k.leader && (!reign || k.leader.reign_years > reign.years)) reign = { name: `${k.leader.title} ${k.leader.name}`, years: k.leader.reign_years, k: k.name };
-    if (reign) out.push({ icon: '👑', label: vocab(lang, 'reign'), value: `${reign.name} (${reign.k}) — ${reign.years}y` });
+    if (reign) out.push({ icon: '👑', label: t(lang, 'longestReign'), value: `${reign.name} (${reign.k}) — ${reign.years} ${t(lang, 'yearsShort')}` });
     const empire = tick.kingdoms.reduce((a, b) => ((b.sites?.length ?? 0) > (a.sites?.length ?? 0) ? b : a));
-    if (empire) out.push({ icon: '🗿', label: vocab(lang, 'empire'), value: `${empire.name} — ${empire.sites?.length ?? 0} sites` });
+    if (empire) out.push({ icon: '🗿', label: t(lang, 'largestEmpire'), value: `${empire.name} — ${empire.sites?.length ?? 0} ${t(lang, 'sitePlural')}` });
     const aged = tick.kingdoms.filter(k => k.founded_month !== undefined);
-    if (aged.length) { const oldest = aged.reduce((a, b) => (a.founded_month < b.founded_month ? a : b)); const y = Math.floor((tick.month - oldest.founded_month) / 12); out.push({ icon: '🏛', label: vocab(lang, 'realm'), value: `${oldest.name} — ${y}y old` }); }
+    if (aged.length) { const oldest = aged.reduce((a, b) => (a.founded_month < b.founded_month ? a : b)); const y = Math.floor((tick.month - oldest.founded_month) / 12); out.push({ icon: '🏛', label: t(lang, 'oldestRealm'), value: `${oldest.name} — ${y} ${t(lang, 'yearsOld')}` }); }
     return out;
 }
 

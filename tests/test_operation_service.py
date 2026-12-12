@@ -70,6 +70,50 @@ def test_t1_requires_durable_principal(f7c):
     assert f7c.op_rows(wid) == []
 
 
+def test_t1_rejects_logically_deleted_world(f7c):
+    wid = f7c.create_world()
+    with f7c.Session() as session:
+        session.execute(
+            text("UPDATE worlds SET deleted_at = CURRENT_TIMESTAMP WHERE id = :w"),
+            {"w": wid},
+        )
+        session.commit()
+
+    with pytest.raises(ValueError, match=f"World {wid} does not exist"):
+        f7c.service.reserve_operation(wid, 0, "k1", _params(wid))
+    assert f7c.op_rows(wid) == []
+    assert _counter(f7c, wid) == 1
+
+
+def test_baseline_checkpoint_rejects_logically_deleted_world(f7c, engine):
+    wid = f7c.create_world()
+    with f7c.Session() as session:
+        session.execute(
+            text("UPDATE worlds SET deleted_at = CURRENT_TIMESTAMP WHERE id = :w"),
+            {"w": wid},
+        )
+        session.commit()
+
+    with pytest.raises(ValueError, match=f"World {wid} does not exist"):
+        f7c.service.ensure_baseline_checkpoint(wid, engine)
+    assert f7c.cp_rows(wid) == []
+
+
+def test_mark_executing_rejects_world_deleted_after_reservation(f7c):
+    wid = f7c.create_world()
+    op = f7c.service.reserve_operation(wid, 0, "k1", _params(wid)).operation
+    with f7c.Session() as session:
+        session.execute(
+            text("UPDATE worlds SET deleted_at = CURRENT_TIMESTAMP WHERE id = :w"),
+            {"w": wid},
+        )
+        session.commit()
+
+    with pytest.raises(ValueError, match=f"World {wid} does not exist"):
+        f7c.service.mark_executing(wid, op.operation_id)
+    assert f7c.op_row(wid, op.operation_id).status == "pending"
+
+
 def test_t1_references_latest_valid_checkpoint(f7c):
     """``initial_checkpoint_id``/``rng_state_ref`` point at the durable state
     the operation starts from (§16.14 conditions 1 and 3)."""
@@ -349,6 +393,39 @@ def test_t2_checkpoint_failure_rolls_back_before_any_write(f7c, engine, monkeypa
 
     assert f7c.op_row(wid, op.operation_id).status == "executing"
     assert len(f7c.cp_rows(wid)) == 1
+    assert f7c.event_rows(wid) == []
+
+
+def test_t2_event_staging_failure_rolls_back_checkpoint_and_status(f7c, engine, monkeypatch):
+    """A failure after checkpoint INSERT but while staging its event delta
+    must roll back the checkpoint and leave the operation recoverable."""
+    from types import SimpleNamespace
+    from sqlalchemy.orm import Session
+
+    wid, op, _ = _prepare_executing(f7c, engine)
+    event = SimpleNamespace(
+        month=engine.month,
+        type=SimpleNamespace(name="INJECTED"),
+        text="injected event",
+        kingdom_ids=[],
+        params={},
+        msg_key=None,
+    )
+    original_add_all = Session.add_all
+
+    def _boom_on_event_staging(self, instances):
+        raise RuntimeError("injected T2 event staging failure")
+
+    monkeypatch.setattr(Session, "add_all", _boom_on_event_staging)
+    with pytest.raises(RuntimeError, match="event staging"):
+        f7c.service.confirm_operation(wid, op.operation_id, engine, [event])
+    monkeypatch.setattr(Session, "add_all", original_add_all)
+
+    row = f7c.op_row(wid, op.operation_id)
+    assert row.status == "executing"
+    assert row.confirmed_at is None
+    assert row.checkpoint_id is None
+    assert len(f7c.cp_rows(wid)) == 1  # baseline only: inserted T2 row rolled back
     assert f7c.event_rows(wid) == []
 
 
