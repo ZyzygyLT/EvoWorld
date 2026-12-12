@@ -2467,7 +2467,7 @@ def test_checkpoint_rejects_non_integer_entity_ids(
         pytest.skip(f"La simulación no produjo registros de {collection}")
     records[0]["id"] = bad_id
 
-    with pytest.raises(ValueError, match="ID inválido"):
+    with pytest.raises(ValueError, match="Campo 'id' inválido"):
         engine_from_checkpoint(state)
 
 
@@ -3618,7 +3618,7 @@ def test_checkpoint_rejects_non_integer_figure_kingdom_reference(
         state["_next_notable_id"] = figure_id + 1
     state[collection].append(figure)
 
-    with pytest.raises(ValueError, match="Referencia a reino inválida"):
+    with pytest.raises(ValueError, match="Campo 'kingdom_id' inválido"):
         engine_from_checkpoint(state)
 
 
