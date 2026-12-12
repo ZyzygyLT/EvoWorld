@@ -1464,13 +1464,25 @@ def checkpoint_to_dict(engine: SimEngine, checkpoint_version: int = CHECKPOINT_V
     heroes_by_id: dict[int, Hero] = {}
     notables_by_id: dict[int, Notable] = {}
 
+    def register_figure(index, figure, kingdom, serializer, figure_name):
+        record = serializer(figure)
+        if record["kingdom_id"] != kingdom.id:
+            raise ValueError(
+                f"El {figure_name} {figure.id!r} no pertenece al reino {kingdom.id!r}"
+            )
+        if figure.id in index:
+            raise ValueError(
+                f"ID duplicado de {figure_name} en checkpoint: {figure.id!r}"
+            )
+        index[figure.id] = record
+
     for k in engine.kingdoms:
         if k.leader is not None:
-            leaders_by_id[k.leader.id] = _serialize_leader(k.leader)
+            register_figure(leaders_by_id, k.leader, k, _serialize_leader, "líder")
         if k.hero is not None:
-            heroes_by_id[k.hero.id] = _serialize_hero(k.hero)
+            register_figure(heroes_by_id, k.hero, k, _serialize_hero, "héroe")
         for n in k.notables:
-            notables_by_id[n.id] = _serialize_notable(n)
+            register_figure(notables_by_id, n, k, _serialize_notable, "notable")
 
     # Serializar guerras (por ID de reino)
     war_dicts = [_serialize_war(w) for w in engine.wars]
