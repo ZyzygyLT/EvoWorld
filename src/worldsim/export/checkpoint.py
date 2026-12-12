@@ -509,7 +509,7 @@ def _validate_figure_dates(
 
 
 def _serialize_leader(l: Leader) -> dict[str, Any]:
-    _validate_figure_integer(l.id, "id", "líder")
+    _validate_figure_integer(l.id, "id", "líder", minimum=1)
     _validate_figure_kingdom_id(l.kingdom_id, "líder")
     _validate_figure_text(l.name, "name", "líder")
     _validate_figure_text(l.title, "title", "líder")
@@ -538,7 +538,7 @@ def _deserialize_figure_kingdom_id(d: dict[str, Any], figure_name: str) -> int:
 
 
 def _deserialize_leader(d: dict[str, Any]) -> Leader:
-    _validate_figure_integer(d["id"], "id", "líder")
+    _validate_figure_integer(d["id"], "id", "líder", minimum=1)
     _validate_figure_text(d["name"], "name", "líder")
     _validate_figure_text(d["title"], "title", "líder")
     _validate_figure_dates(
@@ -560,7 +560,7 @@ def _deserialize_leader(d: dict[str, Any]) -> Leader:
 
 
 def _serialize_hero(h: Hero) -> dict[str, Any]:
-    _validate_figure_integer(h.id, "id", "héroe")
+    _validate_figure_integer(h.id, "id", "héroe", minimum=1)
     _validate_figure_kingdom_id(h.kingdom_id, "héroe")
     _validate_figure_text(h.name, "name", "héroe")
     _validate_figure_number(h.strength, "strength", "héroe", minimum=0.0)
@@ -578,7 +578,7 @@ def _serialize_hero(h: Hero) -> dict[str, Any]:
 
 
 def _deserialize_hero(d: dict[str, Any]) -> Hero:
-    _validate_figure_integer(d["id"], "id", "héroe")
+    _validate_figure_integer(d["id"], "id", "héroe", minimum=1)
     _validate_figure_text(d["name"], "name", "héroe")
     _validate_figure_number(d["strength"], "strength", "héroe", minimum=0.0)
     battle_deeds = d.get("battle_deeds", [])
@@ -596,7 +596,7 @@ def _deserialize_hero(d: dict[str, Any]) -> Hero:
 
 
 def _serialize_notable(n: Notable) -> dict[str, Any]:
-    _validate_figure_integer(n.id, "id", "notable")
+    _validate_figure_integer(n.id, "id", "notable", minimum=1)
     _validate_figure_kingdom_id(n.kingdom_id, "notable")
     _validate_figure_text(n.name, "name", "notable")
     _validate_figure_text(n.role, "role", "notable")
@@ -619,7 +619,7 @@ def _serialize_notable(n: Notable) -> dict[str, Any]:
 
 
 def _deserialize_notable(d: dict[str, Any]) -> Notable:
-    _validate_figure_integer(d["id"], "id", "notable")
+    _validate_figure_integer(d["id"], "id", "notable", minimum=1)
     _validate_figure_text(d["name"], "name", "notable")
     _validate_figure_text(d["role"], "role", "notable")
     for field in ("ambition", "piety", "greed"):
