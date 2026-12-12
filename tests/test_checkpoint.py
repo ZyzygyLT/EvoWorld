@@ -4484,6 +4484,63 @@ def test_restore_rejects_invalid_site_coordinates(
         engine_from_checkpoint(state)
 
 
+
+@pytest.mark.parametrize("figure_type", ["leader", "hero", "notable"])
+def test_checkpoint_serializer_rejects_figure_attached_to_wrong_kingdom(
+    small_world, races, governments, figure_type
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(200):
+        engine.tick()
+    assert len(engine.kingdoms) >= 2
+    owner, attached_to = engine.kingdoms[:2]
+
+    if figure_type == "leader":
+        owner.leader = Leader(
+            id=10_001, name="Misplaced leader", kingdom_id=attached_to.id,
+            title="King", born_month=engine.month,
+        )
+        engine._next_leader_id = 10_002
+    elif figure_type == "hero":
+        owner.hero = Hero(
+            id=10_001, name="Misplaced hero", kingdom_id=attached_to.id,
+            strength=1.5,
+        )
+        engine._next_hero_id = 10_002
+    else:
+        owner.notables = [Notable(
+            id=10_001, name="Misplaced notable", kingdom_id=attached_to.id,
+            role="shaman", ambition=0.5, piety=0.5, greed=0.5,
+            born_month=engine.month,
+        )]
+        engine._next_notable_id = 10_002
+
+    with pytest.raises(ValueError, match="no pertenece al reino"):
+        checkpoint_to_dict(engine)
+
+
+def test_checkpoint_serializer_rejects_duplicate_figure_ids(
+    small_world, races, governments
+):
+    engine = SimEngine(small_world, races, governments, seed=7)
+    for _ in range(200):
+        engine.tick()
+    assert len(engine.kingdoms) >= 2
+    first, second = engine.kingdoms[:2]
+    first.leader = Leader(
+        id=10_001, name="First leader", kingdom_id=first.id,
+        title="King", born_month=engine.month,
+    )
+    second.leader = Leader(
+        id=10_001, name="Second leader", kingdom_id=second.id,
+        title="King", born_month=engine.month,
+    )
+    engine._next_leader_id = 10_002
+
+    with pytest.raises(ValueError, match="ID duplicado de líder"):
+        checkpoint_to_dict(engine)
+
+
 # ---------------------------------------------------------------------------
 # Tipado estricto de atributos de líderes, héroes y notables
 # ---------------------------------------------------------------------------
